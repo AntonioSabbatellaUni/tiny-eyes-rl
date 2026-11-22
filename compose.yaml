@@ -6,10 +6,10 @@ services:
     image: tiny-eyes-env
     cpus: 1
     mem_limit: 4g
-    shm_size: 1g
+    shm_size: 1g          # Chromium needs more than the 64 MB default
     environment:
       MIRAGE_THREADS: "1"   # match the CPU cap; auto-detect sees all host cores and thrashes
-      HF_HUB_OFFLINE: "1"   # weights are baked into the image          # Chromium needs more than the 64 MB default
+      HF_HUB_OFFLINE: "1"   # weights are baked into the image
     volumes:
       - ./src:/app/src     # live code, no rebuild needed
       - ./scripts:/app/scripts
