@@ -11,16 +11,20 @@ import argparse
 import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-_envs: dict = {}  # task -> TinyEyesEnv (browser kept alive across episodes of a task)
-_current = None
+_current = None  # ONE browser per worker: the container has a hard process/thread cap
 
 
 def _env_for(task: str):
+    """Reuse the open browser for the same task; close it before switching task."""
+    global _current
     from tiny_eyes.env import TinyEyesEnv
 
-    if task not in _envs:
-        _envs[task] = TinyEyesEnv(task, max_steps=10_000)  # step limit is the trainer's job
-    return _envs[task]
+    if _current is not None and _current.task != task:
+        _current.close()
+        _current = None
+    if _current is None:
+        _current = TinyEyesEnv(task, max_steps=10_000)  # step limit is the trainer's job
+    return _current
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,12 +40,11 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200 if self.path == "/health" else 404, {"ok": self.path == "/health"})
 
     def do_POST(self):
-        global _current
         try:
             req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if self.path == "/reset":
-                _current = _env_for(req["task"])
-                obs = _current.reset(int(req["seed"]))
+                env = _env_for(req["task"])
+                obs = env.reset(int(req["seed"]))
                 return self._reply(200, {"goal": obs.goal, "obs": obs.text})
             if self.path == "/step":
                 if _current is None:

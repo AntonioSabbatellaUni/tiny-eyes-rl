@@ -4,7 +4,7 @@ set -euo pipefail
 N=${1:-8}
 mkdir -p /workspace/logs
 set -a; . /etc/environment; set +a
-export MIRAGE_THREADS=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1
+export MIRAGE_THREADS=1 HF_HUB_OFFLINE=1 PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1
 pkill -f "tiny_eyes.server|tiny_eyes.pool" || true
 urls=()
 for i in $(seq 0 $((N - 1))); do

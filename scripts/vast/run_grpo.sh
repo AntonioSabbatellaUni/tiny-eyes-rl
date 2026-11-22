@@ -14,6 +14,8 @@ export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1
 supervisorctl stop ray > /dev/null 2>&1 || true
 rm -f /tmp/ray/ray_current_cluster
 export RAY_ADDRESS=local
+# Container caps processes+threads at 3840 (cgroup pids.max): keep thread pools small.
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 VERL_TRAINING_WORKER_OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
 
 /venv/main/bin/python -m verl.trainer.main_ppo \
   algorithm.adv_estimator=grpo \
