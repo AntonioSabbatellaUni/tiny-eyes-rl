@@ -57,6 +57,16 @@ runs/<date>_<name>/
 - Saved copies are **WebP, quality ~50**, which is usually tens of KB instead of hundreds for a PNG.
 - Save **only a sample**: every step of failed episodes, first and last step of successful ones.
 
+## Design rules
+- **Pluggable observation.** Every `env.step` returns both the lossless screenshot and Mirage's
+  text observation. The policy adapter picks what to use: text only (v1, LLM + Mirage), image
+  only (later, a small VLM), or both. Envs, actions, reward, logging and the SFT → GRPO loop
+  stay the same, which enables the key comparison: **tiny eyes (LLM + Mirage) vs pixels (VLM)**,
+  success vs compute.
+- **Replayable episodes.** Each episode logs its task id + seed + actions, so successful
+  trajectories can be **replayed** to regenerate full-quality screenshots (e.g. for future VLM
+  training). The WebP q≈50 copies are only for debugging.
+
 ## Roadmap
 - [ ] 1. `env` container + MiniWoB: Mirage OCR readable on zoomed pages; one task end-to-end with a scripted policy
 - [ ] 2. `webshop` container: one task end-to-end with a scripted policy
@@ -64,6 +74,7 @@ runs/<date>_<name>/
 - [ ] 4. Failure analysis: perception vs policy errors
 - [ ] 5. SFT + GRPO on vast.ai
 - [ ] 6. Benchmark: success rate, steps, latency/step, tokens; 0.8B before vs after RL, vs strong API model, per task family
+- [ ] 7. (later) VLM policy on the same envs via the image adapter; compare with LLM + Mirage
 
 Full background, Mirage API notes and test results: Obsidian note
 `ideas/mirage-web-rl/Handoff - Mirage web agent RL environment.md`.
