@@ -28,11 +28,13 @@ CI (GitHub Actions) runs lint + unit tests on every push/PR. Unit tests need no 
 
 ## Run the env (OrbStack/Docker)
 ```bash
-docker compose build                     # ~1.5 GB image: Chromium + MiniWoB + Mirage baked in
-docker compose run --rm env python scripts/smoke_miniwob.py miniwob.click-button
+docker compose build   # ~1.5 GB image: Chromium + MiniWoB + Mirage baked in
+docker compose run --rm env python scripts/scripted_eval.py 10          # scripted policy, 3 tasks x 10 seeds
+docker compose run --rm env python scripts/llm_eval.py 10 512           # LLM policy, thinking budget 512
+docker compose run --rm env python scripts/llm_eval.py 5 512 --samples=8 miniwob.enter-text   # pass@8
 ```
-docker compose run --rm env python scripts/scripted_eval.py 10   # 3 tasks x 10 seeds
-```
+The LLM scripts expect the model in LM Studio on the host (see "Policy model").
+
 `scripts/scripted_eval.py` runs a hand-written policy (no LLM) through the full loop
 (screenshot → 3× upscale → Mirage → action → reward) and writes `runs/<date>_scripted/`.
 
@@ -53,8 +55,6 @@ order on the same observation and stopped at the first error.
 
 Everything becomes mouse/keyboard events at coordinates (`src/tiny_eyes/actions.py`); the DOM is
 never used to act. Invalid actions cost a step but do not crash the episode.
-
-```bash
 
 ## Findings so far
 - **Thread cap matters:** Mirage auto-detects all host cores. Under a 1 vCPU limit that thrashes
