@@ -20,6 +20,7 @@ export RAY_ADDRESS=local
   data.train_files=$DATA/train.parquet data.val_files=$DATA/val.parquet \
   data.train_batch_size=16 data.max_prompt_length=1536 data.max_response_length=4096 \
   data.return_raw_chat=True data.filter_overlong_prompts=False \
+  data.dataloader_num_workers=2 reward.num_workers=1 actor_rollout_ref.rollout.agent.num_workers=2 \
   actor_rollout_ref.model.path=Qwen/Qwen3.5-0.8B \
   actor_rollout_ref.model.enable_gradient_checkpointing=True \
   +actor_rollout_ref.model.override_config.attn_implementation=sdpa \

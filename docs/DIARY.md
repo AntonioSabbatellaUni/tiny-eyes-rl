@@ -26,4 +26,5 @@ One line per event: what we tried, and whether it worked.
 - GRPO smoke test: template `RAY_ADDRESS` invalid → `RAY_ADDRESS=local`. ✅
 - verl main needs `TransferQueue` → installed. ✅
 - No FlashAttention2 for torch 2.13/CUDA 13 → SDPA attention, `use_remove_padding=False`. ✅
-- vLLM rollout defaulted to tensor parallel 2 on 1 GPU → set TP=1. ⏳ running
+- vLLM rollout defaulted to tensor parallel 2 on 1 GPU → set TP=1. ✅
+- Host RAM OOM (28.5/30 GB): verl spawns 8 agent + 8 reward + 8 dataloader workers by default → 2/1/2. ⏳
