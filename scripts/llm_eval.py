@@ -25,7 +25,7 @@ MODEL = os.environ.get("LLM_MODEL", "qwen3.5-0.8b")
 
 
 def main():
-    name = f"{time.strftime('%Y-%m-%d_%H%M')}_{MODEL}_think{BUDGET}"
+    name = f"{time.strftime('%Y-%m-%d_%H%M')}_{MODEL.replace('/', '_')}_think{BUDGET}"
     run = Path("runs") / name
     (run / "screens").mkdir(parents=True, exist_ok=True)
     (run / "config.json").write_text(json.dumps({

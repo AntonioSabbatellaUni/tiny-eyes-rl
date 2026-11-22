@@ -11,8 +11,10 @@ from pathlib import Path
 
 from tiny_eyes.env import Obs, TinyEyesEnv
 
-SEEDS = range(int(sys.argv[1]) if len(sys.argv) > 1 else 10)
-TASKS = sys.argv[2:] or ["miniwob.click-button", "miniwob.click-link", "miniwob.enter-text"]
+ZOOM = "--zoom" in sys.argv  # if the target is missing, zoom on the task area and re-plan
+argv = [a for a in sys.argv[1:] if not a.startswith("--")]
+SEEDS = range(int(argv[0]) if argv else 10)
+TASKS = argv[1:] or ["miniwob.click-button", "miniwob.click-link", "miniwob.enter-text"]
 
 
 def quoted(goal: str) -> str:
@@ -52,10 +54,10 @@ def plan(task: str, obs: Obs) -> list[str]:
 
 
 def main():
-    run = Path("runs") / f"{time.strftime('%Y-%m-%d')}_scripted"
+    run = Path("runs") / f"{time.strftime('%Y-%m-%d')}_scripted{'_zoom' if ZOOM else ''}"
     (run / "screens").mkdir(parents=True, exist_ok=True)
     (run / "config.json").write_text(json.dumps(
-        {"policy": "scripted", "tasks": TASKS, "seeds": list(SEEDS), "scale": 3}, indent=2))
+        {"policy": "scripted", "zoom_fallback": ZOOM, "tasks": TASKS, "seeds": list(SEEDS), "scale": 3}, indent=2))
     traj = (run / "trajectories.jsonl").open("w")
     metrics = {}
     for task in TASKS:
@@ -65,6 +67,11 @@ def main():
             obs = env.reset(seed)
             lat.append(obs.mirage_s)
             actions, reward, steps = plan(task, obs), 0.0, []
+            if not actions and ZOOM:  # MiniWoB task area is ~160x210 at the top-left
+                r = env.step("zoom(80, 130, 200)")
+                steps.append({"i": -1, "action": "zoom(80, 130, 200)", "reward": 0.0, "error": r.error})
+                obs = r.obs
+                actions = plan(task, obs)
             if not actions:
                 miss += 1
             for i, a in enumerate(actions):

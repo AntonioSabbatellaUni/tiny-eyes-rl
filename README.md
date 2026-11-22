@@ -138,6 +138,19 @@ never used to act. Invalid actions cost a step but do not crash the episode.
   | **Total** | 15/30 | **20/30** | 22/30 |
 
   The 0.8B with prompt v2 now matches the hand-written policy on enter-text. `zoom` is still never used.
+- **Ceiling and zoom check** (10 seeds, prompt v2, budget 512):
+
+  | Task | 0.8B | **9B** (vLLM on vast.ai) | Scripted | Scripted + zoom fallback |
+  |---|---|---|---|---|
+  | click-button | 10/10 | 10/10 | 10/10 | — |
+  | click-link | 6/10 | 8/10 | 8/10 | **9/10** |
+  | enter-text | 4/10 | **2/10** | 4/10 | 4/10 |
+
+  - A zoom fallback removes all perception misses for the scripted policy (click-link 8 → 9/10),
+    yet **neither the 0.8B nor the 9B ever calls `zoom`**: learning to use it is a clear RL target.
+  - The 9B closes `</think>` on its own 61–100% of the time (vs 13–39% for the 0.8B) and thinks
+    less (131–361 tokens), but is not better on enter-text: the env/prompt side, not model size,
+    limits that task.
   Per-seed successes vary widely (6/8, 2/8, 1/8, 0/8, 0/8).
 
 ## Infra
