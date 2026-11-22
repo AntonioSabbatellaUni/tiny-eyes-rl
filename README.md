@@ -188,7 +188,10 @@ runs/<date>_<name>/
 - [x] 3a. LLM policy runner (budget forcing, prompt variants) + first 0.8B baseline
 - [ ] 3b. Strong-model ceiling, more tasks/seeds, HTTP env API for training
 - [ ] 4. Failure analysis: perception vs policy errors
-- [ ] 5. SFT + GRPO on vast.ai
+- [ ] 5. SFT + GRPO on vast.ai with **verl** (agent loop, colocated vLLM + FSDP; scales to multi-GPU)
+- [ ] 5b. Optimizer ablation: AdamW (pilot default) vs **Muon + aux AdamW** (`src/tiny_eyes/train/optim.py`,
+  already implemented and tested): reward vs updates, stability, memory. Relevant for training on
+  8–12 GB GPUs later.
 - [ ] 6. Benchmark: success rate, steps, latency/step, tokens; 0.8B before vs after RL, vs strong API model, per task family
 - [ ] 7. (later) VLM policy on the same envs via the image adapter; compare with LLM + Mirage
 
