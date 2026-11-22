@@ -128,6 +128,16 @@ never used to act. Invalid actions cost a step but do not crash the episode.
   | v2: rules + `fill` hint + up to 3 actions with `;` | 9/40 | 3/5 | 2% | 89% |
 
   pass@8 > 0 is what GRPO needs: with v1 it had no signal at all on this task.
+- **Full baseline, prompt v1 vs v2** (10 seeds, held-out prompt, budget 512):
+
+  | Task | v1 | v2 | Scripted |
+  |---|---|---|---|
+  | click-button | 9/10 | **10/10** | 10/10 |
+  | click-link | 6/10 | 6/10 | 8/10 |
+  | enter-text | 0/10 | **4/10** | 4/10 |
+  | **Total** | 15/30 | **20/30** | 22/30 |
+
+  The 0.8B with prompt v2 now matches the hand-written policy on enter-text. `zoom` is still never used.
   Per-seed successes vary widely (6/8, 2/8, 1/8, 0/8, 0/8).
 
 ## Infra
