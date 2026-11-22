@@ -10,6 +10,8 @@ Everything is resolved to mouse/keyboard events at coordinates: the DOM is never
     type("hello")            type text into the focused field
     press("Enter")           press a key
     scroll("down")           scroll the page ("down" / "up")
+    zoom(x, y, 300)          look closer: re-run perception on a 300% crop centred on (x, y).
+                             Perception only (the page is untouched); new ids map to page pixels.
     done()                   end the episode
 """
 import json
@@ -48,8 +50,24 @@ def word_x(el: Element, word: str) -> int:
     return round(x1 + (x2 - x1) * centre)
 
 
+MAX_ZOOM = 800
+
+
+def zoom_args(action: str) -> tuple[int, int, int] | None:
+    """(x, y, pct) if `action` is a valid zoom, None if it is another action."""
+    name, a = parse(action)
+    if name != "zoom":
+        return None
+    if len(a) != 3 or not all(isinstance(v, (int, float)) for v in a):
+        raise ActionError(f"zoom needs (x, y, percent): {action!r}")
+    x, y, pct = (int(v) for v in a)
+    if not 100 <= pct <= MAX_ZOOM:
+        raise ActionError(f"zoom percent must be 100..{MAX_ZOOM}")
+    return x, y, pct
+
+
 def to_browsergym(action: str, els: list[Element]) -> str | None:
-    """Translate one policy action. Returns None for done()."""
+    """Translate one browser action. Returns None for done(). zoom() is handled by the env."""
     name, a = parse(action)
     by_id = {e.id: e for e in els}
 

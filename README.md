@@ -45,6 +45,7 @@ docker compose run --rm env python scripts/scripted_eval.py 10   # 3 tasks x 10 
 | `fill(id, "text")` | click the field, clear it, type, in one step (forms) |
 | `type("text")` / `press("Enter")` | keyboard |
 | `scroll("down")` / `scroll("up")` | scroll 300 px |
+| `zoom(x, y, pct)` | **look closer**: re-run Mirage on a `pct`% crop (100–800) centred on (x, y). Perception only, the page is untouched; new element ids map back to page pixels |
 | `done()` | end the episode |
 
 Everything becomes mouse/keyboard events at coordinates (`src/tiny_eyes/actions.py`); the DOM is
@@ -67,6 +68,13 @@ never used to act. Invalid actions cost a step but do not crash the episode.
 - Mirage often labels the Submit button itself "text box", and inputs as "white rectangle":
   the labels are ambiguous, so picking the right field is left to the policy. The scripted
   heuristic only gets enter-text to 4/10.
+- **Why the scripted policy is not 100%:** perception misses, ambiguous labels, imprecise
+  word positions in `click_text`, and above all **one shot, no retries**: it never looks at
+  the result. Recovering from these is what the LLM policy (and RL) should learn.
+- **`zoom` recovers perception misses:** both missed targets in the scripted run were found
+  with `zoom(80, 130, 200)` ("Proin" link, enter-text input field), at ~0.2–0.4 s per zoom.
+  300% lost the input field again, so choosing the zoom level is part of the policy's job
+  (`scripts/try_zoom.py`).
 
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.

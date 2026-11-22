@@ -1,6 +1,6 @@
 import pytest
 
-from tiny_eyes.actions import ActionError, parse, to_browsergym, word_x
+from tiny_eyes.actions import ActionError, parse, to_browsergym, word_x, zoom_args
 from tiny_eyes.observation import Element
 
 LINE = Element(1, "text", "eu nam pulvinar odio", 100, 50, box=(0, 40, 200, 60))
@@ -35,3 +35,11 @@ def test_translate_actions():
 def test_invalid_actions_raise(bad):
     with pytest.raises(ActionError):
         to_browsergym(bad, [LINE, BTN])
+
+
+def test_zoom_args():
+    assert zoom_args("zoom(120, 80, 300)") == (120, 80, 300)
+    assert zoom_args("click(1)") is None
+    for bad in ["zoom(1, 2)", "zoom(1, 2, 50)", "zoom(1, 2, 5000)", 'zoom("a", 2, 200)']:
+        with pytest.raises(ActionError):
+            zoom_args(bad)

@@ -8,8 +8,8 @@ from dataclasses import dataclass, field
 
 from PIL import Image
 
-from tiny_eyes.actions import ActionError, to_browsergym
-from tiny_eyes.observation import Element, elements, render
+from tiny_eyes.actions import ActionError, to_browsergym, zoom_args
+from tiny_eyes.observation import Element, elements, render, zoom_box
 
 
 @dataclass
@@ -18,10 +18,12 @@ class Obs:
     elements: list[Element]
     screenshot: Image.Image  # lossless, original page resolution
     mirage_s: float = 0.0
+    zoom: tuple[int, int, int, int] | None = None  # crop box when this obs is a zoomed view
 
     @property
     def text(self) -> str:
-        return render(self.elements)
+        head = f"(zoomed view of page region {self.zoom})\n" if self.zoom else ""
+        return head + render(self.elements)
 
 
 @dataclass
@@ -50,11 +52,18 @@ class TinyEyesEnv:
 
     def _perceive(self, raw: dict) -> Obs:
         shot = Image.fromarray(raw["screenshot"])
+        return self._analyse(raw["goal"], shot, (0, 0, *shot.size))
+
+    def _analyse(self, goal: str, shot: Image.Image, box: tuple[int, int, int, int]) -> Obs:
+        """Run Mirage on `box` of the page (upscaled to scale x page size)."""
+        x1, y1, x2, y2 = box
         w, h = shot.size
-        big = shot.resize((w * self.scale, h * self.scale), Image.LANCZOS)
+        crop = shot.crop(box).resize((w * self.scale, h * self.scale), Image.LANCZOS)
         t = time.time()
-        out = self._mirage.describe(big)
-        return Obs(raw["goal"], elements(out, w, h), shot, time.time() - t)
+        out = self._mirage.describe(crop)
+        zoomed = box != (0, 0, w, h)
+        return Obs(goal, elements(out, x2 - x1, y2 - y1, offset=(x1, y1)), shot,
+                   time.time() - t, box if zoomed else None)
 
     def reset(self, seed: int) -> Obs:
         raw, _ = self._env.reset(seed=seed)
@@ -66,6 +75,12 @@ class TinyEyesEnv:
         self._steps += 1
         out_of_steps = self._steps >= self.max_steps
         try:
+            z = zoom_args(action)
+            if z is not None:  # perception-only: page untouched, costs a step
+                x, y, pct = z
+                shot = self._obs.screenshot
+                self._obs = self._analyse(self._obs.goal, shot, zoom_box(x, y, pct, *shot.size))
+                return StepResult(self._obs, 0.0, out_of_steps)
             bg_action = to_browsergym(action, self._obs.elements)
         except ActionError as e:  # invalid action: wasted step, same observation
             return StepResult(self._obs, 0.0, out_of_steps, error=str(e))
