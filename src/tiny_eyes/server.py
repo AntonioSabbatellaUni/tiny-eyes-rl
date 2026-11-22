@@ -9,6 +9,8 @@ loop keeps a pool of worker URLs. Stdlib only, so it adds no dependencies to eit
 """
 import argparse
 import json
+import sys
+import traceback
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 _current = None  # ONE browser per worker: the container has a hard process/thread cap
@@ -54,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
                                          "error": r.error})
             self._reply(404, {"error": "unknown path"})
         except Exception as e:  # never kill the worker on a bad request
+            traceback.print_exc(file=sys.stderr)
             self._reply(500, {"error": f"{type(e).__name__}: {e}"})
 
     def log_message(self, *args):  # quiet

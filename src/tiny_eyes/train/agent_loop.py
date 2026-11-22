@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
-from tiny_eyes.train.episode import EpisodeConfig, HttpEnv, run_episode
+from tiny_eyes.train.episode import EnvError, EpisodeConfig, HttpEnv, run_episode
 
 POOL = os.environ.get("TINY_EYES_POOL", "http://127.0.0.1:8900")
 
@@ -44,10 +44,17 @@ class TinyEyesAgentLoop(AgentLoopBase):
                                                      sampling_params=params)
             return list(out.token_ids)
 
-        url = (await asyncio.to_thread(_pool, "/lease"))["url"]
-        try:
+        for attempt in range(3):  # a broken worker must not fail the whole GRPO group
+            url = (await asyncio.to_thread(_pool, "/lease"))["url"]
             env = HttpEnv(url)
-            first = await env.reset(info["task"], int(info["seed"]))
+            try:
+                first = await env.reset(info["task"], int(info["seed"]))
+                break
+            except EnvError:
+                await asyncio.to_thread(_pool, "/release", {"url": url})
+                if attempt == 2:
+                    raise
+        try:
             cfg = EpisodeConfig(think_budget=self.think_budget, max_turns=self.max_turns,
                                 max_response_tokens=self.response_length,
                                 variant=int(info.get("variant", 0)), fmt=int(info.get("fmt", 0)),

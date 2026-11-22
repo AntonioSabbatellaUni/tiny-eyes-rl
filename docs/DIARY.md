@@ -31,4 +31,6 @@ One line per event: what we tried, and whether it worked.
 - First rollout started (8 envs leased) but agent-loop workers were silently killed at ~27/31 GB RAM → TransferQueue storage units 8→1, Ray object store 9→2 GB, no KL/ref model. ✅
 - Envs returned HTTP 500 and `fork` failed: hit the container's 3840 pids+threads cap; my env server kept one Chromium per task per worker (24 browsers) → one browser per worker, 4 workers, fewer OMP/tokenizer threads. ✅ (~2600/3840 pids)
 - **First full rollout completed** (GPU 95% while generating). ✅
-- CUDA OOM in log-prob: entropy over a 248k vocab × ~5k tokens at once → micro-batch 1, chunked + checkpointed entropy. ⏳
+- CUDA OOM in log-prob: entropy over a 248k vocab × ~5k tokens at once → micro-batch 1, chunked + checkpointed entropy. ✅ (log-prob pass now fits)
+- One env returned HTTP 500 and failed a whole GRPO group → env errors become wasted steps, reset retries on another worker, server logs tracebacks. ✅
+- verl expects `rollout_log_probs`, our agent loop doesn't return them yet → `calculate_log_probs=False` for now (TODO: return them for mismatch metrics). ⏳

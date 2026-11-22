@@ -94,6 +94,10 @@ async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: Ep
     return ep
 
 
+class EnvError(RuntimeError):
+    """The env worker failed (browser crash, etc.), as opposed to an invalid action."""
+
+
 class HttpEnv:
     """Async client for one leased env worker (tiny_eyes.server)."""
 
@@ -102,17 +106,25 @@ class HttpEnv:
 
     async def _post(self, path: str, body: dict) -> dict:
         import asyncio
+        import urllib.error
         import urllib.request
 
         def call():
             req = urllib.request.Request(self.url + path, json.dumps(body).encode(),
                                          {"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=120) as r:
-                return json.load(r)
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    return json.load(r)
+            except urllib.error.HTTPError as e:  # the server puts the exception in the body
+                raise EnvError(f"{path} -> {e.code}: {e.read().decode()[:300]}") from e
         return await asyncio.to_thread(call)
 
     async def reset(self, task: str, seed: int) -> dict:
         return await self._post("/reset", {"task": task, "seed": seed})
 
     async def step(self, action: str) -> dict:
-        return await self._post("/step", {"action": action})
+        """Env-side failures become an action error (wasted step), not a crashed rollout."""
+        try:
+            return await self._post("/step", {"action": action})
+        except EnvError as e:
+            return {"obs": "", "reward": 0.0, "done": True, "error": f"env failure: {e}"}
