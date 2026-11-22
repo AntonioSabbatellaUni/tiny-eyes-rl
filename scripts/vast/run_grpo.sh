@@ -8,7 +8,7 @@ DATA=/workspace/data
 mkdir -p $DATA /workspace/ckpt /workspace/logs
 /venv/main/bin/python $REPO/scripts/make_dataset.py $DATA
 export TINY_EYES_POOL=http://127.0.0.1:8900 TINY_EYES_THINK_BUDGET=512 TINY_EYES_MAX_TURNS=6
-export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1
+export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 # The vast template runs its own Ray head and sets RAY_ADDRESS=127.0.0.1 (no port), which Ray
 # rejects. Let verl start a fresh local Ray instead.
 supervisorctl stop ray > /dev/null 2>&1 || true
@@ -22,7 +22,7 @@ CORES="2-$(( $(nproc --all) - 1 ))"
 taskset -c "$CORES" nice -n 5 /venv/main/bin/python -m verl.trainer.main_ppo \
   algorithm.adv_estimator=grpo \
   data.train_files=$DATA/train.parquet data.val_files=$DATA/val.parquet \
-  data.train_batch_size=16 data.max_prompt_length=1536 data.max_response_length=4096 \
+  data.train_batch_size=16 data.max_prompt_length=1536 data.max_response_length=3072 \
   data.return_raw_chat=True data.filter_overlong_prompts=False \
   data.dataloader_num_workers=2 reward.num_workers=1 actor_rollout_ref.rollout.agent.num_workers=2 \
   actor_rollout_ref.model.path=Qwen/Qwen3.5-0.8B \

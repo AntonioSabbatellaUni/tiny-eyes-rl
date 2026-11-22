@@ -39,3 +39,5 @@ One line per event: what we tried, and whether it worked.
 - Log of the lost run: **first GRPO update completed** (advantages, backward, weight sync); crashed after, in metrics: our agent loop dropped vLLM's `min/max_global_steps` → merged into extra_fields. ✅
 - After restart the instance moved to 181.95.71.207 (same port); disk intact; template vLLM auto-restarted with the 9B. ⏳
 - Relaunch died at once: `nproc` honours OMP_NUM_THREADS=2, so the core list became "2-1" → `nproc --all`. ✅
+- **Step 1 of GRPO completed and logged**: reward 0.156, 274 s/step (rollout 134 s, update 103 s, log-prob 23 s); 25% of responses hit 4096 tokens. ✅
+- Step 2: CUDA OOM in entropy (needs 4.2 GB) on ~4.7k-token sequences → max_response_length 3072, expandable_segments. ⏳
