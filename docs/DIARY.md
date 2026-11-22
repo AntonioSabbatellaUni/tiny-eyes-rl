@@ -40,5 +40,7 @@ One line per event: what we tried, and whether it worked.
 - After restart the instance moved to 181.95.71.207 (same port); disk intact; template vLLM auto-restarted with the 9B. ⏳
 - Relaunch died at once: `nproc` honours OMP_NUM_THREADS=2, so the core list became "2-1" → `nproc --all`. ✅
 - **Step 1 of GRPO completed and logged**: reward 0.156, 274 s/step (rollout 134 s, update 103 s, log-prob 23 s); 25% of responses hit 4096 tokens. ✅
-- Step 2: CUDA OOM in entropy (needs 4.2 GB) on ~4.7k-token sequences → max_response_length 3072, expandable_segments. ⏳
+- Step 2: CUDA OOM in entropy (needs 4.2 GB) on ~4.7k-token sequences → max_response_length 3072, expandable_segments. ❌ (step 1 again OK: reward 0.125, 228 s; step 2 OOM again, 3.7 GB short)
 - Plan (env v2): one persistent Chromium per worker for any task, K isolated browser contexts per worker served async, native 3× rendering (device_scale_factor) instead of Lanczos upscale, reward read from MiniWoB JS; validate against BrowserGym on the same seeds; screenshots saved at 1×. 📝
+- Root cause: the FSDP trainer alone holds ~19.6 GB of 24 (0.8B full fine-tune: bf16 weights + grads + fp32 Adam ≈ 13 GB, plus activations/logits). Next: optimizer offload to CPU or Muon (half the state) or LoRA, and/or smaller entropy chunks. 📝
+- Session closed: logs copied to `runs/vast_smoke/`, instance stopped via API (disk kept). ✅
