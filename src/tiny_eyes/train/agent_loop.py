@@ -37,11 +37,18 @@ class TinyEyesAgentLoop(AgentLoopBase):
     async def run(self, sampling_params: dict[str, Any], **kwargs) -> AgentLoopOutput:
         info = kwargs.get("extra_info") or {}
         request_id = uuid4().hex
+        server_fields: dict = {}  # weight versions (min/max_global_steps) verl needs per trajectory
 
         async def generate(ids: list[int], max_tokens: int, stop_ids: list[int]) -> list[int]:
             params = {**sampling_params, "max_tokens": max_tokens, "stop_token_ids": stop_ids}
             out = await self.server_manager.generate(request_id=request_id, prompt_ids=ids,
                                                      sampling_params=params)
+            for k, v in (out.extra_fields or {}).items():
+                if k == "min_global_steps" and server_fields.get(k) is not None:
+                    v = min(v, server_fields[k])
+                elif k == "max_global_steps" and server_fields.get(k) is not None:
+                    v = max(v, server_fields[k])
+                server_fields[k] = v
             return list(out.token_ids)
 
         for attempt in range(3):  # a broken worker must not fail the whole GRPO group
@@ -71,7 +78,7 @@ class TinyEyesAgentLoop(AgentLoopBase):
             reward_score=ep.reward,
             num_turns=2 * ep.turns,
             metrics={},
-            extra_fields={"task": info["task"], "turns": ep.turns,
+            extra_fields={**server_fields, "task": info["task"], "turns": ep.turns,
                           "natural_finish": ep.natural_finishes,
                           "invalid_actions": ep.invalid_actions, "zooms": ep.zooms},
         )

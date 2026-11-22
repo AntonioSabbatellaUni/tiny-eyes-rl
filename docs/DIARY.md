@@ -36,3 +36,5 @@ One line per event: what we tried, and whether it worked.
 - verl expects `rollout_log_probs`, our agent loop doesn't return them yet → `calculate_log_probs=False` for now (TODO: return them for mismatch metrics). ⏳ (outcome unknown)
 - Instance became unreachable mid-rollout (SSH timeout, console stuck on "Connecting", GPU 97%, CPU 16/16) → stopped and restarted by hand; smoke result lost. ❌
 - Next attempt: cores 0-1 kept free (taskset + Ray num_cpus = nproc-3), remote log tail mirrored to `runs/vast_live.log` every 60 s. ⏳
+- Log of the lost run: **first GRPO update completed** (advantages, backward, weight sync); crashed after, in metrics: our agent loop dropped vLLM's `min/max_global_steps` → merged into extra_fields. ✅
+- After restart the instance moved to 181.95.71.207 (same port); disk intact; template vLLM auto-restarted with the 9B. ⏳
