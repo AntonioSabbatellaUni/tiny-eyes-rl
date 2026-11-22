@@ -44,3 +44,7 @@ One line per event: what we tried, and whether it worked.
 - Plan (env v2): one persistent Chromium per worker for any task, K isolated browser contexts per worker served async, native 3× rendering (device_scale_factor) instead of Lanczos upscale, reward read from MiniWoB JS; validate against BrowserGym on the same seeds; screenshots saved at 1×. 📝
 - Root cause: the FSDP trainer alone holds ~19.6 GB of 24 (0.8B full fine-tune: bf16 weights + grads + fp32 Adam ≈ 13 GB, plus activations/logits). Next: optimizer offload to CPU or Muon (half the state) or LoRA, and/or smaller entropy chunks. 📝
 - Session closed: logs copied to `runs/vast_smoke/`, instance stopped via API (disk kept). ✅
+- ✅ Bench v1 on Mac (OrbStack, 1 vCPU): step 1.06 s, reset 0.88 s, Mirage 0.28 s, Lanczos upscale only 6 ms — the cost is BrowserGym (browser launch per reset, 0.5 s sleep, slow_mo, DOM/AXTree).
+- ✅ Env v2 (`fastenv.py`: one Chromium, K contexts, native 4.5x render, reward from JS): step 0.44 s, reset 0.35 s, task switch = goto.
+- ✅ v2 validated vs v1: same goal 30/30 seeds; scripted 20 vs 22 successes, both diffs are Mirage reading the native render differently (not timing).
+- ✅ Throughput on 1 vCPU: K=1 2.45 obs/s, K=2 3.0, K=4 3.0, K=8 2.9 — CPU-bound on Mirage, so more tabs only help up to ~2 per core.
