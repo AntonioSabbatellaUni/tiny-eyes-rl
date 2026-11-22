@@ -15,6 +15,21 @@ ACTION_NAMES = ("click_text", "click_xy", "click", "fill", "type", "press", "scr
 _START = re.compile(r"\b(" + "|".join(ACTION_NAMES) + r")\(")
 
 
+MAX_ACTIONS = 3
+
+
+def extract_actions(text: str, max_n: int = MAX_ACTIONS) -> list[str]:
+    """Up to `max_n` well-formed action calls, in order (e.g. 'fill(3, "Bob"); click(1)')."""
+    out, pos = [], 0
+    while len(out) < max_n:
+        a = extract_action(text[pos:])
+        if a is None:
+            break
+        out.append(a)
+        pos += text[pos:].index(a) + len(a)
+    return out
+
+
 def extract_action(text: str) -> str | None:
     """First well-formed action call in `text` (quote-aware paren matching)."""
     m = _START.search(text)
@@ -41,7 +56,7 @@ def extract_action(text: str) -> str | None:
 
 @dataclass
 class Decision:
-    action: str | None  # None if the model produced no parsable action
+    actions: list[str]  # empty if the model produced no parsable action
     raw: str
     thinking: str
     think_tokens: int
@@ -74,4 +89,4 @@ class LLMPolicy:
                                             [". ", ".\n", "\n\n", "</think>"])
                 thinking, n = thinking + tail + ("." if tail and not tail.endswith(".") else ""), n + m
         answer, _, _ = self._complete(prompt + thinking + "\n</think>\n\n", 48, ["<|im_end|>", "\n"])
-        return Decision(extract_action(answer), answer.strip(), thinking, n, natural, time.time() - t)
+        return Decision(extract_actions(answer), answer.strip(), thinking, n, natural, time.time() - t)

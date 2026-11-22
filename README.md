@@ -48,6 +48,9 @@ docker compose run --rm env python scripts/scripted_eval.py 10   # 3 tasks x 10 
 | `zoom(x, y, pct)` | **look closer**: re-run Mirage on a `pct`% crop (100–800) centred on (x, y). Perception only, the page is untouched; new element ids map back to page pixels |
 | `done()` | end the episode |
 
+A turn may contain up to 3 actions separated by `;` (e.g. `fill(3, "Myron"); click(2)`), executed in
+order on the same observation and stopped at the first error.
+
 Everything becomes mouse/keyboard events at coordinates (`src/tiny_eyes/actions.py`); the DOM is
 never used to act. Invalid actions cost a step but do not crash the episode.
 
@@ -116,6 +119,16 @@ never used to act. Invalid actions cost a step but do not crash the episode.
   repeats the same action in loops, prefers raw `click_xy`, **never uses `zoom`**, and in
   enter-text clicks Submit (or types) before filling the field. Thinking dominates time
   (~4–5 s vs 0.3 s for Mirage).
+
+- **Prompt v2 + multi-action turns** (enter-text, 5 seeds × 8 samples, budget 512):
+
+  | | Success | pass@8 | Invalid actions | Multi-action turns |
+  |---|---|---|---|---|
+  | v1: one action per turn | 0/40 | 0/5 | 28% | — |
+  | v2: rules + `fill` hint + up to 3 actions with `;` | 9/40 | 3/5 | 2% | 89% |
+
+  pass@8 > 0 is what GRPO needs: with v1 it had no signal at all on this task.
+  Per-seed successes vary widely (6/8, 2/8, 1/8, 0/8, 0/8).
 
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.

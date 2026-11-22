@@ -5,16 +5,24 @@ System variants 0-2 are for training/data generation; variant 3 is HELD OUT for 
 import random
 
 _ACTIONS = [
-    ('click(ID)', "click the centre of element ID"),
-    ('click_text(ID, "word")', "click a word inside the text line of element ID"),
-    ("click_xy(X, Y)", "click pixel coordinates"),
-    ('fill(ID, "text")', "click a field, clear it and type the text"),
-    ('type("text")', "type into the focused field"),
+    ("click(ID)", "click element ID (ID is the number in brackets, e.g. click(3))"),
+    ('click_text(ID, "word")', "click one word inside the text line of element ID"),
+    ("click_xy(X, Y)", "click at pixel X, Y (only if the element is not in the list)"),
+    ('fill(ID, "text")', "click field ID and type the text, in one step (use this for any input)"),
+    ('type("text")', "type into the field that is already selected"),
     ('press("Enter")', "press a key"),
-    ('scroll("down")', 'scroll down (or "up")'),
-    ("zoom(X, Y, PERCENT)", "look closer around (X, Y), PERCENT 150-400, when what you need is not listed"),
-    ("done()", "the task is complete"),
+    ('scroll("down")', 'scroll the page, "down" or "up"'),
+    ("zoom(X, Y, PERCENT)", "see the area around X, Y enlarged (PERCENT 150-400) when the element you need is missing"),
+    ("done()", "the task is finished"),
 ]
+
+_RULES = """Rules:
+- ID is always the NUMBER in brackets, never the text: click(3), not click("Submit").
+- To write in a field use fill(ID, "text"); then click the button. You can do both in one reply:
+  fill(4, "Anna"); click(2)
+- Clicking a submit button ends the task, so fill every field first.
+- Do not repeat an action that did not work; try another element, zoom, or scroll.
+- Reply with one action, or up to 3 separated by ; when you are sure of all of them."""
 
 _INTROS = [
     """You control a web browser to complete a task. You cannot see the screen directly.
@@ -50,8 +58,8 @@ def system_prompt(variant: int, rng: random.Random | None = None) -> str:
         done = actions.pop()  # keep done() last, shuffle the rest
         rng.shuffle(actions)
         actions.append(done)
-    lines = "\n".join(f"  {a:26s} {d}" for a, d in actions)
-    return f"{_INTROS[variant]}\n\nReply with exactly ONE action:\n{lines}"
+    lines = "\n".join(f"  {a:24s} {d}" for a, d in actions)
+    return f"{_INTROS[variant]}\n\nActions:\n{lines}\n\n{_RULES}"
 
 
 def user_message(goal: str, obs_text: str, history: list[str], fmt: int = 0) -> str:

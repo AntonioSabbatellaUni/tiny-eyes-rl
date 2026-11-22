@@ -1,4 +1,4 @@
-from tiny_eyes.policy import extract_action
+from tiny_eyes.policy import extract_action, extract_actions
 from tiny_eyes.prompt import HELD_OUT, chat_prompt, sample_variant, system_prompt
 
 
@@ -22,3 +22,10 @@ def test_shuffle_keeps_done_last_and_is_deterministic():
     assert a == chat_prompt("g", "[1] x", [], variant=1, fmt=1, seed=7)
     assert a.index("done()") > a.index("zoom(")
     assert a.endswith("<|im_start|>assistant\n<think>\n")
+
+
+def test_extract_multiple_actions():
+    assert extract_actions('fill(3, "Myron"); click(1)') == ['fill(3, "Myron")', "click(1)"]
+    assert extract_actions("click(1); click(2); click(3); click(4)") == ["click(1)", "click(2)", "click(3)"]
+    assert extract_actions('fill(1, "a; click(9)"); done()') == ['fill(1, "a; click(9)")', "done()"]
+    assert extract_actions("nothing") == []
