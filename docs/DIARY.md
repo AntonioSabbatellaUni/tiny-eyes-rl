@@ -29,4 +29,6 @@ One line per event: what we tried, and whether it worked.
 - vLLM rollout defaulted to tensor parallel 2 on 1 GPU → set TP=1. ✅
 - Host RAM OOM (28.5/30 GB): verl spawns 8 agent + 8 reward + 8 dataloader workers by default → 2/1/2. ✅
 - First rollout started (8 envs leased) but agent-loop workers were silently killed at ~27/31 GB RAM → TransferQueue storage units 8→1, Ray object store 9→2 GB, no KL/ref model. ✅
-- Envs returned HTTP 500 and `fork` failed: hit the container's 3840 pids+threads cap; my env server kept one Chromium per task per worker (24 browsers) → one browser per worker, 4 workers, fewer OMP/tokenizer threads. ⏳
+- Envs returned HTTP 500 and `fork` failed: hit the container's 3840 pids+threads cap; my env server kept one Chromium per task per worker (24 browsers) → one browser per worker, 4 workers, fewer OMP/tokenizer threads. ✅ (~2600/3840 pids)
+- **First full rollout completed** (GPU 95% while generating). ✅
+- CUDA OOM in log-prob: entropy over a 248k vocab × ~5k tokens at once → micro-batch 1, chunked + checkpointed entropy. ⏳
