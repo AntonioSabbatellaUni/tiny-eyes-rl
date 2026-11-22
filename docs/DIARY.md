@@ -41,3 +41,4 @@ One line per event: what we tried, and whether it worked.
 - Relaunch died at once: `nproc` honours OMP_NUM_THREADS=2, so the core list became "2-1" → `nproc --all`. ✅
 - **Step 1 of GRPO completed and logged**: reward 0.156, 274 s/step (rollout 134 s, update 103 s, log-prob 23 s); 25% of responses hit 4096 tokens. ✅
 - Step 2: CUDA OOM in entropy (needs 4.2 GB) on ~4.7k-token sequences → max_response_length 3072, expandable_segments. ⏳
+- Plan (env v2): one persistent Chromium per worker for any task, K isolated browser contexts per worker served async, native 3× rendering (device_scale_factor) instead of Lanczos upscale, reward read from MiniWoB JS; validate against BrowserGym on the same seeds; screenshots saved at 1×. 📝
