@@ -55,3 +55,4 @@ One line per event: what we tried, and whether it worked.
 - ✅ Mirage pixel-hash cache: 8 samples/seed → 80% hits, 1 vCPU goes 3.1 → 8.3 obs/s (scripted = upper bound).
 - ❌ Mirage on x86 (i9-9880H, AVX2): 7 s/call at 1 thread, 2.2 s at 4 — ~25x slower than M5 (0.27 s); likely also the real vast bottleneck (vast is x86).
 - ✅/❌ 2019 Mac (x86, 3 cores, 3 procs x 2 slots): works, 0 env errors, but 0.20 obs/s (0.65 with 8-sample cache) vs 3.0 / 8.3 on ONE M5 vCPU — env CPUs must be ARM.
+- ✅ Browser-only (no Mirage), 1 vCPU: M5 goto+seed 38 ms / hi-res screenshot 75 ms; i9-2019 127 / 221 ms → ~3x (matches single-core gap); Mirage gap is 25x because x86 libcactus fast path is AVX-512 (i9 lacks it), ARM uses NEON sdot. Full v2 bench on i9 hung past 30 min (not investigated).
