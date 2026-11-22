@@ -32,6 +32,31 @@ CI (GitHub Actions) runs lint + unit tests on every push/PR. Unit tests need no 
 - Services: `env` (Chromium + Playwright + MiniWoB + Mirage + HTTP Gym API) and `webshop`.
 - Mirage telemetry off: `CACTUS_TELEMETRY=0`.
 
+## Data & results
+| What | Where |
+|---|---|
+| Code + configs | git |
+| Every run (trajectories, logs, screenshots) | `runs/` as JSONL, **not in git** |
+| Benchmark summaries | `results/*.csv` / markdown tables, **in git** |
+| Raw data worth keeping/sharing (and SFT data) | Hugging Face Hub, private dataset |
+| Training curves (GRPO) | W&B (later) |
+| Analysis | DuckDB straight on JSONL/Parquet (no DB server) |
+
+No Git LFS, no database server.
+
+```
+runs/<date>_<name>/
+├── config.yaml        # model, tasks, seeds, thinking cap, Mirage version
+├── trajectories.jsonl # one line per step: obs, thinking, action, reward, latency, tokens
+├── metrics.json       # success rate, mean steps, latency/step, ...
+└── screens/           # sampled screenshots only
+```
+
+**Screenshots (keep disk small):**
+- Mirage always gets the **lossless screenshot in memory**: compression artifacts hurt OCR, so what is saved is never what the model saw.
+- Saved copies are **WebP, quality ~50**, which is usually tens of KB instead of hundreds for a PNG.
+- Save **only a sample**: every step of failed episodes, first and last step of successful ones.
+
 ## Roadmap
 - [ ] 1. `env` container + MiniWoB: Mirage OCR readable on zoomed pages; one task end-to-end with a scripted policy
 - [ ] 2. `webshop` container: one task end-to-end with a scripted policy
