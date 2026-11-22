@@ -76,6 +76,22 @@ never used to act. Invalid actions cost a step but do not crash the episode.
   300% lost the input field again, so choosing the zoom level is part of the policy's job
   (`scripts/try_zoom.py`).
 
+## Policy model (local, for baselines)
+- Qwen3.5-0.8B **Q8_0 GGUF** (unsloth) in **LM Studio** on the host, port 1234, id `qwen3.5-0.8b`.
+  The container reaches it at `http://host.docker.internal:1234/v1`. (The MLX "OptiQ" build fails
+  to load in LM Studio.)
+- **Thinking cap = budget forcing** over raw `/v1/completions` with the Qwen chat template:
+  generate `<think>` up to N tokens (stop at `</think>`), force-close `</think>`, then generate
+  the action (stop at newline). LM Studio ignores `enable_thinking`, and with chat completions an
+  uncapped think never reaches an answer within 512 tokens.
+- Preflight (`scripts/preflight_llm.py`, ~100 tok/s on the M5):
+
+  | Think budget | Time | Answer |
+  |---|---|---|
+  | 0 | 0.2 s | `click(26, 111)` (pixels, wrong format) |
+  | 128 | 1.2 s | `click(2)` ✅ |
+  | 256 | 2.4 s | `click(2)` ✅ |
+
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.
 - Resource cap for the env stack: **1 vCPU, 4 GB RAM, ≤10 GB disk**.
