@@ -9,8 +9,11 @@ REPO=${REPO:-/workspace/tiny-eyes-rl}
 VERL_SHA=453954b3cb68575803ba4ff769032dda655b8f99   # verl main, 2026-11-22
 export CACTUS_TELEMETRY=0 HF_HUB_DISABLE_TELEMETRY=1
 
-# Free the GPU: the template auto-serves a model we don't need for training.
+# Free the GPU: the template auto-serves a model we don't need for training. Removing
+# VLLM_MODEL makes the service refuse to start on later reboots too.
 supervisorctl stop vllm model-ui || true
+sed -i '/^VLLM_MODEL=/d;/^MODEL_NAME=/d' /etc/environment
+pkill -9 -f "VLLM::EngineCore|vllm[ ]serve" || true
 
 # --- env venv (isolated: BrowserGym pins playwright==1.44) ---
 if [ ! -d /venv/env ]; then uv venv /venv/env --python 3.12; fi
