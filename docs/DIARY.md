@@ -54,3 +54,4 @@ One line per event: what we tried, and whether it worked.
 - ⚠️ `pkill` missing in slim container, so the old worker kept the port → /proc-scan fallback in `start_envs.sh`.
 - ✅ Mirage pixel-hash cache: 8 samples/seed → 80% hits, 1 vCPU goes 3.1 → 8.3 obs/s (scripted = upper bound).
 - ❌ Mirage on x86 (i9-9880H, AVX2): 7 s/call at 1 thread, 2.2 s at 4 — ~25x slower than M5 (0.27 s); likely also the real vast bottleneck (vast is x86).
+- ✅/❌ 2019 Mac (x86, 3 cores, 3 procs x 2 slots): works, 0 env errors, but 0.20 obs/s (0.65 with 8-sample cache) vs 3.0 / 8.3 on ONE M5 vCPU — env CPUs must be ARM.
