@@ -92,6 +92,17 @@ never used to act. Invalid actions cost a step but do not crash the episode.
   | 128 | 1.2 s | `click(2)` ✅ |
   | 256 | 2.4 s | `click(2)` ✅ |
 
+- **How often does the 0.8B close `</think>` on its own?** 30 real MiniWoB observations × 2
+  samples, policy prompt from `src/tiny_eyes/prompt.py` (`scripts/think_length.py`):
+
+  | Budget | 64 | 128 | 256 | 512 | 1024 |
+  |---|---|---|---|---|---|
+  | Natural finish | 2% | 17% | 27% | 43% | 57% |
+
+  Median natural length 308 tokens; 43% never close within 1024. So with a 128–256 budget,
+  **75–85% of thoughts are cut by force**. Hence: cut cleanly (sentence end locally, top-10
+  `</think>` window with vLLM for SFT data), and let RL teach shorter thinking.
+
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.
 - Resource cap for the env stack: **1 vCPU, 4 GB RAM, ≤10 GB disk**.

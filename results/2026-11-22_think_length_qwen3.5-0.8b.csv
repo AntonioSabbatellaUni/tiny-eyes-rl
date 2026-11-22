@@ -1,0 +1,6 @@
+model,backend,samples,budget,natural_finish_pct
+qwen3.5-0.8b-Q8_0,lmstudio,60,64,1.7
+qwen3.5-0.8b-Q8_0,lmstudio,60,128,16.7
+qwen3.5-0.8b-Q8_0,lmstudio,60,256,26.7
+qwen3.5-0.8b-Q8_0,lmstudio,60,512,43.3
+qwen3.5-0.8b-Q8_0,lmstudio,60,1024,56.7
