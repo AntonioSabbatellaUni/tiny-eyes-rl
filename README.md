@@ -31,16 +31,42 @@ CI (GitHub Actions) runs lint + unit tests on every push/PR. Unit tests need no 
 docker compose build                     # ~1.5 GB image: Chromium + MiniWoB + Mirage baked in
 docker compose run --rm env python scripts/smoke_miniwob.py miniwob.click-button
 ```
-`scripts/smoke_miniwob.py` runs one MiniWoB episode with a scripted policy (no LLM):
-screenshot → 3× upscale → Mirage → find the goal text → `mouse_click(x, y)` → reward.
+docker compose run --rm env python scripts/scripted_eval.py 10   # 3 tasks x 10 seeds
+```
+`scripts/scripted_eval.py` runs a hand-written policy (no LLM) through the full loop
+(screenshot → 3× upscale → Mirage → action → reward) and writes `runs/<date>_scripted/`.
+
+## Action language (what the policy outputs)
+| Action | Effect |
+|---|---|
+| `click(id)` | click the centre of element `id` |
+| `click_text(id, "word")` | click a word inside a text line (position interpolated in the line box) |
+| `click_xy(x, y)` | click raw pixels (escape hatch when Mirage misses an element) |
+| `fill(id, "text")` | click the field, clear it, type, in one step (forms) |
+| `type("text")` / `press("Enter")` | keyboard |
+| `scroll("down")` / `scroll("up")` | scroll 300 px |
+| `done()` | end the episode |
+
+Everything becomes mouse/keyboard events at coordinates (`src/tiny_eyes/actions.py`); the DOM is
+never used to act. Invalid actions cost a step but do not crash the episode.
+
+```bash
 
 ## Findings so far
 - **Thread cap matters:** Mirage auto-detects all host cores. Under a 1 vCPU limit that thrashes
   (10–16 s/screenshot). With `cactus.set_threads(1)` (`MIRAGE_THREADS=1`) it takes ~0.3 s.
-- MiniWoB `click-button`: perception + coordinate click works (reward 1.0).
-- Mirage returns **line-level** text boxes, so clicking one word inside a sentence (`click-link`)
-  needs word-level positions. Planned: a `click_text(id, "word")` action that the env resolves
-  by interpolating inside the line box.
+- Scripted baseline, 10 seeds each (`results/2026-11-22_scripted_baseline.csv`):
+
+  | Task | Success | Perception miss | Mirage s/step |
+  |---|---|---|---|
+  | click-button | 10/10 | 0/10 | 0.29 |
+  | click-link | 8/10 | 1/10 | 0.37 |
+  | enter-text | 4/10 | 1/10 | 0.24 |
+
+- Mirage returns **line-level** text boxes, so `click-link` needs `click_text` (0/1 → 8/10).
+- Mirage often labels the Submit button itself "text box", and inputs as "white rectangle":
+  the labels are ambiguous, so picking the right field is left to the policy. The scripted
+  heuristic only gets enter-text to 4/10.
 
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.
@@ -86,6 +112,7 @@ runs/<date>_<name>/
 ## Roadmap
 - [x] 1. `env` container + MiniWoB: Mirage OCR readable on upscaled pages; one task end-to-end with a scripted policy
 - [ ] 2. `webshop` container: one task end-to-end with a scripted policy
+- [x] 1b. Action language (`click_text`, `fill`, `scroll`, …) + env wrapper + scripted baseline
 - [ ] 3. HTTP env API (`reset` / `step`) + external LLM policy baseline (0.8B vs a strong API model as ceiling)
 - [ ] 4. Failure analysis: perception vs policy errors
 - [ ] 5. SFT + GRPO on vast.ai

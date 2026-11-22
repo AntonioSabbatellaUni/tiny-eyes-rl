@@ -13,11 +13,18 @@ class Element:
     label: str
     x: int  # pixel centre
     y: int
+    box: tuple[int, int, int, int] = (0, 0, 0, 0)  # pixel x1, y1, x2, y2
 
 
 def to_pixels(bbox: list[float], width: int, height: int) -> tuple[int, int]:
     x1, y1, x2, y2 = bbox
     return round((x1 + x2) / 2 * width / 1000), round((y1 + y2) / 2 * height / 1000)
+
+
+def box_pixels(bbox: list[float], width: int, height: int) -> tuple[int, int, int, int]:
+    x1, y1, x2, y2 = bbox
+    return (round(x1 * width / 1000), round(y1 * height / 1000),
+            round(x2 * width / 1000), round(y2 * height / 1000))
 
 
 def elements(mirage: dict, width: int, height: int, max_items: int = 60) -> list[Element]:
@@ -29,7 +36,7 @@ def elements(mirage: dict, width: int, height: int, max_items: int = 60) -> list
         out.append((o.get("score", 0.0) - 1.0, o["name"], "", o["bbox"]))  # rank after text
     out.sort(key=lambda r: r[0], reverse=True)
     return [
-        Element(i, kind, label, *to_pixels(bbox, width, height))
+        Element(i, kind, label, *to_pixels(bbox, width, height), box_pixels(bbox, width, height))
         for i, (_, kind, label, bbox) in enumerate(out[:max_items], start=1)
     ]
 
