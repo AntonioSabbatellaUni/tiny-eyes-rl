@@ -19,6 +19,13 @@ reward: from the page DOM / task state (the policy never sees the DOM)
   (vast.ai GPU or another machine). The model is never run inside these containers.
 - **Training:** SFT warm start, then GRPO on vast.ai.
 
+## Dev
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/ruff check . && .venv/bin/pytest
+```
+CI (GitHub Actions) runs lint + unit tests on every push/PR. Unit tests need no Mirage, browser or model.
+
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.
 - Resource cap for the env stack: **1 vCPU, 4 GB RAM, ≤10 GB disk**.
@@ -31,6 +38,7 @@ reward: from the page DOM / task state (the policy never sees the DOM)
 - [ ] 3. HTTP env API (`reset` / `step`) + external LLM policy baseline (0.8B vs a strong API model as ceiling)
 - [ ] 4. Failure analysis: perception vs policy errors
 - [ ] 5. SFT + GRPO on vast.ai
+- [ ] 6. Benchmark: success rate, steps, latency/step, tokens; 0.8B before vs after RL, vs strong API model, per task family
 
 Full background, Mirage API notes and test results: Obsidian note
 `ideas/mirage-web-rl/Handoff - Mirage web agent RL environment.md`.
