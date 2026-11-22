@@ -29,7 +29,7 @@ fi
 
 # --- trainer venv: verl on top of the template's vLLM ---
 uv pip install --python /venv/main/bin/python "transformers>=5.16.1,<5.17" \
-  "verl @ git+https://github.com/volcengine/verl@${VERL_SHA}" -e "$REPO"
+  "verl @ git+https://github.com/volcengine/verl@${VERL_SHA}" "TransferQueue>=0.1.12" -e "$REPO"
 
 cat >> /etc/environment <<ENV
 MINIWOB_URL=file:///opt/miniwob-plusplus/miniwob/html/miniwob/

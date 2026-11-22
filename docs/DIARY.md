@@ -1,0 +1,29 @@
+# Diary
+
+One line per event: what we tried, and whether it worked.
+
+## 2026-11-22
+- Repo + CI (ruff, pytest) created; observation formatter for Mirage output added. ✅
+- `env` container (Chromium + BrowserGym MiniWoB + Mirage) built on OrbStack, 1 vCPU / 4 GB. ✅
+- `python:3.12-slim` (Debian 13) breaks Playwright 1.44 deps → switched to bookworm. ✅
+- Mirage took 10–16 s/screenshot under 1 vCPU (thread thrashing) → `cactus.set_threads(1)`: 0.3 s. ✅
+- Scripted baseline: click-button 10/10, click-link 0→8/10 after adding `click_text`, enter-text 4/10. ✅
+- Added `fill`, `scroll`, `zoom` actions; zoom recovers both perception misses. ✅
+- Qwen3.5-0.8B MLX "OptiQ" fails to load in LM Studio → Q8 GGUF works. ✅
+- LM Studio has no thinking budget and no logprobs → manual budget forcing via `/completions`. ✅
+- 0.8B closes `</think>` on its own only 17–27% of the time at a 128–256 budget; chose budget 512. ✅
+- First 0.8B baseline (prompt v1): 15/30; never zooms, loops, confuses ids and text. ⚠️
+- enter-text pass@8 = 0 with v1 → prompt v2 + up to 3 actions per turn: pass@8 3/5, success 9/40. ✅
+- Full baseline with v2: 20/30 (vs 15/30), on par with the scripted policy. ✅
+- vast.ai: first host stuck pulling the image → switched host. ✅
+- 9B ceiling on the vast vLLM template: 10/10, 8/10, 2/10; never zooms either. ✅
+- Scripted policy + zoom fallback: click-link 9/10, zero perception misses. ✅
+- Muon + aux AdamW optimizer implemented and tested (pilot stays on AdamW). ✅
+- vast setup: Playwright 1.44 `--with-deps` fails on Ubuntu 24.04 (t64 renames) → deps by hand. ✅
+- verl needs transformers <5.17, vLLM 0.32 needs ≥5.16.1 → pinned 5.16.1. ✅
+- Template's vLLM kept 20 GB of GPU after `supervisorctl stop` → killed the orphan processes. ✅
+- 8 env workers + lease pool running on vast; `reset` returns Mirage obs. ✅
+- GRPO smoke test: template `RAY_ADDRESS` invalid → `RAY_ADDRESS=local`. ✅
+- verl main needs `TransferQueue` → installed. ✅
+- No FlashAttention2 for torch 2.13/CUDA 13 → SDPA attention, `use_remove_padding=False`. ✅
+- vLLM rollout defaulted to tensor parallel 2 on 1 GPU → set TP=1. ⏳ running

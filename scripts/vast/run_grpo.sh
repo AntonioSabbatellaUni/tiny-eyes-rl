@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# GRPO with verl on 1 GPU. Usage: run_grpo.sh <run_name> [extra hydra overrides...]
+# Smoke test: run_grpo.sh smoke trainer.total_training_steps=2 data.train_batch_size=4
+set -euo pipefail
+NAME=${1:-pilot}; shift || true
+REPO=/workspace/tiny-eyes-rl
+DATA=/workspace/data
+mkdir -p $DATA /workspace/ckpt /workspace/logs
+/venv/main/bin/python $REPO/scripts/make_dataset.py $DATA
+export TINY_EYES_POOL=http://127.0.0.1:8900 TINY_EYES_THINK_BUDGET=512 TINY_EYES_MAX_TURNS=6
+export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1
+# The vast template runs its own Ray head and sets RAY_ADDRESS=127.0.0.1 (no port), which Ray
+# rejects. Let verl start a fresh local Ray instead.
+supervisorctl stop ray > /dev/null 2>&1 || true
+rm -f /tmp/ray/ray_current_cluster
+export RAY_ADDRESS=local
+
+/venv/main/bin/python -m verl.trainer.main_ppo \
+  algorithm.adv_estimator=grpo \
+  data.train_files=$DATA/train.parquet data.val_files=$DATA/val.parquet \
+  data.train_batch_size=16 data.max_prompt_length=1536 data.max_response_length=4096 \
+  data.return_raw_chat=True data.filter_overlong_prompts=False \
+  actor_rollout_ref.model.path=Qwen/Qwen3.5-0.8B \
+  actor_rollout_ref.model.enable_gradient_checkpointing=True \
+  +actor_rollout_ref.model.override_config.attn_implementation=sdpa \
+  actor_rollout_ref.model.use_remove_padding=False \
+  actor_rollout_ref.actor.optim.lr=1e-6 \
+  actor_rollout_ref.actor.ppo_mini_batch_size=16 \
+  actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=2 \
+  actor_rollout_ref.actor.use_kl_loss=True actor_rollout_ref.actor.kl_loss_coef=0.001 \
+  actor_rollout_ref.rollout.name=vllm actor_rollout_ref.rollout.mode=async \
+  actor_rollout_ref.rollout.n=8 \
+  actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
+  actor_rollout_ref.rollout.gpu_memory_utilization=0.45 \
+  actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=2 \
+  actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=2 \
+  actor_rollout_ref.rollout.agent.default_agent_loop=tiny_eyes_agent \
+  actor_rollout_ref.rollout.agent.agent_loop_config_path=$REPO/configs/agent_loop.yaml \
+  actor_rollout_ref.rollout.multi_turn.enable=True \
+  trainer.n_gpus_per_node=1 trainer.nnodes=1 \
+  trainer.project_name=tiny-eyes-rl trainer.experiment_name=$NAME \
+  trainer.logger='["console"]' trainer.val_before_train=False \
+  trainer.test_freq=10 trainer.save_freq=50 \
+  trainer.default_local_dir=/workspace/ckpt/$NAME \
+  trainer.total_training_steps=200 \
+  "$@" 2>&1 | tee /workspace/logs/train_$NAME.log

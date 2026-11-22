@@ -1,0 +1,2 @@
+- name: tiny_eyes_agent
+  _target_: tiny_eyes.train.agent_loop.TinyEyesAgentLoop
