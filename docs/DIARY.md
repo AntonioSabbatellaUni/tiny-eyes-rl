@@ -27,4 +27,5 @@ One line per event: what we tried, and whether it worked.
 - verl main needs `TransferQueue` → installed. ✅
 - No FlashAttention2 for torch 2.13/CUDA 13 → SDPA attention, `use_remove_padding=False`. ✅
 - vLLM rollout defaulted to tensor parallel 2 on 1 GPU → set TP=1. ✅
-- Host RAM OOM (28.5/30 GB): verl spawns 8 agent + 8 reward + 8 dataloader workers by default → 2/1/2. ⏳
+- Host RAM OOM (28.5/30 GB): verl spawns 8 agent + 8 reward + 8 dataloader workers by default → 2/1/2. ✅
+- First rollout started (8 envs leased) but agent-loop workers were silently killed at ~27/31 GB RAM → TransferQueue storage units 8→1, Ray object store 9→2 GB, no KL/ref model. ⏳

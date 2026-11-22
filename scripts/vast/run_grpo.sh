@@ -28,7 +28,7 @@ export RAY_ADDRESS=local
   actor_rollout_ref.actor.optim.lr=1e-6 \
   actor_rollout_ref.actor.ppo_mini_batch_size=16 \
   actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=2 \
-  actor_rollout_ref.actor.use_kl_loss=True actor_rollout_ref.actor.kl_loss_coef=0.001 \
+  actor_rollout_ref.actor.use_kl_loss=False algorithm.use_kl_in_reward=False \
   actor_rollout_ref.rollout.name=vllm actor_rollout_ref.rollout.mode=async \
   actor_rollout_ref.rollout.n=8 \
   actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
@@ -38,6 +38,8 @@ export RAY_ADDRESS=local
   actor_rollout_ref.rollout.agent.default_agent_loop=tiny_eyes_agent \
   actor_rollout_ref.rollout.agent.agent_loop_config_path=$REPO/configs/agent_loop.yaml \
   actor_rollout_ref.rollout.multi_turn.enable=True \
+  transfer_queue.backend.SimpleStorage.num_data_storage_units=1 \
+  +ray_kwargs.ray_init.object_store_memory=2000000000 \
   trainer.n_gpus_per_node=1 trainer.nnodes=1 \
   trainer.project_name=tiny-eyes-rl trainer.experiment_name=$NAME \
   trainer.logger='["console"]' trainer.val_before_train=False \
