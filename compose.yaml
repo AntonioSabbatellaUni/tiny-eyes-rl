@@ -1,0 +1,15 @@
+services:
+  env:
+    build:
+      context: .
+      dockerfile: docker/env/Dockerfile
+    image: tiny-eyes-env
+    cpus: 1
+    mem_limit: 4g
+    shm_size: 1g
+    environment:
+      MIRAGE_THREADS: "1"   # match the CPU cap; auto-detect sees all host cores and thrashes          # Chromium needs more than the 64 MB default
+    volumes:
+      - ./src:/app/src     # live code, no rebuild needed
+      - ./scripts:/app/scripts
+      - ./runs:/app/runs

@@ -26,6 +26,22 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
 CI (GitHub Actions) runs lint + unit tests on every push/PR. Unit tests need no Mirage, browser or model.
 
+## Run the env (OrbStack/Docker)
+```bash
+docker compose build                     # ~1.5 GB image: Chromium + MiniWoB + Mirage baked in
+docker compose run --rm env python scripts/smoke_miniwob.py miniwob.click-button
+```
+`scripts/smoke_miniwob.py` runs one MiniWoB episode with a scripted policy (no LLM):
+screenshot → 3× upscale → Mirage → find the goal text → `mouse_click(x, y)` → reward.
+
+## Findings so far
+- **Thread cap matters:** Mirage auto-detects all host cores. Under a 1 vCPU limit that thrashes
+  (10–16 s/screenshot). With `cactus.set_threads(1)` (`MIRAGE_THREADS=1`) it takes ~0.3 s.
+- MiniWoB `click-button`: perception + coordinate click works (reward 1.0).
+- Mirage returns **line-level** text boxes, so clicking one word inside a sentence (`click-link`)
+  needs word-level positions. Planned: a `click_text(id, "word")` action that the env resolves
+  by interpolating inside the line box.
+
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.
 - Resource cap for the env stack: **1 vCPU, 4 GB RAM, ≤10 GB disk**.
@@ -68,7 +84,7 @@ runs/<date>_<name>/
   training). The WebP q≈50 copies are only for debugging.
 
 ## Roadmap
-- [ ] 1. `env` container + MiniWoB: Mirage OCR readable on zoomed pages; one task end-to-end with a scripted policy
+- [x] 1. `env` container + MiniWoB: Mirage OCR readable on upscaled pages; one task end-to-end with a scripted policy
 - [ ] 2. `webshop` container: one task end-to-end with a scripted policy
 - [ ] 3. HTTP env API (`reset` / `step`) + external LLM policy baseline (0.8B vs a strong API model as ceiling)
 - [ ] 4. Failure analysis: perception vs policy errors
