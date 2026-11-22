@@ -33,4 +33,5 @@ One line per event: what we tried, and whether it worked.
 - **First full rollout completed** (GPU 95% while generating). ✅
 - CUDA OOM in log-prob: entropy over a 248k vocab × ~5k tokens at once → micro-batch 1, chunked + checkpointed entropy. ✅ (log-prob pass now fits)
 - One env returned HTTP 500 and failed a whole GRPO group → env errors become wasted steps, reset retries on another worker, server logs tracebacks. ✅
-- verl expects `rollout_log_probs`, our agent loop doesn't return them yet → `calculate_log_probs=False` for now (TODO: return them for mismatch metrics). ⏳
+- verl expects `rollout_log_probs`, our agent loop doesn't return them yet → `calculate_log_probs=False` for now (TODO: return them for mismatch metrics). ⏳ (outcome unknown)
+- Instance became unreachable mid-rollout (SSH timeout, console stuck on "Connecting", GPU 97%, CPU 16/16) → stopped and restarted by hand; smoke result lost. ❌
