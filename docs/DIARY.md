@@ -38,3 +38,4 @@ One line per event: what we tried, and whether it worked.
 - Next attempt: cores 0-1 kept free (taskset + Ray num_cpus = nproc-3), remote log tail mirrored to `runs/vast_live.log` every 60 s. ⏳
 - Log of the lost run: **first GRPO update completed** (advantages, backward, weight sync); crashed after, in metrics: our agent loop dropped vLLM's `min/max_global_steps` → merged into extra_fields. ✅
 - After restart the instance moved to 181.95.71.207 (same port); disk intact; template vLLM auto-restarted with the 9B. ⏳
+- Relaunch died at once: `nproc` honours OMP_NUM_THREADS=2, so the core list became "2-1" → `nproc --all`. ✅

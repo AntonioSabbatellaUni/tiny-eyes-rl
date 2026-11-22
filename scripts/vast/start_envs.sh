@@ -9,7 +9,7 @@ pkill -f "tiny_eyes.server|tiny_eyes.pool" || true
 urls=()
 for i in $(seq 0 $((N - 1))); do
   port=$((9000 + i))
-  nohup taskset -c "2-$(( $(nproc) - 1 ))" /venv/env/bin/python -m tiny_eyes.server --port $port > /workspace/logs/env_$port.log 2>&1 &
+  nohup taskset -c "2-$(( $(nproc --all) - 1 ))" /venv/env/bin/python -m tiny_eyes.server --port $port > /workspace/logs/env_$port.log 2>&1 &
   urls+=("http://127.0.0.1:$port")
 done
 nohup /venv/env/bin/python -m tiny_eyes.pool --port 8900 --workers "$(IFS=,; echo "${urls[*]}")" \
