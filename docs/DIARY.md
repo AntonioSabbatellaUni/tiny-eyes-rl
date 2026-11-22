@@ -48,3 +48,9 @@ One line per event: what we tried, and whether it worked.
 - ✅ Env v2 (`fastenv.py`: one Chromium, K contexts, native 4.5x render, reward from JS): step 0.44 s, reset 0.35 s, task switch = goto.
 - ✅ v2 validated vs v1: same goal 30/30 seeds; scripted 20 vs 22 successes, both diffs are Mirage reading the native render differently (not timing).
 - ✅ Throughput on 1 vCPU: K=1 2.45 obs/s, K=2 3.0, K=4 3.0, K=8 2.9 — CPU-bound on Mirage, so more tabs only help up to ~2 per core.
+- ✅ Server v2: asyncio stdlib HTTP, one Chromium + one Mirage per process, K slots at `/s/<k>/`; pool leases slot URLs; `start_envs.sh P K`.
+- ✅ HTTP e2e (`scripts/e2e_envs.py`, lease→reset/step→release): 10/7/3 on 10 seeds, same as direct v2, 0 env errors.
+- ⚠️ Test-script bug: lowercased target broke enter-text (case-sensitive) → fixed.
+- ⚠️ `pkill` missing in slim container, so the old worker kept the port → /proc-scan fallback in `start_envs.sh`.
+- ✅ Mirage pixel-hash cache: 8 samples/seed → 80% hits, 1 vCPU goes 3.1 → 8.3 obs/s (scripted = upper bound).
+- ❌ Mirage on x86 (i9-9880H, AVX2): 7 s/call at 1 thread, 2.2 s at 4 — ~25x slower than M5 (0.27 s); likely also the real vast bottleneck (vast is x86).

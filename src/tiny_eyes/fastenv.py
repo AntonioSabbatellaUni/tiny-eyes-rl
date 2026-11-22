@@ -9,6 +9,7 @@ Coordinate space for the policy is BrowserGym's (CSS px x 1.5 = 498x321 screensh
 baselines and episodes stay comparable. Needs the env container.
 """
 import asyncio
+import hashlib
 import io
 import os
 import time
@@ -64,19 +65,33 @@ def task_seed(seed: int) -> int:
 
 
 class Perception:
-    """One Mirage per process, shared by all slots; calls are serialized (lock + one thread)."""
+    """One Mirage per process, shared by all slots; calls are serialized (lock + one thread).
 
-    def __init__(self):
+    Results are cached by pixel hash: Mirage is deterministic, and GRPO's n samples of one
+    prompt start from the same page and often reach the same next pages.
+    """
+
+    def __init__(self, cache_size: int = 4096):
         import cactus
 
         cactus.set_threads(int(os.environ.get("MIRAGE_THREADS", "0")))
         self.mirage = cactus.Mirage()
         self.lock = asyncio.Lock()
+        self.cache: dict[bytes, dict] = {}
+        self.cache_size, self.hits, self.calls = cache_size, 0, 0
 
     async def describe(self, img: Image.Image) -> tuple[dict, float]:
+        key = hashlib.blake2b(img.tobytes(), digest_size=16).digest() + bytes(str(img.size), "ascii")
+        self.calls += 1
+        if key in self.cache:
+            self.hits += 1
+            return self.cache[key], 0.0
         async with self.lock:
             t = time.perf_counter()
             out = await asyncio.to_thread(self.mirage.describe, img)
+            if len(self.cache) >= self.cache_size:
+                self.cache.pop(next(iter(self.cache)))  # FIFO is enough here
+            self.cache[key] = out
             return out, time.perf_counter() - t
 
 

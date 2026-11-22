@@ -38,6 +38,26 @@ The LLM scripts expect the model in LM Studio on the host (see "Policy model").
 `scripts/scripted_eval.py` runs a hand-written policy (no LLM) through the full loop
 (screenshot → 3× upscale → Mirage → action → reward) and writes `runs/<date>_scripted/`.
 
+### Env service for training (v2)
+`src/tiny_eyes/fastenv.py` + `server.py`: one persistent Chromium and one Mirage per process,
+K isolated browser contexts ("slots") served over HTTP, no BrowserGym on the hot path. Same
+episodes as BrowserGym for the same seed, native 4.5× render for Mirage, Mirage results cached
+by pixel hash (GRPO's n samples share pages).
+```bash
+scripts/vast/start_envs.sh 14 2        # 14 processes x 2 slots + lease pool on :8900
+python scripts/e2e_envs.py 10 8 8      # trainer-like check: 10 seeds x 3 tasks x 8 samples
+python scripts/bench_env.py validate 10   # v1 (BrowserGym) vs v2 on the same seeds
+```
+
+| 1 vCPU, Apple M5 container | v1 BrowserGym | v2 |
+|---|---|---|
+| step | 1.06 s | 0.44 s |
+| reset / task switch | 0.88 s (new browser) | 0.35 s (page load) |
+| throughput, K=2 slots | ~1 obs/s | 3.0 obs/s, 8.3 with 8 samples/seed (cache) |
+
+Mirage is the floor (~0.27 s/obs on ARM) and is **~25× slower on x86** (7 s/obs on an i9-9880H),
+so env CPUs should be ARM (Apple Silicon, Graviton, Grace) or be many.
+
 ## Action language (what the policy outputs)
 | Action | Effect |
 |---|---|
