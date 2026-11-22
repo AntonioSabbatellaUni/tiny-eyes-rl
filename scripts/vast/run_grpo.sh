@@ -17,7 +17,9 @@ export RAY_ADDRESS=local
 # Container caps processes+threads at 3840 (cgroup pids.max): keep thread pools small.
 export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 VERL_TRAINING_WORKER_OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
 
-/venv/main/bin/python -m verl.trainer.main_ppo \
+# Keep cores 0-1 free for sshd/system: everything we start is pinned to cores 2..N-1.
+CORES="2-$(( $(nproc) - 1 ))"
+taskset -c "$CORES" nice -n 5 /venv/main/bin/python -m verl.trainer.main_ppo \
   algorithm.adv_estimator=grpo \
   data.train_files=$DATA/train.parquet data.val_files=$DATA/val.parquet \
   data.train_batch_size=16 data.max_prompt_length=1536 data.max_response_length=4096 \
@@ -45,6 +47,7 @@ export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 VERL_TRAINING_WORKER_OMP_NUM_THREADS=
   actor_rollout_ref.rollout.multi_turn.enable=True \
   transfer_queue.backend.SimpleStorage.num_data_storage_units=1 \
   +ray_kwargs.ray_init.object_store_memory=2000000000 \
+  ray_kwargs.ray_init.num_cpus=$(( $(nproc) - 3 )) \
   trainer.n_gpus_per_node=1 trainer.nnodes=1 \
   trainer.project_name=tiny-eyes-rl trainer.experiment_name=$NAME \
   trainer.logger='["console"]' trainer.val_before_train=False \
