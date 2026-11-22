@@ -1,0 +1,4 @@
+task,policy,think_budget,seeds,prompt,success,mean_steps,invalid_action_rate,no_action_rate,zoom_rate,natural_finish_rate,think_tokens_mean,llm_s_per_step,mirage_s_per_step
+miniwob.click-button,qwen3.5-0.8b-Q8_0,512,10,held-out,0.9,2.3,0.304,0.0,0.0,0.391,394.739,3.916,0.291
+miniwob.click-link,qwen3.5-0.8b-Q8_0,512,10,held-out,0.6,2.8,0.143,0.0,0.0,0.286,458.214,4.779,0.39
+miniwob.enter-text,qwen3.5-0.8b-Q8_0,512,10,held-out,0.0,3.1,0.065,0.065,0.0,0.129,512.129,5.082,0.241

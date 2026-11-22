@@ -103,6 +103,20 @@ never used to act. Invalid actions cost a step but do not crash the episode.
   **75–85% of thoughts are cut by force**. Hence: cut cleanly (sentence end locally, top-10
   `</think>` window with vLLM for SFT data), and let RL teach shorter thinking.
 
+- **First LLM baseline** — Qwen3.5-0.8B, thinking budget 512 (forced), held-out prompt variant,
+  10 seeds, max 8 steps (`results/2026-11-22_llm_baseline_qwen3.5-0.8b_think512.csv`):
+
+  | Task | LLM 0.8B | Scripted | Invalid actions | Natural think finish | LLM s/step |
+  |---|---|---|---|---|---|
+  | click-button | 9/10 | 10/10 | 30% | 39% | 3.9 |
+  | click-link | 6/10 | 8/10 | 14% | 29% | 4.8 |
+  | enter-text | **0/10** | 4/10 | 7% | 13% | 5.1 |
+
+  Failure modes (what RL should fix): passes text instead of ids (`click_text("no", "no")`),
+  repeats the same action in loops, prefers raw `click_xy`, **never uses `zoom`**, and in
+  enter-text clicks Submit (or types) before filling the field. Thinking dominates time
+  (~4–5 s vs 0.3 s for Mirage).
+
 ## Infra
 - Everything runs in OrbStack/Docker containers, so nothing is installed on the host.
 - Resource cap for the env stack: **1 vCPU, 4 GB RAM, ≤10 GB disk**.
@@ -148,7 +162,8 @@ runs/<date>_<name>/
 - [x] 1. `env` container + MiniWoB: Mirage OCR readable on upscaled pages; one task end-to-end with a scripted policy
 - [ ] 2. `webshop` container: one task end-to-end with a scripted policy
 - [x] 1b. Action language (`click_text`, `fill`, `scroll`, …) + env wrapper + scripted baseline
-- [ ] 3. HTTP env API (`reset` / `step`) + external LLM policy baseline (0.8B vs a strong API model as ceiling)
+- [x] 3a. LLM policy runner (budget forcing, prompt variants) + first 0.8B baseline
+- [ ] 3b. Strong-model ceiling, more tasks/seeds, HTTP env API for training
 - [ ] 4. Failure analysis: perception vs policy errors
 - [ ] 5. SFT + GRPO on vast.ai
 - [ ] 6. Benchmark: success rate, steps, latency/step, tokens; 0.8B before vs after RL, vs strong API model, per task family
