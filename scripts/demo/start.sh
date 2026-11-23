@@ -13,7 +13,7 @@ for spec in original:8091:qwen3.5-0.8b-base-q8_0.gguf trained:8092:qwen3.5-0.8b-
     if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
       echo "Port $port occupied; leaving its owner alone"; exit 1
     fi
-    nohup llama-server -m "$file" --port "$port" --host 0.0.0.0 -t 4 -c 8192 > "logs/$name.log" 2>&1 < /dev/null &
+    nohup llama-server -m "$file" --port "$port" --host 0.0.0.0 -t 4 -c 8192 --poll 0 > "logs/$name.log" 2>&1 < /dev/null &
     echo $! > "$pidfile"
   fi
 done

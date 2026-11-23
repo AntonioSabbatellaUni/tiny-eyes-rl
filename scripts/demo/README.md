@@ -168,3 +168,70 @@ curl -X POST 'http://100.82.143.17:8090/api/maintenance?enabled=0'
 The first migration from the older app used a conservative established-SSE-socket and
 Chromium-renderer check because that version lacked `/api/status`. Subsequent maintenance
 uses the explicit app state and gate. Never stop an active run for deployment.
+
+## AMD Metal experiment (2026-11-24): rejected; CPU remains live
+
+Built the same **b9190 / b64739e** in `~/tiny-eyes-demo/llama.cpp-metal` using the existing
+Apple compiler and temporary `nix shell nixpkgs#cmake`, without a Nix profile or system install.
+Reproduce with `scripts/demo/build-metal.sh` (copy it to `~/tiny-eyes-demo/build-metal.sh`).
+It enables Metal and embedded runtime-compiled shaders, disables CURL and the bundled UI,
+and builds only `llama-server`, `llama-bench`, and `llama-cli` (plus their dependencies),
+with two low-priority build jobs. The build number is explicitly 9190 because the source
+clone is shallow. No llama.cpp source was patched.
+
+`--list-devices` reports **MTL0: AMD Radeon Pro Vega 20, 4080 MiB**, plus Accelerate. The GPU
+has no unified memory or SIMD-group matrix multiply. Initial runtime shader setup takes time;
+subsequent temporary server startup was 2–3 seconds. The three demo services remained on CPU
+throughout this experiment; no production model PID was replaced.
+
+Same trained Q8_0 model, four threads, `llama-bench -p 512 -n 128`:
+
+| Backend / conditions | pp512 tok/s | tg128 tok/s |
+|---|---:|---:|
+| Installed CPU / app and model servers idle, 3 reps | 196.56 ± 2.03 | 27.22 ± 0.17 |
+| Default Metal `-ngl 99 --device MTL0`, 1 rep | 18.62 | 8.79 |
+| Metal with `GGML_METAL_SHARED_BUFFERS_ENABLE=1`, 1 rep | 16.98 | 7.73 |
+| CPU during active user demo runs, 3 reps | 78.27 ± 7.85 | 11.71 ± 1.83 |
+
+Metal measurements were taken alongside live CPU demo activity, so these are not isolated
+hardware comparisons. The idle CPU measurement was checked before/after: no active app run,
+no new recent-run ids, and unchanged model slot task ids. Metal was slower even against the
+contended CPU measurement, and failed output validation independently of speed.
+
+The real shared-buffer `/completion` request used the held-out browser prompt, temperature 0,
+`n_predict=512`: **all 512 generated tokens were `@`** (707 prompt tokens, 46.00 s prefill,
+74.83 s generation, 6.84 tok/s). A default-buffer control with a short arithmetic prompt,
+temperature 0 and `n_predict=512` also returned only `@`; it was canceled after 32 streamed
+chunks. Neither configuration produced coherent output. The server explicitly warned that
+layer 3's Flash Attention tensor was assigned to CPU due to missing support, then disabled
+auto Flash Attention. No hard Metal driver error was emitted. Numerical corruption's root
+cause was not established; GPU benchmarks do not represent usable model inference.
+
+The initial default three-repeat benchmark was stopped after roughly two minutes before
+its first result. A one-repeat/no-warmup control completed; the apparent stall was very slow
+GPU work, not a proven deadlock. `GGML_METAL_NO_RESIDENCY` had no effect in this x86 build
+(the upstream conditional compiles that environment check out). Shared buffers did not fix
+output corruption. Further GPU tuning and running both models in 4 GB VRAM were skipped
+because the correctness and speed requirements already failed.
+
+**CPU remains the only configured production backend.** `start.sh` retains the native CPU
+command and preserves the running servers' `--poll 0` setting. The temporary GPU server on
+8093 and benchmark processes were stopped; all other containers and user processes were
+left untouched. Build products and diagnostics remain under `~/tiny-eyes-demo/` (about
+4.1 GiB including HF sources; GGUFs add about 1.6 GiB, under the 10 GiB budget).
+
+Final logged app replay, `click-button`, seed 42, both CPU agents:
+
+| Agent | Outcome / turns | Step wall time | LLM | Mirage | Earlier CPU step |
+|---|---|---:|---:|---:|---:|
+| Original | success / 1 | 41.97 s | 35.64 s | 6.05 s | 35.31 s |
+| Trained | success / 1 | 24.56 s | 18.07 s | 6.19 s | 21.88 s |
+
+This replay overlapped diagnostics, so timing differences are not a model change. All 18
+SSE events were verified in the persistent journal, without images, and `/api/runs` returned
+the matching completed two-agent summary. The Mirage box overlay remains intact.
+
+Remote diagnostic files are under `~/tiny-eyes-demo/logs/`: `build-metal*.log`,
+`bench-cpu{,-idle}.{json,log}`, `bench-metal-{default,shared}.{json,log}`, `metal-smoke.log`,
+and `metal-completion.json`. M5 evidence is under `runs/demo/`, including the default stream
+control, idle-check snapshots, `final-cpu-both.jsonl`, and `logged-seed42{,-summary}.json*`.
