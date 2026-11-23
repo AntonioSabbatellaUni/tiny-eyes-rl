@@ -114,3 +114,72 @@ def test_observation_carries_mirage_boxes():
     d = observation(Obs("g", els, Image.new("RGB", (498, 321))), point=(50, 40))
     assert d["size"] == [498, 321]
     assert d["boxes"] == [{"id": 1, "kind": "text/text box", "label": "Submit", "box": [30, 30, 70, 50]}]
+
+
+def test_run_log_removes_images_inherits_metadata_and_reloads(tmp_path, capsys):
+    from tiny_eyes.demo.run_log import RunLog
+
+    log = RunLog(tmp_path)
+    log.append('r1', {'kind': 'start', 'agent': 'both', 'mode': 'url',
+                     'url': 'https://example.com', 'goal': 'click', 'seed': 42, 'task': ''})
+    log.append('r1', {'kind': 'observation', 'agent': 'original', 'step': 0,
+                     'image': 'SECRET_BASE64', 'elements': 'line\nnext',
+                     'action': 'click(1)', 'error': 'bad target'})
+    log.append('r1', {'kind': 'outcome', 'agent': 'original', 'steps': 1,
+                     'outcome': 'stopped', 'seconds': 1.2, 'reward': None})
+    log.append('r1', {'kind': 'complete'})
+    rows = [json.loads(s) for s in log.path.read_text().splitlines()]
+    assert len(rows) == 4 and 'SECRET_BASE64' not in log.path.read_text()
+    assert rows[1]['goal'] == 'click' and rows[1]['url'] == 'https://example.com'
+    assert rows[1]['timestamp'] and rows[1]['step'] == 0
+    assert rows[1]['actions'] == ['click(1)'] and rows[1]['errors'] == ['bad target']
+    assert RunLog(tmp_path).recent()[0]['agents']['original']['outcome'] == 'stopped'
+    assert 'start url' in capsys.readouterr().out
+
+
+def test_run_log_retains_only_last_runs_and_marks_interrupted(tmp_path):
+    from tiny_eyes.demo.run_log import RunLog
+
+    log = RunLog(tmp_path, keep=2)
+    for i in range(4):
+        log.append(str(i), {'kind': 'start', 'agent': 'original', 'mode': 'miniwob',
+                            'task': 'click-button', 'seed': i})
+    assert [r['run_id'] for r in log.recent()] == ['3', '2']
+    assert {json.loads(s)['run_id'] for s in log.path.read_text().splitlines()} == {'2', '3'}
+    assert RunLog(tmp_path).recent()[0]['status'] == 'interrupted'
+
+
+def test_maintenance_gate_and_recent_runs_without_browser(tmp_path):
+    from tiny_eyes.demo.run_log import RunLog
+
+    async def run():
+        demo = Demo(None, TRAINED, RunLog(tmp_path))
+        server = await asyncio.start_server(demo.handle, '127.0.0.1', 0)
+        port = server.sockets[0].getsockname()[1]
+        async def request(method, path):
+            reader, writer = await asyncio.open_connection('127.0.0.1', port)
+            writer.write(f'{method} {path} HTTP/1.1\r\nHost: localhost\r\n\r\n'.encode())
+            await writer.drain()
+            raw = await reader.read()
+            writer.close()
+            return raw.split(b'\r\n', 1)[0], json.loads(raw.split(b'\r\n\r\n')[1])
+        async with server:
+            assert (await request('GET', '/api/status'))[1]['active'] == []
+            demo.active['busy'] = asyncio.Event()
+            assert b'409' in (await request('POST', '/api/maintenance'))[0]
+            demo.active.clear()
+            assert (await request('POST', '/api/maintenance'))[1]['maintenance']
+            assert b'409' in (await request('GET', '/api/run?id=test'))[0]
+            assert (await request('GET', '/api/runs'))[1] == []
+            assert not (await request('POST', '/api/maintenance?enabled=0'))[1]['maintenance']
+    asyncio.run(run())
+
+
+def test_run_log_recovers_from_partial_tail(tmp_path):
+    from tiny_eyes.demo.run_log import RunLog
+
+    (tmp_path / 'runs.jsonl').write_text('{"partial":')
+    log = RunLog(tmp_path)
+    log.append('new', {'kind': 'start', 'agent': 'original', 'mode': 'miniwob',
+                       'task': 'click-button'})
+    assert RunLog(tmp_path).recent()[0]['run_id'] == 'new'

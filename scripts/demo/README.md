@@ -133,3 +133,38 @@ A full 300-episode benchmark was not rerun.
 
 Evidence on the M5: `runs/demo/{both-seed42.jsonl,summary.json,free-url.jsonl,stop.jsonl,
 original-completion.json,trained-completion.json,trained-sha256.txt,gguf-sha256.txt,STATUS.log}`.
+
+## Persistent run history
+
+The app mounts `~/tiny-eyes-demo/logs` at `/logs`. Each produced SSE event is appended to
+`~/tiny-eyes-demo/logs/runs.jsonl`, excluding the base64 image. It includes UTC timestamp,
+run id, agent, step, actions/errors, timings/outcome, and the run's site mode, task, seed,
+URL and goal. MiniWoB's generated goal becomes available at the first observation. Events
+and final outcomes are recorded even when the viewer disconnects. The journal retains the
+last 50 runs; screenshots are not saved. Use a unique id for every API run.
+
+```sh
+ssh 100.82.143.17 'tail -f ~/tiny-eyes-demo/logs/runs.jsonl'
+ssh 100.82.143.17 'docker logs --tail 30 tey-demo-app'
+curl http://100.82.143.17:8090/api/runs
+```
+
+Stdout has a single start and end line for each run. `/api/runs` and the viewer's **Recent
+runs** list expose the latest 20 summaries. They survive container recreation. Interrupted
+runs are marked as such when the journal is loaded. The journal records goals and model
+thinking; keep it within the trusted demo network.
+
+Before **any** maintenance restart, verify both model `/slots` responses have no
+`is_processing: true` and the app `/api/status` has an empty `active` list. The helper below
+checks both and atomically blocks new app runs until restart (or explicit unlock):
+
+```sh
+ssh 100.82.143.17 'docker exec tey-demo-app python scripts/demo/idle.py --lock'
+# Only proceed with the planned restart if the helper exits 0.
+# To cancel maintenance without restarting:
+curl -X POST 'http://100.82.143.17:8090/api/maintenance?enabled=0'
+```
+
+The first migration from the older app used a conservative established-SSE-socket and
+Chromium-renderer check because that version lacked `/api/status`. Subsequent maintenance
+uses the explicit app state and gate. Never stop an active run for deployment.

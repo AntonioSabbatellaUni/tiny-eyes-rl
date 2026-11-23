@@ -25,7 +25,7 @@ else
   fi
   docker run -d --name tey-demo-app --cpus 3 --memory 4g --shm-size 1g \
     -p 0.0.0.0:8090:8090 -e PYTHONPATH=/app/src -e MIRAGE_THREADS=1 \
-    -e TINY_EYES_MERGE_PX=8 -v "$PWD/repo:/app" -w /app \
+    -e TINY_EYES_MERGE_PX=8 -v "$PWD/repo:/app" -v "$PWD/logs:/logs" -w /app \
     tiny-eyes-env:latest python -m tiny_eyes.demo.server
 fi
 echo 'Demo: http://100.82.143.17:8090 (models may need a few seconds to load)'

@@ -36,7 +36,7 @@ def config(params, tasks):
     if mode == 'url' and (urlsplit(url).scheme not in ('http', 'https') or
                           not urlsplit(url).hostname or not goal or len(goal) > 4000):
         raise ValueError('Enter an HTTP(S) URL and a goal (up to 4000 characters)')
-    return dict(mode=mode, agent=agent, seed=seed, task=task, url=url, goal=goal)
+    return dict(mode=mode, agent=agent, seed=seed, task=task, url=url, goal=goal if mode == 'url' else '')
 
 
 def click_point(action, elements):
@@ -72,12 +72,21 @@ def observation(obs, point=None):
 
 
 class Demo:
-    def __init__(self, browser, tasks):
+    def __init__(self, browser, tasks, run_log=None):
         self.browser, self.tasks, self.active = browser, tasks, {}
+        self.run_log, self.maintenance = run_log, False
 
-    async def agent(self, name, cfg, queue, stopped):
+    def emit(self, queue, run_id, data):
+        if self.run_log is not None:
+            try:
+                self.run_log.append(run_id, data)
+            except OSError as exc:
+                print(f"RUN {run_id} log error: {exc}", flush=True)
+        queue.put_nowait(data)
+
+    async def agent(self, name, cfg, queue, stopped, run_id=None):
         def emit(kind, **data):
-            queue.put_nowait(dict(agent=name, kind=kind, **data))
+            self.emit(queue, run_id, dict(agent=name, kind=kind, **data))
 
         slot = None
         started, steps, reward = time.perf_counter(), 0, 0
@@ -149,17 +158,17 @@ class Demo:
     async def stream(self, writer, cfg, run_id):
         queue, stopped = asyncio.Queue(), asyncio.Event()
         self.active[run_id] = stopped
+        self.emit(queue, run_id, dict(kind='start', run_id=run_id, **cfg))
         names = ['original', 'trained'] if cfg['agent'] == 'both' else [cfg['agent']]
         async def run():
             try:
-                await asyncio.gather(*(self.agent(n, cfg, queue, stopped) for n in names))
+                await asyncio.gather(*(self.agent(n, cfg, queue, stopped, run_id) for n in names))
             finally:
-                queue.put_nowait(dict(kind='complete'))
+                self.emit(queue, run_id, dict(kind='complete'))
         task = asyncio.create_task(run())
         try:
             writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n'
                          b'Cache-Control: no-cache\r\nConnection: close\r\n\r\n')
-            writer.write(event(dict(kind='start', run_id=run_id, **cfg)))
             await writer.drain()
             while True:
                 try:
@@ -186,19 +195,32 @@ class Demo:
             path = urlsplit(target)
             params = {k: v[0] for k, v in parse_qs(path.query).items()}
             if method == 'GET' and path.path == '/api/run':
-                if self.active:
-                    await response(writer, 409, {'error': 'Another run is active; stop it first'})
+                if self.active or self.maintenance:
+                    await response(writer, 409, {'error': 'A run is active or brief maintenance is in progress; retry shortly'})
                 else:
                     cfg = config(params, self.tasks)
                     run_id = params.get('id', '')
                     if not re.fullmatch(r'[a-zA-Z0-9-]{1,80}', run_id):
                         raise ValueError('A run id is required')
+                    if self.run_log and run_id in self.run_log.summaries:
+                        raise ValueError('Run id already used; choose a new id')
                     await self.stream(writer, cfg, run_id)
             elif method == 'POST' and path.path == '/api/stop':
                 stopped = self.active.get(params.get('id'))
                 if stopped:
                     stopped.set()
                 await response(writer, 200, {'stopping': bool(stopped)})
+            elif method == 'GET' and path.path == '/api/status':
+                await response(writer, 200, {'active': list(self.active),
+                                             'maintenance': self.maintenance})
+            elif method == 'POST' and path.path == '/api/maintenance':
+                if self.active:
+                    await response(writer, 409, {'error': 'A run is active'})
+                else:
+                    self.maintenance = params.get('enabled', '1') == '1'
+                    await response(writer, 200, {'maintenance': self.maintenance})
+            elif method == 'GET' and path.path == '/api/runs':
+                await response(writer, 200, self.run_log.recent() if self.run_log else [])
             elif method == 'GET' and path.path == '/api/tasks':
                 await response(writer, 200, self.tasks)
             elif method == 'GET' and path.path == '/':
@@ -208,7 +230,7 @@ class Demo:
                 await response(writer, 404, {'error': 'Not found'})
         except (ValueError, UnicodeError) as exc:
             await response(writer, 400, {'error': str(exc)})
-        except (ConnectionError, asyncio.IncompleteReadError):
+        except (ConnectionError, asyncio.IncompleteReadError, TimeoutError):
             pass
         finally:
             writer.close()
@@ -228,7 +250,9 @@ async def main(port):
     root = Path(unquote(urlsplit(os.environ['MINIWOB_URL']).path))
     tasks = TRAINED + sorted(p.stem for p in root.glob('*.html') if p.stem not in TRAINED)
     browser = await Browser().start()
-    demo = Demo(browser, tasks)
+    from tiny_eyes.demo.run_log import RunLog
+
+    demo = Demo(browser, tasks, RunLog(os.environ.get("DEMO_LOG_DIR", "/logs")))
     server = await asyncio.start_server(demo.handle, '0.0.0.0', port)
     print(f'Demo listening on {port}', flush=True)
     try:
