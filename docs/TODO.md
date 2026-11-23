@@ -14,7 +14,7 @@
 4. [ ] **Benchmark update_actor** — replay step-20-like batches: pilot config vs
    `actor.use_dynamic_bsz=True actor.ppo_max_token_len_per_gpu=4608` (offload on). Measure update
    s, tokens/s, peak VRAM.
-2b. [ ] **enter-text perception** — real pages: Mirage puts a `<text box>` exactly on the Submit
+2b. [~] **enter-text perception** (merge done, 0 fields lost on 44 pages; eval pending) — real pages: Mirage puts a `<text box>` exactly on the Submit
    text (93,165) and labels the real input `text box`/`white rectangle`/`rectangle`; typed text
    never appears in the obs. Likely main cause: the model fills the "text box" that is Submit.
    Check in the eval traces (#3) and consider: drop objects overlapping a text element, show

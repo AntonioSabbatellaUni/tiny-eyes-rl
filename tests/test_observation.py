@@ -39,3 +39,21 @@ def test_zoomed_elements_map_back_to_page():
     (e,) = elements(crop, 100, 50, offset=(200, 100))
     assert (e.x, e.y) == (250, 125)
     assert e.box == (200, 100, 300, 150)
+
+
+def test_object_on_text_is_merged():
+    # Mirage puts a "text box" exactly on the Submit label; the real field is elsewhere
+    m = {"text": [{"string": "Submit", "bbox": [200, 700, 360, 840], "score": 0.9}],
+         "objects": [{"name": "text box", "bbox": [190, 690, 370, 850], "score": 0.8},
+                     {"name": "text box", "bbox": [150, 420, 570, 560], "score": 0.7}]}
+    els = elements(m, 498, 321)
+    assert [(e.id, e.kind, e.label) for e in els] == [(1, "text/text box", "Submit"),
+                                                      (2, "text box", "")]
+    assert render(els).splitlines()[0] == '[1] "Submit" (text/text box) @ (139, 247)'
+
+
+def test_merge_can_be_disabled_and_far_objects_stay():
+    m = {"text": [{"string": "Submit", "bbox": [200, 700, 360, 840], "score": 0.9}],
+         "objects": [{"name": "text box", "bbox": [190, 690, 370, 850], "score": 0.8}]}
+    assert len(elements(m, 498, 321, merge_px=0)) == 2
+    assert [e.kind for e in elements(MIRAGE, 1024, 640)] == ["text", "button"]  # 130 px apart

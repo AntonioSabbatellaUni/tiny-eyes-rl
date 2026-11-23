@@ -75,3 +75,4 @@ One line per event: what we tried, and whether it worked.
 - ✅ Paired pilot1 eval (100 seeds/task): step0 93/300 → step20 152/300; exact McNemar 74 gains/15 losses, p≈1.53e-10 (see results/2026-11-23_paired_eval_pilot1.md).
 - ✅ Old-ID comparison: 156/300 vs fixed 152/300, McNemar p=0.5966; no significant measured ID-fix effect.
 - 🔍 Enter-text: step20 fake-field fills 61/100, all failed; other fills 23/100, 17 succeeded. Cleanup done; KEEP_ALIVE removed.
+- ✅ Obs merge: an object whose centre is within 8 px of a text's centre is folded into it (`[1] "Submit" (text/text box)`), removing the fake "text box" id on Submit. Live check on 44 pages (enter-text, login-user, search-engine, enter-password, enter-text-2, focus-text): DOM input fields reachable 46/54 with and without merge, 0 lost by the merge; 52 merges. `TINY_EYES_MERGE_PX=0` restores the old obs. 29 tests pass.
