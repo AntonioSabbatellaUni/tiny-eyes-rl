@@ -63,3 +63,8 @@ One line per event: what we tried, and whether it worked.
 - 📝 Pilot launcher: optimizer offload, greedy val (n=1) before training and every 10 steps, checkpoint every 10.
 - ⏳ Rented vast 62148579: RTX 3090 + Xeon Gold 6252 (VNNI), 24 cores, 186 GB RAM, $0.28/h.
 - ❌ Mirage on vast Xeon Gold 6252 (AVX-512 VNNI, idle): 6.0 s/call at 1 thread, 6.55 at 2 → the x86 build is slow on any x86, not only without AVX-512 (correcting the earlier guess). Also explains the old rollout time. Container cap 23 cores (sees 48), pids 5888.
+- ❌ pilot1 try 1: Ray thread creation failed (pids cap 5888); 20x2 envs used ~2900 pids → 10x3 envs use ~1100. ✅ relaunched.
+- ✅ pilot1 step-0 val (60 held-out, greedy, env v2): click-button 0.55, click-link 0.40, enter-text 0.05 = 20/60; pids 5205/5888 during val (tight).
+- ✅ pilot1 steps 1–2 done, no OOM (optimizer offload): gen 28–30 s (was 112–134), update_actor 176–204 s (was 83–103, offload cost) → ~4–4.5 min/step; reward 0.06 → 0.34 (noisy, 4 prompts).
+- ✅ pilot1 step-10 val: button 0.55, link 0.55 (+0.15), text 0.05 = 23/60 vs 20/60 at step 0 (not significant yet); truncation 19% → 3%.
+- ✅ MILESTONE pilot1 step-20 val: button 0.90, link 0.55, text 0.10 = 31/60 vs 20/60 at step 0 (+11; unpaired z≈2.0, p≈0.04; per-episode outcomes not dumped, so no exact paired test). 20 steps in ~75 min, ~$0.6; ckpts at steps 10/20 (11 GB each, on the instance).
