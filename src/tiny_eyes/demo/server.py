@@ -12,6 +12,8 @@ import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from tiny_eyes.actions import ActionError, parse, to_browsergym
+from tiny_eyes.demo.helpers import (NO_CHANGE, filter_observation, focused_field,
+                                    labelled_action, pixel_hash, policy_text, typed)
 from tiny_eyes.policy import LLMPolicy
 from tiny_eyes.prompt import chat_prompt, sample_variant
 
@@ -36,7 +38,9 @@ def config(params, tasks):
     if mode == 'url' and (urlsplit(url).scheme not in ('http', 'https') or
                           not urlsplit(url).hostname or not goal or len(goal) > 4000):
         raise ValueError('Enter an HTTP(S) URL and a goal (up to 4000 characters)')
-    return dict(mode=mode, agent=agent, seed=seed, task=task, url=url, goal=goal if mode == 'url' else '')
+    helpers = mode == 'url' and params.get('helpers', '1') == '1'
+    return dict(mode=mode, agent=agent, seed=seed, task=task, url=url,
+                goal=goal if mode == 'url' else '', helpers=helpers)
 
 
 def click_point(action, elements):
@@ -71,6 +75,17 @@ def observation(obs, point=None):
                 size=list(shot.size))
 
 
+def progressive_observation(hires, viewport, goal, point=None):
+    """UI telemetry before Mirage; the raw image passed to perception stays untouched."""
+    from PIL import Image
+
+    from tiny_eyes.env import Obs
+    from tiny_eyes.fastenv import OBS_SCALE
+
+    size = tuple(round(viewport[k]*OBS_SCALE) for k in ('width', 'height'))
+    return observation(Obs(goal, [], hires.resize(size, Image.BILINEAR)), point)
+
+
 class Demo:
     def __init__(self, browser, tasks, run_log=None):
         self.browser, self.tasks, self.active = browser, tasks, {}
@@ -90,64 +105,99 @@ class Demo:
 
         slot = None
         started, steps, reward = time.perf_counter(), 0, 0
-        limit = 8 if cfg['mode'] == 'miniwob' else 15
+        free = cfg['mode'] == 'url'
+        enabled = free and cfg['helpers']
+        limit = 15 if free else 8
+        action_count, point = 0, None
         try:
-            slot = await self.browser.slot(max_steps=limit,
-                viewport={'width': 800, 'height': 500} if cfg['mode'] == 'url' else None)
+            options = {'max_steps': 10000 if free else limit}
+            if free:
+                options['viewport'] = ({'width': 1280, 'height': 800} if enabled else
+                                       {'width': 800, 'height': 500})
+                if enabled:
+                    options['dsf'] = 1.5
+            slot = await self.browser.slot(**options)
+            slot.on_screenshot = lambda hi: emit('preview', step=steps,
+                **progressive_observation(hi, slot.page.viewport_size, slot._goal, point))
             emit('status', text='perceiving…', step=0)
             obs = (await slot.reset('miniwob.' + cfg['task'], cfg['seed'])
                    if cfg['mode'] == 'miniwob' else await slot.open(cfg['url'], cfg['goal']))
+            if enabled:
+                slot._obs = obs = filter_observation(obs)
             emit('observation', step=0, **observation(obs))
             port = 8091 if name == 'original' else 8092
             policy = LLMPolicy(os.environ.get(name.upper() + '_LLM_URL',
                 f'http://host.docker.internal:{port}/v1'), 'qwen3.5-0.8b', 512, 0)
             variant, fmt = sample_variant(cfg['seed'], True)
-            history, done, point = [], False, None
+            history, done, point, field_note = [], False, None, ''
             for step in range(1, limit + 1):
                 if stopped.is_set():
                     break
                 steps, begin = step, time.perf_counter()
                 emit('status', text='thinking…', step=step)
                 decision = await asyncio.to_thread(policy.act,
-                    chat_prompt(obs.goal, obs.text, history, variant, fmt, cfg['seed']))
+                    chat_prompt(obs.goal, policy_text(obs, enabled, field_note),
+                                history, variant, fmt, cfg['seed']))
                 emit('decision', step=step, thinking=decision.thinking,
                      think_tokens=decision.think_tokens, actions=decision.actions,
-                     raw=decision.raw, llm_s=decision.seconds)
+                     raw=decision.raw, llm_s=decision.seconds,
+                     labelled_actions=[labelled_action(a, obs.elements) for a in decision.actions]
+                                      if enabled else decision.actions)
                 if stopped.is_set():
                     break
+                before = pixel_hash(obs.screenshot) if enabled else None
                 mirage_s, results = 0, []
+                field_note = ''
                 if not decision.actions:
                     history.append(f'(unparsable reply: {decision.raw[:40]!r})')
                 for j, action in enumerate(decision.actions):
                     if stopped.is_set():
                         break
-                    point = click_point(action, slot._ref if j else obs.elements) or point
+                    target_elements = slot._ref if j else obs.elements
+                    labelled = labelled_action(action, target_elements) if enabled else action
+                    point = click_point(action, target_elements) or point
                     emit('status', text='perceiving…', step=step)
                     result = await slot.step(action, same_reply=j > 0)
                     obs, done = result.obs, result.done
+                    if enabled:
+                        slot._obs = obs = filter_observation(obs)
                     mirage_s += obs.mirage_s
                     reward = max(reward, result.reward)
-                    history.append(action + (f' -> error: {result.error}' if result.error else ''))
-                    results.append(dict(action=action, error=result.error,
+                    history.append(labelled + (f' -> error: {result.error}' if result.error else ''))
+                    action_count += 1
+                    results.append(dict(action=action, labelled_action=labelled, error=result.error,
                         reward=result.reward if cfg['mode'] == 'miniwob' else None, done=done))
                     emit('observation', step=step, action=action, error=result.error,
                          **observation(obs, point))
                     if done or result.error:
                         break
+                if enabled and results:
+                    unchanged = before == pixel_hash(obs.screenshot)
+                    if unchanged:
+                        history.append(NO_CHANGE)
+                    if typed([r['action'] for r in results]):
+                        field_note = await focused_field(slot.page)
+                    emit('feedback', step=step, no_change=unchanged, focused_field=field_note,
+                         helper_lines=([NO_CHANGE] if unchanged else []) +
+                                      ([field_note] if field_note else []))
                 emit('step', step=step, results=results, llm_s=decision.seconds,
                      mirage_s=mirage_s, seconds=time.perf_counter()-begin,
+                     page_url=slot.page.url if free else None,
                      error=None if decision.actions else 'No parsable action')
                 if done:
                     break
             outcome = ('stopped' if stopped.is_set() else
                        ('success' if reward > 0 else 'fail') if cfg['mode'] == 'miniwob' else
                        'agent finished (unscored)' if done else 'step limit (unscored)')
-            emit('outcome', outcome=outcome, steps=steps,
+            emit('outcome', outcome=outcome, steps=steps, action_count=action_count,
+                 page_url=slot.page.url if free else None,
                  reward=reward if cfg['mode'] == 'miniwob' else None,
                  seconds=time.perf_counter()-started)
         except Exception as exc:
             emit('error', error=f'{type(exc).__name__}: {exc}')
-            emit('outcome', outcome='error', steps=steps, seconds=time.perf_counter()-started)
+            emit('outcome', outcome='error', steps=steps, action_count=action_count,
+                 page_url=slot.page.url if slot and free else None,
+                 seconds=time.perf_counter()-started)
         finally:
             if slot:
                 try:

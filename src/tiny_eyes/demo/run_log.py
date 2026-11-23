@@ -29,7 +29,7 @@ class RunLog:
         run_id = row['run_id']
         if row['kind'] == 'start':
             self.summaries[run_id] = {k: row.get(k) for k in
-                ('run_id', 'timestamp', 'mode', 'task', 'url', 'goal', 'seed', 'agent')}
+                ('run_id', 'timestamp', 'mode', 'task', 'url', 'goal', 'seed', 'agent', 'helpers')}
             self.summaries[run_id].update(status='running', agents={})
         summary = self.summaries.get(run_id)
         if summary is None:
@@ -38,14 +38,14 @@ class RunLog:
             summary['goal'] = row['goal']
         if row['kind'] == 'outcome':
             summary['agents'][row['agent']] = {k: row.get(k) for k in
-                ('outcome', 'steps', 'seconds', 'reward')}
+                ('outcome', 'steps', 'seconds', 'reward', 'action_count', 'page_url')}
         if row['kind'] == 'complete':
             summary['status'] = 'complete'
             summary['ended_at'] = row['timestamp']
 
     def append(self, run_id, data):
         summary = self.summaries.get(run_id, {})
-        row = {k: summary.get(k) for k in ('mode', 'task', 'url', 'goal', 'seed')}
+        row = {k: summary.get(k) for k in ('mode', 'task', 'url', 'goal', 'seed', 'helpers')}
         row.update(agent=None, step=None, actions=[], error=None, llm_s=None,
                    mirage_s=None, seconds=None, outcome=None)
         row.update({k: v for k, v in data.items() if k != 'image'})

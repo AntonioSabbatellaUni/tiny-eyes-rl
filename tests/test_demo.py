@@ -121,7 +121,8 @@ def test_run_log_removes_images_inherits_metadata_and_reloads(tmp_path, capsys):
 
     log = RunLog(tmp_path)
     log.append('r1', {'kind': 'start', 'agent': 'both', 'mode': 'url',
-                     'url': 'https://example.com', 'goal': 'click', 'seed': 42, 'task': ''})
+                     'url': 'https://example.com', 'goal': 'click', 'seed': 42, 'task': '',
+                     'helpers': True})
     log.append('r1', {'kind': 'observation', 'agent': 'original', 'step': 0,
                      'image': 'SECRET_BASE64', 'elements': 'line\nnext',
                      'action': 'click(1)', 'error': 'bad target'})
@@ -131,6 +132,7 @@ def test_run_log_removes_images_inherits_metadata_and_reloads(tmp_path, capsys):
     rows = [json.loads(s) for s in log.path.read_text().splitlines()]
     assert len(rows) == 4 and 'SECRET_BASE64' not in log.path.read_text()
     assert rows[1]['goal'] == 'click' and rows[1]['url'] == 'https://example.com'
+    assert rows[1]['helpers'] is True
     assert rows[1]['timestamp'] and rows[1]['step'] == 0
     assert rows[1]['actions'] == ['click(1)'] and rows[1]['errors'] == ['bad target']
     assert RunLog(tmp_path).recent()[0]['agents']['original']['outcome'] == 'stopped'
@@ -183,3 +185,162 @@ def test_run_log_recovers_from_partial_tail(tmp_path):
     log.append('new', {'kind': 'start', 'agent': 'original', 'mode': 'miniwob',
                        'task': 'click-button'})
     assert RunLog(tmp_path).recent()[0]['run_id'] == 'new'
+
+
+def test_helpers_gated_to_free_url_and_explicit_off():
+    assert not config({'helpers': '1'}, TRAINED)['helpers']
+    params = {'mode': 'url', 'url': 'https://example.com', 'goal': 'search'}
+    assert config(params, TRAINED)['helpers']
+    assert not config({**params, 'helpers': '0'}, TRAINED)['helpers']
+
+
+def test_helper_pixels_typing_and_focus_format():
+    from tiny_eyes.demo.helpers import field_line, pixel_hash, policy_text, typed
+
+    image = Image.new('RGB', (1920, 1200), 'white')
+    assert pixel_hash(image) == pixel_hash(image.copy())
+    changed = image.copy()
+    changed.putpixel((1, 1), (0, 0, 0))
+    assert pixel_hash(image) != pixel_hash(changed)
+    assert typed(['click(1)', 'fill(2, "Gabriele")'])
+    assert typed(['type("hello")'])
+    assert not typed(['press("Enter")', 'invalid'])
+    note = field_line({'tag': 'input', 'type': 'search', 'placeholder': 'Cerca',
+                       'value': "Gabriele d'Annunzio"})
+    assert note == '(focused field: <input type=search placeholder="Cerca"> contains "Gabriele d\'Annunzio")'
+    assert field_line(None) == '(no text field is focused)'
+    obs = Obs('goal', [], image)
+    assert policy_text(obs, False, note) == obs.text
+    assert '1920x1200' in policy_text(obs, True, note)
+    assert policy_text(obs, True, note).endswith(note)
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+def test_free_helpers_count_decisions_and_feed_next_prompt(monkeypatch, enabled):
+    from tiny_eyes.demo.helpers import NO_CHANGE
+    from tiny_eyes.policy import Decision
+
+    prompts, options, calls = [], [], []
+    obs = Obs('goal', [], Image.new('RGB', (1920, 1200), 'white'))
+    class Page:
+        url = 'https://example.com'
+        async def evaluate(self, code):
+            assert enabled and 'document.activeElement' in code
+            return None
+    class Slot:
+        page, _ref = Page(), []
+        async def open(self, *args):
+            return obs
+        async def step(self, action, same_reply=False):
+            calls.append((action, same_reply))
+            return SimpleNamespace(obs=obs, done=False, reward=0, error=None)
+        async def close(self):
+            pass
+    class Browser:
+        async def slot(self, **kwargs):
+            options.append(kwargs)
+            return Slot()
+    class Policy:
+        def __init__(self, *args):
+            pass
+        def act(self, prompt):
+            prompts.append(prompt)
+            return Decision(['fill(1, "x")', 'click(1)', 'press("Enter")'], '', '', 0, True, 0)
+    monkeypatch.setattr('tiny_eyes.demo.server.LLMPolicy', Policy)
+    async def run():
+        q = asyncio.Queue()
+        cfg = config({'mode': 'url', 'url': Page.url, 'goal': 'goal', 'seed': '42',
+                      'helpers': '1' if enabled else '0'}, TRAINED)
+        await Demo(Browser(), TRAINED).agent('trained', cfg, q, asyncio.Event())
+        rows = []
+        while not q.empty():
+            rows.append(q.get_nowait())
+        assert rows[-1]['steps'] == 15 and rows[-1]['action_count'] == 45
+        assert rows[-1]['outcome'] == 'step limit (unscored)'
+        assert len([r for r in rows if r['kind'] == 'feedback']) == (15 if enabled else 0)
+    asyncio.run(run())
+    assert len(prompts) == 15 and len(calls) == 45
+    assert options == ([{'max_steps': 10000, 'viewport': {'width': 1280, 'height': 800},
+                         'dsf': 1.5}] if enabled else
+                       [{'max_steps': 10000, 'viewport': {'width': 800, 'height': 500}}])
+    assert (NO_CHANGE in prompts[1]) == enabled
+    assert ('(no text field is focused)' in prompts[1]) == enabled
+    assert [x[1] for x in calls[:3]] == [False, True, True]
+
+
+def test_miniwob_prompt_and_action_budget_remain_training_equivalent(monkeypatch):
+    from tiny_eyes.policy import Decision
+    from tiny_eyes.prompt import chat_prompt, sample_variant
+
+    prompts, options = [], []
+    obs = Obs('Click button', [Element(23, 'webpage', '', 200, 150, (0, 0, 498, 321))],
+              Image.new('RGB', (498, 321), 'white'))
+    class Slot:
+        async def reset(self, *args):
+            return obs
+        async def step(self, *args, **kwargs):
+            return SimpleNamespace(obs=obs, done=True, reward=1, error=None)
+        async def close(self):
+            pass
+    class Browser:
+        async def slot(self, **kwargs):
+            options.append(kwargs)
+            return Slot()
+    class Policy:
+        def __init__(self, *args):
+            pass
+        def act(self, prompt):
+            prompts.append(prompt)
+            return Decision(['done()'], '', '', 0, True, 0)
+    monkeypatch.setattr('tiny_eyes.demo.server.LLMPolicy', Policy)
+    async def run():
+        cfg = config({'seed': '42', 'helpers': '1'}, TRAINED)
+        await Demo(Browser(), TRAINED).agent('original', cfg, asyncio.Queue(), asyncio.Event())
+    asyncio.run(run())
+    variant, fmt = sample_variant(42, True)
+    assert prompts == [chat_prompt(obs.goal, obs.text, [], variant, fmt, 42)]
+    assert options == [{'max_steps': 8}]
+    assert '<webpage>' in prompts[0]  # the demo-only filter never alters MiniWoB
+
+
+def test_giant_filter_and_semantic_action_labels_keep_ids():
+    from tiny_eyes.demo.helpers import filter_observation, labelled_action, policy_text
+
+    giant = Element(23, 'webpage', '', 500, 400, (0, 0, 1920, 1200))
+    search = Element(31, 'text', 'Cerca in Wikipedia', 600, 50, (400, 30, 800, 70))
+    box = Element(42, 'text box', '', 900, 50, (850, 30, 950, 70))
+    obs = Obs('search', [giant, search, box], Image.new('RGB', (1920, 1200)))
+    filtered = filter_observation(obs)
+    assert [e.id for e in filtered.elements] == [31, 42]
+    assert [e.id for e in obs.elements] == [23, 31, 42]  # no in-place/global mutation
+    assert '<webpage>' not in policy_text(filtered, True)
+    assert '(element ids are renumbered at every observation)' in policy_text(filtered, True)
+    assert labelled_action('click(31)', filtered.elements) == 'click(31) ["Cerca in Wikipedia"]'
+    assert labelled_action('fill(42, "x")', filtered.elements) == 'fill(42, "x") [<text box>]'
+    assert labelled_action('click(23)', filtered.elements).endswith('[id not in this observation]')
+
+
+def test_progressive_frame_precedes_mirage_and_keeps_policy_pixels():
+    from tiny_eyes.demo.server import progressive_observation
+    from tiny_eyes.fastenv import Slot
+
+    async def run():
+        order = []
+        hi = Image.new('RGB', (3840, 2400), 'white')
+        slot = Slot(None, None, None, 8)
+        slot._goal = 'goal'
+        async def shot():
+            return hi
+        async def analyse(*args):
+            order.append('mirage')
+            return 'done'
+        slot._shot, slot._analyse = shot, analyse
+        def preview(image):
+            order.append('preview')
+            data = progressive_observation(image, {'width': 1280, 'height': 800}, 'goal')
+            assert data['size'] == [1920, 1200] and data['boxes'] == []
+        slot.on_screenshot = preview
+        assert await slot._perceive() == 'done'
+        assert order == ['preview', 'mirage']
+        assert hi.getpixel((1, 1)) == (255, 255, 255)
+    asyncio.run(run())

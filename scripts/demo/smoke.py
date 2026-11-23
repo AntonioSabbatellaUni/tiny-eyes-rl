@@ -14,11 +14,12 @@ def main():
     parser.add_argument('--goal', default='click the More information link')
     parser.add_argument('--agent', default='both', choices=['original', 'trained', 'both'])
     parser.add_argument('--seed', default='42')
+    parser.add_argument('--helpers', choices=['0', '1'], default='1')
     parser.add_argument('--output', default='runs/demo/smoke.jsonl')
     args = parser.parse_args()
     params = {'id': f'smoke-{time.time_ns()}', 'agent': args.agent, 'seed': args.seed,
               'mode': 'url' if args.free_url else 'miniwob', 'task': 'click-button',
-              'url': args.free_url or '', 'goal': args.goal}
+              'url': args.free_url or '', 'goal': args.goal, 'helpers': args.helpers}
     path = Path(args.output)
     path.parent.mkdir(parents=True, exist_ok=True)
     with urllib.request.urlopen(args.url + '/api/run?' + urllib.parse.urlencode(params),
@@ -31,7 +32,7 @@ def main():
             data.pop('image', None)
             out.write(json.dumps(data) + '\n')
             out.flush()
-            if data['kind'] in ('start', 'status', 'step', 'outcome', 'error', 'complete'):
+            if data['kind'] in ('start', 'status', 'feedback', 'step', 'outcome', 'error', 'complete'):
                 print(json.dumps(data), flush=True)
             if data['kind'] == 'complete':
                 break

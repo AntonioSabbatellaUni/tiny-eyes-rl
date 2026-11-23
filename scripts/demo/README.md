@@ -49,9 +49,11 @@ policy calls. Mirage calls share a serialized worker/cache. MiniWoB goal/reward/
 training environment's own values. Episodes allow eight steps, including actions in a
 multi-action reply. Unparsable replies also consume a decision turn.
 
-Free URL uses an 800×500 CSS viewport (1200×750 policy image), compared with MiniWoB's
-unchanged 332×214 defaults. Supply an HTTP(S) URL and goal. It has **no reward or automated
-success check**; it ends at `done()`, 15 steps, or Stop. It uses a fresh isolated context and
+Free URL defaults to **Helpers ON**: 1280×800 CSS (1920×1200 policy pixels), rendered at
+device scale 1.5. Helpers OFF restores the old 800×500 CSS viewport and scale 4.5. MiniWoB's
+332×214 CSS defaults and scale 4.5 remain unchanged. Supply an HTTP(S) URL and goal. Free URL
+has **no reward or automated success check**; it ends at `done()`, 15 **decisions**, or Stop.
+A free-URL decision may execute up to three actions without consuming additional decisions. It uses a fresh isolated context and
 no saved user login. Some websites reject automation, need consent, or exceed Mirage's OCR
 capacity; an unsuccessful attempt is expected. All actions still use coordinates, never DOM.
 
@@ -85,7 +87,7 @@ ssh 100.82.143.17 'docker restart tey-demo-app'
 `GET /api/tasks` lists tasks. `GET /api/run` is an SSE stream; its query takes `id`,
 `mode=miniwob|url`, `agent=original|trained|both`, `task`, `seed`, `url`, and `goal`.
 `POST /api/stop?id=...` requests stop for that run. SSE `data` is one JSON object per event:
-`start`, `status`, `observation`, `decision`, `step`, `error`, `outcome`, then `complete`.
+`start`, `status`, `preview`, `observation`, `decision`, `feedback`, `step`, `error`, `outcome`, then `complete`.
 Comments are sent as keepalives during slow calls.
 
 ```sh
@@ -235,3 +237,82 @@ Remote diagnostic files are under `~/tiny-eyes-demo/logs/`: `build-metal*.log`,
 `bench-cpu{,-idle}.{json,log}`, `bench-metal-{default,shared}.{json,log}`, `metal-smoke.log`,
 and `metal-completion.json`. M5 evidence is under `runs/demo/`, including the default stream
 control, idle-check snapshots, `final-cpu-both.jsonl`, and `logged-seed42{,-summary}.json*`.
+
+## Free-URL helpers and browser controls (Phase C)
+
+The **Helpers (wide viewport, no-change note, focused field)** checkbox is enabled by default
+for free URLs and disabled/ignored for MiniWoB. API clients use `helpers=1|0` (free default 1,
+MiniWoB always 0). The setting is saved in the event journal and recent-run summaries.
+MiniWoB still uses the exact held-out training/eval prompt, raw action history, original
+viewport/scale, merged perception and 8-action environment budget. Its model observation
+is never filtered or augmented by these helpers; unit tests check this explicitly.
+
+With helpers ON for free URLs only:
+
+- **Wide render:** 1280×800 CSS at device scale 1.5. Policy screenshots and all action/box
+  coordinates stay at `OBS_SCALE=1.5`, i.e. 1920×1200 pixels. The prompt states those pixel
+  bounds. On Italian Wikipedia this makes the search input visibly expanded, not an icon.
+- **No-change note:** compare hashes of the unannotated policy screenshots before/after all
+  actions in one reply. Exact pixel equality appends `(the page did not change after your
+  actions)` to the next prompt's history. Click markers and overlay boxes do not affect it.
+- **Focused-field DOM helper — DEMO ONLY, NOT TRAINING/EVAL:** after a reply attempting
+  `fill` or `type`, read only `document.activeElement`'s tag, type, value and placeholder.
+  The next observation gains e.g. `(focused field: <input type=search placeholder="Cerca">
+  contains "Gabriele d'Annunzio")` or `(no text field is focused)`. This does not discover
+  targets or perform DOM-based actions. Values are limited to 500 characters, placeholders
+  to 200, and password values in this helper line are redacted (literal model actions are still logged). Focus after a navigation may legitimately be
+  lost, so this line describes current focus rather than scoring the previous typing.
+- **Giant-element filtering:** discard elements with boxes covering over 35% of the policy
+  image from the actual model observation and the slot's action references. Retained ids
+  are not renumbered by the filter. This heuristic can hide a genuinely large control; disable
+  Helpers for such a page. The overlay also suppresses giant boxes. In MiniWoB,
+  giant elements remain in the model observation, matching training/eval.
+- **Labelled history:** id-based actions include what the id meant when the action was
+  chosen, e.g. `click(23) [<webpage>]` or `fill(31, "...") ["Cerca in Wikipedia"]`.
+  Later actions in the same reply use that reply's original ids. Every helper-enabled
+  observation states `(element ids are renumbered at every observation)`.
+
+Free URLs now allow 15 **decisions**, with helpers either ON or OFF; the old 15-single-action
+termination is removed only for free URLs. Logs/outcomes record `action_count` separately
+and `page_url` after each decision. Helpers emit labelled `feedback` events containing their
+exact lines. This remains an unscored experiment, separate from the historical MiniWoB
+benchmark quoted in the header.
+
+The free-URL **Recent** dropdown automatically stores the last 15 URL/goal/helper combinations
+in this browser's localStorage, deduplicated by those fields. Selecting one fills the form
+without starting a run. Nothing is synced to other browsers/accounts. If storage is blocked,
+the in-page list still works for that page session.
+
+**Progressive rendering:** a `preview` event delivers the policy-resolution screenshot
+immediately after capture, before Mirage. The viewer clears stale boxes, then adds the new
+boxes when the full `observation` arrives. Model decisions still wait for full perception.
+The optional screenshot callback is demo telemetry; training/eval leave it unset and the
+raw perception image is unchanged. History explicitly labels Model thinking, Actions and
+Next prompt helpers; free URL counters say Decision and show total actions.
+
+Viewport diagnostic, run only with app and both model servers idle:
+
+```sh
+ssh 100.82.143.17 'docker exec tey-demo-app python scripts/demo/probe-wikipedia.py --width 1280 --dsf 1.5'
+```
+
+Observed: search input `Cerca in Wikipedia` visible at CSS `[306,17,400.4,32]`; policy image
+1920×1200; Mirage **6.20 s**, full navigation/perception **7.02 s**. Mirage detected the
+placeholder inside the actual field (id 27 in that observation). No 1366-pixel fallback was
+needed. Scale 1.5 avoids the 20.7-megapixel capture that scale 4.5 would create at this width.
+The diagnostic's DOM visibility inspection is never passed to the policy.
+
+Reproduce the requested helper-enabled trial:
+
+```sh
+python3 scripts/demo/smoke.py --agent both --helpers 1 --seed 42 \
+  --free-url https://it.wikipedia.org/wiki/Pagina_principale \
+  --goal "cerca la pagina di gabriele d'annunzio" \
+  --output runs/demo/wikipedia-helpers-on.jsonl
+```
+
+The helpers-OFF baseline is the supplied user run: 800-pixel viewport, hidden search input,
+repeated `fill(11, "Gabriele d'Annunzio"); click(11); press("Enter")`, identical screenshots
+(Mirage cache hits), and termination at decision 6 due to the old 15-action cap. It was not
+rerun because it is expensive and already demonstrates that failure. No original-model
+OFF outcome was supplied; this is not a paired success-rate benchmark.

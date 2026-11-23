@@ -158,9 +158,10 @@ class Browser:
         self.perception = Perception()
         return self
 
-    async def slot(self, max_steps: int = 10_000, viewport: dict | None = None) -> "Slot":
+    async def slot(self, max_steps: int = 10_000, viewport: dict | None = None,
+                   dsf: float | None = None) -> "Slot":
         ctx = await self._browser.new_context(viewport=viewport or VIEWPORT,
-                                               device_scale_factor=self.dsf)
+                                               device_scale_factor=self.dsf if dsf is None else dsf)
         ctx.set_default_timeout(5000)
         return Slot(self, ctx, await ctx.new_page(), max_steps)
 
@@ -179,6 +180,7 @@ class Slot:
         self._hires: Image.Image | None = None
         self._ref = None  # elements the policy decided on (see step)
         self._steps = 0
+        self.on_screenshot = None  # optional demo telemetry; training/eval leave this unset
 
     async def _shot(self) -> Image.Image:
         return Image.open(io.BytesIO(await self.page.screenshot(type="png"))).convert("RGB")
@@ -199,6 +201,8 @@ class Slot:
 
     async def _perceive(self) -> Obs:
         self._hires = await self._shot()
+        if self.on_screenshot is not None:
+            self.on_screenshot(self._hires)
         return await self._analyse(self._goal)
 
     async def reset(self, task: str, seed: int) -> Obs:
