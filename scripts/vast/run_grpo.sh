@@ -17,6 +17,11 @@ export RAY_ADDRESS=local
 # Container caps processes+threads at 3840 (cgroup pids.max): keep thread pools small.
 export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 VERL_TRAINING_WORKER_OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
 
+# GPU usage every 2 s (summary: scripts/gpu_util_summary.py /workspace/logs/gpu_$NAME.csv)
+nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,power.draw \
+  --format=csv,noheader,nounits -l 2 > /workspace/logs/gpu_$NAME.csv 2>&1 &
+GPU_LOG=$!; trap 'kill $GPU_LOG 2>/dev/null' EXIT
+
 # Keep cores 0-1 free for sshd/system: everything we start is pinned to cores 2..N-1.
 CORES="2-$(( $(nproc --all) - 1 ))"
 taskset -c "$CORES" nice -n 5 /venv/main/bin/python -m verl.trainer.main_ppo \
