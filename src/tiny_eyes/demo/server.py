@@ -65,8 +65,10 @@ def observation(obs, point=None):
         draw.line((x, y-14, x, y+14), fill='#ff304f', width=2)
     buf = io.BytesIO()
     shot.save(buf, format='PNG')
+    boxes = [dict(id=e.id, kind=e.kind, label=e.label, box=list(e.box)) for e in obs.elements]
     return dict(image=base64.b64encode(buf.getvalue()).decode(), elements=obs.text,
-                goal=obs.goal, mirage_s=obs.mirage_s, click=point)
+                goal=obs.goal, mirage_s=obs.mirage_s, click=point, boxes=boxes,
+                size=list(shot.size))
 
 
 class Demo:

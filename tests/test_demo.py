@@ -101,3 +101,16 @@ def test_analysis_uses_each_slots_viewport():
             assert obs.elements[0].x == round(width*OBS_SCALE/2)
             assert obs.elements[0].y == round(height*OBS_SCALE/2)
     asyncio.run(run())
+
+
+def test_observation_carries_mirage_boxes():
+    from PIL import Image
+
+    from tiny_eyes.demo.server import observation
+    from tiny_eyes.env import Obs
+    from tiny_eyes.observation import Element
+
+    els = [Element(1, "text/text box", "Submit", 50, 40, (30, 30, 70, 50))]
+    d = observation(Obs("g", els, Image.new("RGB", (498, 321))), point=(50, 40))
+    assert d["size"] == [498, 321]
+    assert d["boxes"] == [{"id": 1, "kind": "text/text box", "label": "Submit", "box": [30, 30, 70, 50]}]
