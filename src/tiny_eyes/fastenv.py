@@ -176,6 +176,7 @@ class Slot:
         self.task: str | None = None
         self._obs: Obs | None = None
         self._hires: Image.Image | None = None
+        self._ref = None  # elements the policy decided on (see step)
         self._steps = 0
 
     async def _shot(self) -> Image.Image:
@@ -225,9 +226,14 @@ class Slot:
             else:
                 raise ActionError(f"unsupported browser call {line!r}")
 
-    async def step(self, action: str) -> StepResult:
+    async def step(self, action: str, same_reply: bool = False) -> StepResult:
+        """same_reply=True: a later action of the same reply, e.g. click(2) in
+        `fill(4, "x"); click(2)`. Its ids refer to the obs the model saw, not to the one
+        re-perceived after the earlier actions (ids are re-sorted by score on every obs)."""
         self._steps += 1
         out_of_steps = self._steps >= self.max_steps
+        if not (same_reply and self._ref is not None):
+            self._ref = self._obs.elements
         try:
             z = zoom_args(action)
             if z is not None:  # perception-only
@@ -235,7 +241,7 @@ class Slot:
                 w, h = self._obs.screenshot.size
                 self._obs = await self._analyse(self._goal, zoom_box(x, y, pct, w, h))
                 return StepResult(self._obs, 0.0, out_of_steps)
-            bg_action = to_browsergym(action, self._obs.elements)
+            bg_action = to_browsergym(action, self._ref)
         except ActionError as e:
             return StepResult(self._obs, 0.0, out_of_steps, error=str(e))
         if bg_action is None:

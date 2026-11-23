@@ -71,9 +71,13 @@ class TinyEyesEnv:
         self._obs = self._perceive(raw)
         return self._obs
 
-    def step(self, action: str) -> StepResult:
+    def step(self, action: str, same_reply: bool = False) -> StepResult:
+        """same_reply=True: ids refer to the obs the model saw before this reply's earlier
+        actions (see fastenv.Slot.step)."""
         self._steps += 1
         out_of_steps = self._steps >= self.max_steps
+        if not (same_reply and getattr(self, "_ref", None) is not None):
+            self._ref = self._obs.elements
         try:
             z = zoom_args(action)
             if z is not None:  # perception-only: page untouched, costs a step
@@ -81,7 +85,7 @@ class TinyEyesEnv:
                 shot = self._obs.screenshot
                 self._obs = self._analyse(self._obs.goal, shot, zoom_box(x, y, pct, *shot.size))
                 return StepResult(self._obs, 0.0, out_of_steps)
-            bg_action = to_browsergym(action, self._obs.elements)
+            bg_action = to_browsergym(action, self._ref)
         except ActionError as e:  # invalid action: wasted step, same observation
             return StepResult(self._obs, 0.0, out_of_steps, error=str(e))
         if bg_action is None:  # done()

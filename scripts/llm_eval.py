@@ -1,7 +1,9 @@
 """LLM policy baseline: tasks x seeds, full episodes, standard run format.
 
-usage: llm_eval.py SEEDS BUDGET [--train-prompts] [--samples=K] [task ...]
+usage: llm_eval.py SEEDS BUDGET [--train-prompts] [--samples=K] [--old-ids] [task ...]
 --samples=K runs K attempts per seed (pass@k: does at least one succeed?).
+--old-ids reproduces the pre-2026-11-23 bug: later actions of one reply resolve their ids on
+the obs re-perceived after the earlier ones (default: on the obs the model saw).
 Default uses the HELD-OUT prompt variant (evaluation).
 """
 import json
@@ -19,6 +21,7 @@ SEEDS, BUDGET = range(int(args[0])), int(args[1])
 TASKS = args[2:] or ["miniwob.click-button", "miniwob.click-link", "miniwob.enter-text"]
 EVAL = "--train-prompts" not in sys.argv
 SAMPLES = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--samples=")), 1)
+OLD_IDS = "--old-ids" in sys.argv
 MAX_STEPS = 8
 URL = os.environ.get("LLM_URL", "http://host.docker.internal:1234/v1")
 MODEL = os.environ.get("LLM_MODEL", "qwen3.5-0.8b")
@@ -31,7 +34,7 @@ def main():
     (run / "config.json").write_text(json.dumps({
         "policy": MODEL, "backend_url": URL, "thinking_budget": BUDGET, "budget_mode": "forced",
         "tasks": TASKS, "seeds": list(SEEDS), "max_steps": MAX_STEPS, "eval_prompt": EVAL,
-        "scale": 3, "samples_per_seed": SAMPLES}, indent=2))
+        "scale": 3, "samples_per_seed": SAMPLES, "old_ids": OLD_IDS}, indent=2))
     policy = LLMPolicy(URL, MODEL, BUDGET)
     traj, metrics = (run / "trajectories.jsonl").open("w"), {}
     for task in TASKS:
@@ -57,9 +60,9 @@ def main():
                                   "natural_finish": d.natural_finish})
                     continue
                 agg["multi"] += len(d.actions) > 1
-                done, results = False, []
-                for a in d.actions:  # executed in order on the same observation
-                    r = env.step(a)
+                done, results, seen = False, [], obs.text
+                for j, a in enumerate(d.actions):  # ids resolve on the obs the model saw
+                    r = env.step(a, same_reply=j > 0 and not OLD_IDS)
                     agg["zoom"] += a.startswith("zoom(")
                     agg["invalid"] += bool(r.error)
                     history.append(a + (f"  -> error: {r.error}" if r.error else ""))
@@ -67,8 +70,8 @@ def main():
                     reward, obs, done = max(reward, r.reward), r.obs, r.done
                     if r.error or done:
                         break
-                steps.append({"i": i, "obs": obs.text, "thinking": d.thinking, "raw": d.raw,
-                              "actions": results, "think_tokens": d.think_tokens,
+                steps.append({"i": i, "obs": seen, "obs_after": obs.text, "thinking": d.thinking,
+                              "raw": d.raw, "actions": results, "think_tokens": d.think_tokens,
                               "natural_finish": d.natural_finish, "llm_s": round(d.seconds, 2)})
                 if done:
                     break

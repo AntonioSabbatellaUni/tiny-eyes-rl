@@ -1,7 +1,7 @@
 """HTTP env worker: one Chromium + one Mirage per process, K isolated slots (browser contexts).
 
     POST /s/<k>/reset {"task": "miniwob.click-link", "seed": 3}  -> {"goal", "obs"}
-    POST /s/<k>/step  {"action": 'click(2)'}                     -> {"obs", "reward", "done", "error"}
+    POST /s/<k>/step  {"action": 'click(2)', "same_reply": false} -> {"obs", "reward", "done", "error"}
     GET  /health                                                 -> {"ok": true, "slots": K}
 
 Each slot is one env (any task; a task switch is just a page load). The pool leases slot URLs
@@ -48,7 +48,7 @@ class Worker:
                 return {"goal": obs.goal, "obs": obs.text}
             if slot.task is None:
                 raise LookupError("call reset first")
-            r = await slot.step(req["action"])
+            r = await slot.step(req["action"], bool(req.get("same_reply")))
             return {"obs": r.obs.text, "reward": r.reward, "done": r.done, "error": r.error}
 
 

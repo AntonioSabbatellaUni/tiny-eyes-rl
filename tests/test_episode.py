@@ -26,10 +26,11 @@ class CharTok:
 
 class FakeEnv:
     def __init__(self):
-        self.actions = []
+        self.actions, self.same_reply = [], []
 
-    async def step(self, a):
+    async def step(self, a, same_reply=False):
         self.actions.append(a)
+        self.same_reply.append(same_reply)
         return {"obs": "[1] ok", "reward": 1.0 if a.startswith("click(2)") else 0.0,
                 "done": a.startswith("click(2)"), "error": None}
 
@@ -73,6 +74,7 @@ def test_multi_action_turn():
     gen = scripted_generate(tok, ["ok</think>", 'fill(3, "a"); click(2)<|im_end|>'])
     ep = asyncio.run(run_episode(gen, env, tok, "g", "o", EpisodeConfig(think_budget=50)))
     assert env.actions == ['fill(3, "a")', "click(2)"] and ep.reward == 1.0
+    assert env.same_reply == [False, True]  # click(2) resolves on the obs the model saw
 
 
 def _mask_of(tok, ep, upto_text):

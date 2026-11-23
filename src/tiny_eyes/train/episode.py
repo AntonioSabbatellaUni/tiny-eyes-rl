@@ -76,7 +76,7 @@ def _add_thought(ep: Episode, thought: list[int], budget: int, think_end: list[i
 
 
 async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: EpisodeConfig) -> Episode:
-    """`env` has async step(action) -> dict(obs, reward, done, error); `tok` has encode/decode."""
+    """`env` has async step(action, same_reply) -> dict(obs, reward, done, error); `tok` has encode/decode."""
     think_end = tok.encode("</think>")
     im_end = tok.encode("<|im_end|>")
     eos = {im_end[-1], *tok.encode("<|endoftext|>")[-1:]}
@@ -101,8 +101,8 @@ async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: Ep
         if not actions:
             history.append(f"(unparsable reply: {text[:40]!r})")
         done, result_obs = False, obs
-        for a in actions:
-            r = await env.step(a)
+        for j, a in enumerate(actions):
+            r = await env.step(a, same_reply=j > 0)
             ep.invalid_actions += bool(r.get("error"))
             ep.zooms += a.startswith("zoom(")
             history.append(a + (f"  -> error: {r['error']}" if r.get("error") else ""))
@@ -148,9 +148,9 @@ class HttpEnv:
     async def reset(self, task: str, seed: int) -> dict:
         return await self._post("/reset", {"task": task, "seed": seed})
 
-    async def step(self, action: str) -> dict:
+    async def step(self, action: str, same_reply: bool = False) -> dict:
         """Env-side failures become an action error (wasted step), not a crashed rollout."""
         try:
-            return await self._post("/step", {"action": action})
+            return await self._post("/step", {"action": action, "same_reply": same_reply})
         except EnvError as e:
             return {"obs": "", "reward": 0.0, "done": True, "error": f"env failure: {e}"}
