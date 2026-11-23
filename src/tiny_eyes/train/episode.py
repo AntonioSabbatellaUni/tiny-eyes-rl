@@ -110,8 +110,9 @@ async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: Ep
             result_obs, done = r["obs"], bool(r.get("done"))
             if r.get("error") or done:
                 break
-        ep.log.append({"thought_tokens": len(thought), "natural": natural, "answer": text,
-                       "actions": actions})
+        ep.log.append({"obs": obs, "thought_tokens": len(thought), "natural": natural,
+                       "answer": text, "actions": actions,
+                       "errors": [h for h in history[-len(actions):] if "-> error" in h] if actions else []})
         if done:
             break
         obs = result_obs
