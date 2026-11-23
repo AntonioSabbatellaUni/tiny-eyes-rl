@@ -235,3 +235,92 @@ power: mean 165 W  max 285 W
 ```
 
 Approximately44 minutes end-to-end; trainer progress32m34s including validation; paired eval106s. Copied training log to runs/pilot1/train_pilot1_resume30.log, GPU CSV to runs/pilot1/gpu_util_resume30.csv, eval outputs to runs/eval. Cleanup verified: trainer/Ray, vLLM, envs and logger PID26416 stopped; GPU1MiB; KEEP_ALIVE removed. Checkpoints/HF model preserved; instance left running for watchdog.
+
+## Run pilot2 (20→40)
+
+New RTX3090 box, vLLM0.23.1rc dev build, env6x3 and Ray10CPUs. Started fresh optimizer/trainer from step20 HF weights, resume disabled: k corresponds to overall20+k. This is a separate branch from pilot1 step30, not a continuation of that checkpoint. TEXT_SEEDS3000/LINK_SEEDS2000 (6000 rows total:50% text,33% link,17% button); merge8; batch/mini-batch4. No fatal compatibility/PID error, no fallback or reinstall. CUDA allocator OOM mapping warnings recovered.
+
+| Pilot2 k (overall) | Reward | Gen s | Update s | Step s | PIDs sampled |
+|---|---:|---:|---:|---:|---:|
+| 1 (21) | 0.46875 | 40.3 | 140.1 | 211.4 | 2787 |
+| 2 (22) | 0.25000 | 44.2 | 179.2 | 259.7 | 2779 |
+| 3 (23) | 0.53125 | 38.3 | 154.4 | 224.2 | 2781 |
+| 4 (24) | 0.40625 | 42.2 | 189.0 | 269.2 | 2786 |
+| 5 (25) | 0.43750 | 30.2 | 129.6 | 186.9 | 2786 |
+| 6 (26) | 0.56250 | 34.2 | 163.3 | 228.8 | 2786 |
+| 7 (27) | 0.81250 | 58.3 | 200.6 | 299.1 | 2787 |
+| 8 (28) | 0.12500 | 56.3 | 177.3 | 271.6 | 2789 |
+| 9 (29) | 0.53125 | 56.3 | 148.6 | 236.1 | 2795 |
+| 10 (30) | 0.28125 | 40.2 | 138.3 | 220.4 | 2791 |
+| 11 (31) | 0.59375 | 56.3 | 163.6 | 252.7 | 2807 |
+| 12 (32) | 0.28125 | 44.3 | 136.5 | 209.1 | 2813 |
+| 13 (33) | 0.78125 | 44.2 | 132.6 | 205.1 | 2810 |
+| 14 (34) | 0.40625 | 62.3 | 133.6 | 223.8 | 2808 |
+| 15 (35) | 0.40625 | 64.3 | 121.8 | 212.1 | 2793 |
+| 16 (36) | 0.28125 | 70.3 | 151.4 | 252.7 | 2793 |
+| 17 (37) | 0.34375 | 46.3 | 135.2 | 208.7 | 2797 |
+| 18 (38) | 0.28125 | 52.3 | 157.0 | 239.8 | 2808 |
+| 19 (39) | 0.37500 | 52.2 | 230.9 | 333.5 | 2801 |
+| 20 (40) | 0.53125 | 56.3 | 168.3 | 278.6 | 879 |
+
+PIDs sampled after completion, not peak; k20 sample879 was after processes exited. Highest observed during validation2834, below3500 fallback threshold.
+
+| Validation | Button /20 | Link /20 | Text /20 | Total /60 |
+|---|---:|---:|---:|---:|
+| k0 | 17 | 11 | 10 | 38 |
+| k10 | 20 | 11 | 11 | 42 |
+| k20 | 20 | 10 | 8 | 38 |
+
+Checkpoints saved at k10/k20. Parent copier converted and verified HF weights; waited for /workspace/hf_pilot2_step20/.ok, then served as step40:18000. No merger run by this worker. Paired eval used env12x2,concurrency24,same100 seeds/task,think512. Different box/vLLM version is a comparison caveat.
+
+| Task | Step20 merge | Step30 merge | Step40 merge |
+|---|---:|---:|---:|
+| miniwob.click-button | 88/100 | 94/100 | 95/100 |
+| miniwob.click-link | 58/100 | 61/100 | 59/100 |
+| miniwob.enter-text | 34/100 | 48/100 | 56/100 |
+| Overall | 180/300 | 203/300 | 210/300 |
+
+Exact paired McNemar:
+
+```text
+300 paired episodes  A=runs/eval/step30_merge.jsonl  B=runs/eval/step40_merge.jsonl
+task                            n  A ok  B ok  B-only  A-only        p
+miniwob.click-button          100    94    95       2       1   1.0000
+miniwob.click-link            100    61    59      11      13   0.8388
+miniwob.enter-text            100    48    56      23      15   0.2559
+ALL                           300   203   210      36      29   0.4570
+```
+
+```text
+300 paired episodes  A=runs/eval/step20_merge.jsonl  B=runs/eval/step40_merge.jsonl
+task                            n  A ok  B ok  B-only  A-only        p
+miniwob.click-button          100    88    95       8       1   0.0391
+miniwob.click-link            100    58    59      10       9   1.0000
+miniwob.enter-text            100    34    56      28       6   0.0002
+ALL                           300   180   210      46      16   0.0002
+```
+
+Complete300 unique pairs; null outcomes0, episodes with embedded env-failure errors0. No significant overall difference vs step30; significant improvement vs step20.
+
+Enter-text classes overlap; count/successes:
+
+| Class | Count / successes |
+|---|---:|
+| (a) Fake field/Submit fill | 19 / 0 |
+| (b) Other field fill | 80 / 56 |
+| (c) Wrong string | 0 / 0 |
+| (d) Premature Submit | 1 / 0 |
+| (e) No fill | 1 / 0 |
+| (f) Forced thought close, any turn | 1 / 1 |
+
+Coordinate-based diagnosis without DOM verification. Fake-field fills24→19 vs step30, other fills67→80; no-fill9→1.
+
+GPU training logger (ends with run_grpo.sh; excludes paired eval):
+```text
+2736 samples (~91 min)
+GPU util: mean 25%  median 17%  >=90%: 3%  <10% (idle): 23%
+memory: mean 17.7 GiB  max 23.6 GiB
+power: mean 157 W  max 201 W
+```
+
+Time: trainer progress1h21m52s; paired eval562s; approximately107min end-to-end including setup, initial validation, copier wait and evaluation loading. GPU logger covers~91min. Logs copied to runs/pilot2/train_pilot2.log and runs/pilot2/gpu_pilot2.csv; eval outputs copied to runs/eval. Cleanup verified no own trainer/vLLM/env/pool/logger processes, GPU19MiB, KEEP_ALIVE removed. Checkpoints/HF preserved; instance not stopped/destroyed and no vast API calls.

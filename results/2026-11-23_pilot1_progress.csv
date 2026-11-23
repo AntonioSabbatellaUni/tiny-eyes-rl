@@ -56,3 +56,9 @@ train_reward,27,all,merged,0.4375
 train_reward,28,all,merged,0.6875
 train_reward,29,all,merged,0.65625
 train_reward,30,all,merged,0.40625
+eval300,40,click-button,merged,0.95
+eval300,40,click-link,merged,0.59
+eval300,40,enter-text,merged,0.56
+val60,40,click-button,merged,1.0
+val60,40,click-link,merged,0.5
+val60,40,enter-text,merged,0.4
