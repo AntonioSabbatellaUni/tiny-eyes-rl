@@ -62,3 +62,13 @@ eval300,40,enter-text,merged,0.56
 val60,40,click-button,merged,1.0
 val60,40,click-link,merged,0.5
 val60,40,enter-text,merged,0.4
+train_reward,31,all,merged,0.59375
+train_reward,32,all,merged,0.28125
+train_reward,33,all,merged,0.78125
+train_reward,34,all,merged,0.40625
+train_reward,35,all,merged,0.40625
+train_reward,36,all,merged,0.28125
+train_reward,37,all,merged,0.34375
+train_reward,38,all,merged,0.28125
+train_reward,39,all,merged,0.375
+train_reward,40,all,merged,0.53125

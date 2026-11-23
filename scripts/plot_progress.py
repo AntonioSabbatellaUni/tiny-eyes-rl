@@ -37,6 +37,7 @@ def total(kind, obs):
 
 def accuracy_chart(kind, title, subtitle, fname, old_dashed):
     fig, ax = plt.subplots(figsize=(8, 4.6))
+    ends = []
     lines = [(t, COL[t]) for t in TASKS] + [("total", COL["total"])]
     for name, c in lines:
         obs_now = "merged"
@@ -47,11 +48,15 @@ def accuracy_chart(kind, title, subtitle, fname, old_dashed):
             xs, ys = xs + x2, ys + y2
         ax.plot(xs, ys, color=c, lw=2, marker="o", ms=6, label=name)
         if ys:
-            ax.annotate(f"{name.split('-')[-1]} {ys[-1]:.0f}%", (xs[-1], ys[-1]), xytext=(8, 0),
-                        textcoords="offset points", va="center", fontsize=9)
+            ends.append([ys[-1], xs[-1], f"{name.split('-')[-1]} {ys[-1]:.0f}%"])
         if old_dashed:
             xo, yo = total(kind, "old") if name == "total" else series(kind, name, "old")
             ax.plot(xo, yo, color=c, lw=1.5, ls="--", marker="o", ms=4, alpha=0.5)
+    ends.sort()
+    for i in range(1, len(ends)):  # keep end labels at least 4.5 points apart
+        ends[i][0] = max(ends[i][0], ends[i - 1][0] + 4.5)
+    for y, x, text in ends:
+        ax.annotate(text, (x, y), xytext=(8, 0), textcoords="offset points", va="center", fontsize=9)
     if old_dashed:
         ax.plot([], [], color="#6b6b66", ls="--", label="old obs (no merge)")
     if kind == "val60":
@@ -88,7 +93,7 @@ ax.text(20.8, 0.95, "merged obs, 50% enter-text →", fontsize=8, color="#6b6b66
 ax.set_ylim(0, 1)
 ax.set_xlabel("training step")
 ax.set_ylabel("mean episode reward")
-ax.set_title("Training reward per step (4 prompts × 8 samples)", loc="left", fontweight="bold")
+ax.set_title("Training reward per step (4 prompts × 8 samples; 31–40 = pilot2 k11–20)", loc="left", fontweight="bold")
 ax.legend(frameon=False, loc="upper left", fontsize=9)
 fig.tight_layout()
 fig.savefig(out / "pilot1_train_reward.png", dpi=150)
