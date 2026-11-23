@@ -23,9 +23,10 @@ def rows(seeds, eval_mode, extra=None):
 
 
 out = sys.argv[1] if len(sys.argv) > 1 else "data"
-# TEXT_SEEDS=2000 gives enter-text 2000 of 4000 train rows (50% of sampled prompts)
-text = range(0, int(os.environ.get("TEXT_SEEDS", "1000")))
-pd.DataFrame(rows(range(0, 1000), eval_mode=False, extra={"miniwob.enter-text": text})
+# Task mix = number of train seeds per task, e.g. TEXT_SEEDS=3000 LINK_SEEDS=2000 (button 1000)
+# -> 50% enter-text, 33% click-link, 17% click-button of the sampled prompts.
+n = {t: int(os.environ.get(f"{t.split('-')[-1].upper()}_SEEDS", "1000")) for t in TASKS}
+pd.DataFrame(rows(None, eval_mode=False, extra={t: range(0, k) for t, k in n.items()})
              ).to_parquet(f"{out}/train.parquet")
 pd.DataFrame(rows(range(100_000, 100_020), eval_mode=True)).to_parquet(f"{out}/val.parquet")
 print("ok", out)
