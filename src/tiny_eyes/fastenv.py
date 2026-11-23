@@ -11,6 +11,7 @@ baselines and episodes stay comparable. Needs the env container.
 import asyncio
 import hashlib
 import io
+import json
 import os
 import time
 
@@ -77,22 +78,68 @@ class Perception:
         cactus.set_threads(int(os.environ.get("MIRAGE_THREADS", "0")))
         self.mirage = cactus.Mirage()
         self.lock = asyncio.Lock()
-        self.cache: dict[bytes, dict] = {}
+        self.cache: dict[str, dict] = {}
         self.cache_size, self.hits, self.calls = cache_size, 0, 0
+        # shared by all worker processes on the machine: GRPO samples of one prompt land on
+        # different workers. Set MIRAGE_CACHE_DIR="" to disable.
+        self.dir = os.environ.get("MIRAGE_CACHE_DIR", "/dev/shm/tiny_eyes_mirage")
+        if self.dir:
+            os.makedirs(self.dir, exist_ok=True)
+
+    def _disk_get(self, key: str):
+        if self.dir:
+            try:
+                with open(os.path.join(self.dir, key + ".json")) as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                return None
+
+    def _disk_put(self, key: str, out: dict):
+        if self.dir:
+            tmp = os.path.join(self.dir, f".{key}.{os.getpid()}")
+            with open(tmp, "w") as f:
+                json.dump(out, f)
+            os.replace(tmp, os.path.join(self.dir, key + ".json"))  # atomic
 
     async def describe(self, img: Image.Image) -> tuple[dict, float]:
-        key = hashlib.blake2b(img.tobytes(), digest_size=16).digest() + bytes(str(img.size), "ascii")
+        key = hashlib.blake2b(img.tobytes() + str(img.size).encode(), digest_size=16).hexdigest()
         self.calls += 1
-        if key in self.cache:
+        out = self.cache.get(key) or self._disk_get(key)
+        if out is not None:
             self.hits += 1
-            return self.cache[key], 0.0
+            self.cache[key] = out
+            return out, 0.0
+        if self.dir and not self._claim(key):  # another worker is computing these pixels
+            out = await self._wait_for(key)
+            if out is not None:
+                self.hits += 1
+                self.cache[key] = out
+                return out, 0.0
         async with self.lock:
             t = time.perf_counter()
             out = await asyncio.to_thread(self.mirage.describe, img)
             if len(self.cache) >= self.cache_size:
                 self.cache.pop(next(iter(self.cache)))  # FIFO is enough here
             self.cache[key] = out
+            self._disk_put(key, out)
             return out, time.perf_counter() - t
+
+    def _claim(self, key: str) -> bool:
+        """First worker to see these pixels computes them; True if that is us."""
+        try:
+            os.close(os.open(os.path.join(self.dir, key + ".lock"), os.O_CREAT | os.O_EXCL))
+            return True
+        except FileExistsError:
+            return False
+
+    async def _wait_for(self, key: str, timeout: float = 60.0):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            out = self._disk_get(key)
+            if out is not None:
+                return out
+            await asyncio.sleep(0.05)
+        return None  # owner died or is very slow: compute it ourselves
 
 
 class Browser:

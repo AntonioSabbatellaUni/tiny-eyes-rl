@@ -62,3 +62,4 @@ One line per event: what we tried, and whether it worked.
 " after </think> had mask 1 and an early stop without </think> counted as natural; now mask 1 = only sampled ids, tests for the 3 endings.
 - 📝 Pilot launcher: optimizer offload, greedy val (n=1) before training and every 10 steps, checkpoint every 10.
 - ⏳ Rented vast 62148579: RTX 3090 + Xeon Gold 6252 (VNNI), 24 cores, 186 GB RAM, $0.28/h.
+- ❌ Mirage on vast Xeon Gold 6252 (AVX-512 VNNI, idle): 6.0 s/call at 1 thread, 6.55 at 2 → the x86 build is slow on any x86, not only without AVX-512 (correcting the earlier guess). Also explains the old rollout time. Container cap 23 cores (sees 48), pids 5888.
