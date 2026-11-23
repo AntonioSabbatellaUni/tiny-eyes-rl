@@ -3,8 +3,9 @@
 Layout (mask 1 = sampled by the policy and trained on, 0 = context we inserted):
 
   prompt:   <system><user: goal + obs><assistant>\\n<think>\\n
-  turn k:   [thinking ...]                                   mask 1
-            [</think>\\n\\n]                                 mask 1 if closed naturally, else 0 (forced)
+  turn k:   [thinking ...]                                   mask 1 (exactly the sampled ids)
+            [</think>]                                       mask 1 if sampled, 0 if forced by the budget
+            [\\n\\n]                                           mask 0 (always inserted by us)
             [action line ... <|im_end|>]                      mask 1 (im_end added with mask 0 if missing)
             [\\n<user: result + new obs><assistant><think>\\n]  mask 0 (env observation)
 
@@ -48,10 +49,38 @@ class Episode:
         self.response_mask += [mask] * len(ids)
 
 
+def _add_thought(ep: Episode, thought: list[int], budget: int, think_end: list[int],
+                 eos: set[int]) -> bool:
+    """Append a thinking segment so that mask 1 marks only tokens the policy sampled.
+
+    - ends with </think>: sampled close, all mask 1;
+    - stopped before the budget, not on EOS: the server stopped on </think> without returning
+      it, so the model did sample it -> add it with mask 1;
+    - otherwise (budget hit, or EOS inside thinking): forced close -> </think> with mask 0;
+      a trailing EOS is dropped (we never continue after it, so it must not be trained).
+    Returns whether the model closed the thought itself.
+    """
+    n = len(think_end)
+    if thought[-n:] == think_end:
+        ep.add(thought, 1)
+        return True
+    if 0 < len(thought) < budget and thought[-1] not in eos:
+        ep.add(thought, 1)
+        ep.add(think_end, 1)
+        return True
+    while thought and thought[-1] in eos:
+        thought = thought[:-1]
+    ep.add(thought, 1)
+    ep.add(think_end, 0)
+    return False
+
+
 async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: EpisodeConfig) -> Episode:
     """`env` has async step(action) -> dict(obs, reward, done, error); `tok` has encode/decode."""
     think_end = tok.encode("</think>")
     im_end = tok.encode("<|im_end|>")
+    eos = {im_end[-1], *tok.encode("<|endoftext|>")[-1:]}
+    newline2 = tok.encode("\n\n")
     ep = Episode(prompt_ids=tok.encode(chat_prompt(goal, obs, [], cfg.variant, cfg.fmt, cfg.seed)))
     history: list[str] = []
     for _ in range(cfg.max_turns):
@@ -60,11 +89,8 @@ async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: Ep
         ep.turns += 1
         ctx = ep.prompt_ids + ep.response_ids
         thought = await generate(ctx, cfg.think_budget, think_end) if cfg.think_budget else []
-        natural = thought[-len(think_end):] == think_end or len(thought) < cfg.think_budget
-        if thought[-len(think_end):] == think_end:
-            thought = thought[:-len(think_end)]
-        ep.add(thought, 1)
-        ep.add(tok.encode("</think>\n\n"), 1 if natural else 0)
+        natural = _add_thought(ep, thought, cfg.think_budget, think_end, eos)
+        ep.add(newline2, 0)
         ep.natural_finishes += natural
         answer = await generate(ep.prompt_ids + ep.response_ids, cfg.action_tokens, im_end)
         ep.add(answer, 1)

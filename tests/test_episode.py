@@ -5,7 +5,7 @@ from tiny_eyes.train.episode import EpisodeConfig, run_episode
 
 class CharTok:
     """Toy tokenizer: one token per character, special markers kept atomic."""
-    SPECIAL = ["</think>", "<|im_end|>", "<|im_start|>", "<think>"]
+    SPECIAL = ["</think>", "<|im_end|>", "<|im_start|>", "<think>", "<|endoftext|>"]
 
     def encode(self, s):
         out, i = [], 0
@@ -50,7 +50,9 @@ def test_natural_think_then_success():
     assert env.actions == ["click(2)"]
     assert len(ep.response_ids) == len(ep.response_mask)
     assert tok.decode(ep.response_ids) == "short thought</think>\n\nclick(2)<|im_end|>"
-    assert set(ep.response_mask) == {1}  # nothing forced, nothing inserted
+    # only the "\n\n" after </think> is inserted by us
+    assert [i for i, m in enumerate(ep.response_mask) if m == 0] == [len("short thought") + 1,
+                                                                       len("short thought") + 2]
 
 
 def test_forced_close_is_masked_and_env_turn_is_masked():
@@ -71,3 +73,34 @@ def test_multi_action_turn():
     gen = scripted_generate(tok, ["ok</think>", 'fill(3, "a"); click(2)<|im_end|>'])
     ep = asyncio.run(run_episode(gen, env, tok, "g", "o", EpisodeConfig(think_budget=50)))
     assert env.actions == ['fill(3, "a")', "click(2)"] and ep.reward == 1.0
+
+
+def _mask_of(tok, ep, upto_text):
+    return ep.response_mask[len(tok.encode(upto_text))]
+
+
+def test_three_think_endings():
+    """sampled close / budget-forced close / early EOS inside thinking."""
+    tok = CharTok()
+    for thought, budget, natural in [("abc</think>", 50, True), ("x" * 10, 10, False),
+                                     ("ab<|im_end|>", 50, False)]:
+        env = FakeEnv()
+        gen = scripted_generate(tok, [thought, "click(2)<|im_end|>"])
+        ep = asyncio.run(run_episode(gen, env, tok, "g", "o", EpisodeConfig(think_budget=budget)))
+        text = tok.decode(ep.response_ids)
+        assert ep.natural_finishes == natural
+        assert "<|im_end|></think>" not in text  # trailing EOS dropped before a forced close
+        close = text.index("</think>")
+        assert _mask_of(tok, ep, text[:close]) == (1 if natural else 0)
+        assert _mask_of(tok, ep, text[:close + 8]) == 0  # "\n\n" inserted
+        assert all(ep.response_mask[: len(tok.encode(text[:close]))])  # thinking is sampled
+
+
+def test_stop_token_not_returned_counts_as_sampled():
+    """Some servers stop on </think> without returning it: the model still sampled it."""
+    tok, env = CharTok(), FakeEnv()
+    gen = scripted_generate(tok, ["short", "click(2)<|im_end|>"])
+    ep = asyncio.run(run_episode(gen, env, tok, "g", "o", EpisodeConfig(think_budget=50)))
+    text = tok.decode(ep.response_ids)
+    assert ep.natural_finishes == 1 and text.startswith("short</think>\n\n")
+    assert _mask_of(tok, ep, "short") == 1

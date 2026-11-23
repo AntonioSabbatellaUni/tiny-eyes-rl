@@ -35,8 +35,10 @@ taskset -c "$CORES" nice -n 5 /venv/main/bin/python -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.entropy_from_logits_with_chunking=True \
   actor_rollout_ref.actor.entropy_checkpointing=True \
   actor_rollout_ref.actor.use_kl_loss=False algorithm.use_kl_in_reward=False \
+  actor_rollout_ref.actor.fsdp_config.optimizer_offload=True \
   actor_rollout_ref.rollout.name=vllm actor_rollout_ref.rollout.mode=async \
   actor_rollout_ref.rollout.n=8 \
+  actor_rollout_ref.rollout.val_kwargs.do_sample=False actor_rollout_ref.rollout.val_kwargs.n=1 \
   actor_rollout_ref.rollout.tensor_model_parallel_size=1 \
   actor_rollout_ref.rollout.calculate_log_probs=False \
   actor_rollout_ref.rollout.gpu_memory_utilization=0.45 \
@@ -50,8 +52,8 @@ taskset -c "$CORES" nice -n 5 /venv/main/bin/python -m verl.trainer.main_ppo \
   ray_kwargs.ray_init.num_cpus=$(( $(nproc --all) - 3 )) \
   trainer.n_gpus_per_node=1 trainer.nnodes=1 \
   trainer.project_name=tiny-eyes-rl trainer.experiment_name=$NAME \
-  trainer.logger='["console"]' trainer.val_before_train=False \
-  trainer.test_freq=10 trainer.save_freq=50 \
+  trainer.logger='["console"]' trainer.val_before_train=True \
+  trainer.test_freq=10 trainer.save_freq=10 \
   trainer.default_local_dir=/workspace/ckpt/$NAME \
   trainer.total_training_steps=200 \
   "$@" 2>&1 | tee /workspace/logs/train_$NAME.log
