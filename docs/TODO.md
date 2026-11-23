@@ -7,7 +7,7 @@
    HttpEnv, episode loop, llm_eval. Unit tests. Keep a switch to reproduce the old behaviour.
 2. [~] **Fix eval traces** — (pre-action obs now saved as `obs`, `obs_after` too) llm_eval saved the obs *after* the actions; save the obs the model
    decided on (pre-action), resolved click coords, per-turn think-limit hit.
-3. [ ] **Paired eval step 0 vs step 20** — greedy, think 512, seeds 100020–100119 per task
+3. [x] **Paired eval step 0 vs step 20** — greedy, think 512, seeds 100020–100119 per task
    (300 episodes/checkpoint), per-episode dump, exact McNemar + paired diffs; run step 20 with
    and without fix #1. Plus enter-text diagnosis on 20 seeds (wrong field / shifted Submit id /
    premature submit).

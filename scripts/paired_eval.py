@@ -54,7 +54,7 @@ async def main(a):
 
     async def one(task, seed):
         async with sem:
-            url = (await asyncio.to_thread(post, a.pool + "/lease", {}))["url"]
+            url = (await asyncio.to_thread(lambda: json.load(urllib.request.urlopen(a.pool + "/lease", timeout=700))))["url"]
             try:
                 env = (OldIds if a.old_ids else HttpEnv)(url)
                 first = await env.reset(task, seed)
