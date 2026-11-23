@@ -75,3 +75,70 @@ Three step-20 examples:
 Eval times: base 272 s; step20 120 s; old IDs 118 s (510 s total episode evaluation). End-to-end approximately 21 minutes, including loading, smoke test and analysis. Fixed paired_eval.py to GET /lease instead of POST; smoke rerun passed (1/2 successes). Port 8000 belongs to Caddy, so vLLM used 18000 and --llm override. No supervisor changes. Diagnosis uses saved pre-action observations.
 
 Results copied to runs/eval on the Mac. Stopped only evaluation vLLM and environment services via the requested cleanup; no vLLM/server/pool processes remained, GPU memory 1 MiB. KEEP_ALIVE removed. Instance was not stopped, restarted or destroyed; no vast API calls.
+
+## Merge eval
+
+Commit b0cdabc, TINY_EYES_MERGE_PX=8, same 100 seeds/task and greedy think-512 configuration. Workers restarted for each model. Both runs completed all 300 unique task/seed pairs; zero null outcomes or embedded environment failures.
+
+| Task | Step20 | Step20 merge | Step0 | Step0 merge |
+|---|---:|---:|---:|---:|
+| miniwob.click-button | 84/100 | 88/100 | 61/100 | 65/100 |
+| miniwob.click-link | 51/100 | 58/100 | 23/100 | 32/100 |
+| miniwob.enter-text | 17/100 | 34/100 | 9/100 | 28/100 |
+| Overall | 152/300 | 180/300 | 93/300 | 125/300 |
+
+Exact paired McNemar (A=original observation, B=merge):
+
+```text
+300 paired episodes  A=runs/eval/step20.jsonl  B=runs/eval/step20_merge.jsonl
+task                            n  A ok  B ok  B-only  A-only        p
+miniwob.click-button          100    84    88      12       8   0.5034
+miniwob.click-link            100    51    58      12       5   0.1435
+miniwob.enter-text            100    17    34      20       3   0.0005
+ALL                           300   152   180      44      16   0.0004
+```
+
+```text
+300 paired episodes  A=runs/eval/step0.jsonl  B=runs/eval/step0_merge.jsonl
+task                            n  A ok  B ok  B-only  A-only        p
+miniwob.click-button          100    61    65      24      20   0.6516
+miniwob.click-link            100    23    32      21      12   0.1628
+miniwob.enter-text            100     9    28      23       4   0.0003
+ALL                           300    93   125      68      36   0.0022
+```
+
+Merge improves enter-text significantly for both models; button and link differences individually are not significant at 0.05. Step20 overall gains 28/300 (+9.3 percentage points), base gains 32/300 (+10.7 points).
+
+Enter-text classes overlap; count / successes:
+
+| Class | Step20 merge |
+|---|---:|
+| (a) Fake field / Submit fill | 31 / 0 |
+| (b) Other field fill | 50 / 34 |
+| (c) Wrong string | 0 / 0 |
+| (d) Submit before fill | 5 / 0 |
+| (e) No fill | 19 / 0 |
+| (f) Forced thought close, any turn | 61 / 15 |
+
+Fake-field fills fall from 61 to 31; all remaining 31 fail. Other-field fills rise from 23 to 50, with 34 successes. Coordinate classification includes the merged Submit element itself; merge does not prevent the policy from filling Submit. Some traces retain a separate `<text>` detection at Submit.
+
+Examples:
+
+- Seed 100021, success=False: `fill(2, "Vina"); click(1)`
+```text
+[1] "Submit" (text) @ (92, 155)
+[2] <text> (text) @ (92, 155)
+```
+
+- Seed 100022, success=False: `fill(1, "Vina"); click(1)`
+```text
+[1] "Submit" (text/text box) @ (76, 156)
+```
+
+- Seed 100033, success=False: `fill(2, "Macie"); click(1)`
+```text
+[1] "Submit" (text) @ (83, 147)
+[2] <text> (text) @ (83, 148)
+```
+
+Runtime: step20 merge 255 s; base merge 185 s. Optional base phase including restart/loading completed under ten minutes. No code fixes were needed. Outputs copied to the Mac; cleanup verified no evaluation vLLM/server/pool processes, GPU 1 MiB, KEEP_ALIVE removed. Instance left running for its watchdog.
