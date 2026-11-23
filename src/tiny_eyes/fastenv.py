@@ -158,8 +158,9 @@ class Browser:
         self.perception = Perception()
         return self
 
-    async def slot(self, max_steps: int = 10_000) -> "Slot":
-        ctx = await self._browser.new_context(viewport=VIEWPORT, device_scale_factor=self.dsf)
+    async def slot(self, max_steps: int = 10_000, viewport: dict | None = None) -> "Slot":
+        ctx = await self._browser.new_context(viewport=viewport or VIEWPORT,
+                                               device_scale_factor=self.dsf)
         ctx.set_default_timeout(5000)
         return Slot(self, ctx, await ctx.new_page(), max_steps)
 
@@ -185,7 +186,8 @@ class Slot:
     async def _analyse(self, goal: str, box=None) -> Obs:
         """Mirage on the native hi-res render (or a crop of it, upscaled back to full size)."""
         hi = self._hires
-        w, h = round(VIEWPORT["width"] * OBS_SCALE), round(VIEWPORT["height"] * OBS_SCALE)
+        viewport = self.page.viewport_size
+        w, h = round(viewport["width"] * OBS_SCALE), round(viewport["height"] * OBS_SCALE)
         k = hi.width / w  # hi-res pixels per policy pixel
         img = hi
         if box is not None:
@@ -207,6 +209,17 @@ class Slot:
         await self.page.wait_for_function("() => WOB_TASK_READY")
         self._goal = await self.page.evaluate(_GOAL)
         self._steps = 0
+        self._obs = await self._perceive()
+        return self._obs
+
+    async def open(self, url: str, goal: str) -> Obs:
+        """Experimental unscored episode on an arbitrary HTTP(S) page."""
+        from urllib.parse import urlsplit
+
+        if urlsplit(url).scheme not in ("http", "https"):
+            raise ValueError("URL must use http or https")
+        self.task, self._goal, self._steps, self._ref = None, goal, 0, None
+        await self.page.goto(url, wait_until="load", timeout=30000)
         self._obs = await self._perceive()
         return self._obs
 
@@ -252,7 +265,7 @@ class Slot:
         except Exception as e:  # e.g. timeout: like BrowserGym, a wasted step, not a crash
             error = f"{type(e).__name__}: {e}"
         await asyncio.sleep(self.b.settle_ms / 1000)  # let task JS react (BrowserGym: 500 ms)
-        raw, done = await self.page.evaluate(_STATUS)
+        raw, done = await self.page.evaluate(_STATUS) if self.task else (0, False)
         self._obs = await self._perceive()
         return StepResult(self._obs, float(raw > 0), bool(done or out_of_steps), error=error)
 
