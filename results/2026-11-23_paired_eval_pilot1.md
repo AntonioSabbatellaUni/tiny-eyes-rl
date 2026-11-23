@@ -142,3 +142,96 @@ Examples:
 ```
 
 Runtime: step20 merge 255 s; base merge 185 s. Optional base phase including restart/loading completed under ten minutes. No code fixes were needed. Outputs copied to the Mac; cleanup verified no evaluation vLLM/server/pool processes, GPU 1 MiB, KEEP_ALIVE removed. Instance left running for its watchdog.
+
+## Resume to step 30
+
+Resumed checkpoint20 model, optimizer, RNG and scheduler; updates21–30 completed. TEXT_SEEDS=2000 (50% text), batch/mini-batch4, merge8, env10x3. CUDA allocator OOM mapping warnings recovered; no fatal OOM/Ray failure, and no fallback overrides used.
+
+| Step | Reward | Gen s | Update s |
+|---|---:|---:|---:|
+| 21 | 0.25000 | 40.3 | 141.7 |
+| 22 | 0.46875 | 38.4 | 103.4 |
+| 23 | 0.25000 | 40.3 | 116.2 |
+| 24 | 0.43750 | 32.3 | 138.2 |
+| 25 | 0.31250 | 34.3 | 104.8 |
+| 26 | 0.25000 | 26.2 | 133.7 |
+| 27 | 0.43750 | 40.3 | 107.5 |
+| 28 | 0.68750 | 34.3 | 106.1 |
+| 29 | 0.65625 | 46.3 | 135.1 |
+| 30 | 0.40625 | 42.3 | 101.8 |
+
+Step30 val: button19/20 (.95), link12/20 (.60), text11/20 (.55), total42/60. Saved /workspace/ckpt/pilot1/global_step_30; merged /workspace/hf_pilot1_step30. Disk38GB free before save, no checkpoint deletion.
+
+Same paired seeds100020–100119, think512, eval env20x2. Step0 uses original observations, so that comparison combines training and perception changes.
+
+| Task | Step0 | Step20 merge | Step30 merge |
+|---|---:|---:|---:|
+| miniwob.click-button | 61/100 | 88/100 | 94/100 |
+| miniwob.click-link | 23/100 | 58/100 | 61/100 |
+| miniwob.enter-text | 9/100 | 34/100 | 48/100 |
+| Overall | 93/300 | 180/300 | 203/300 |
+
+Exact paired McNemar:
+
+```text
+300 paired episodes  A=runs/eval/step20_merge.jsonl  B=runs/eval/step30_merge.jsonl
+task                            n  A ok  B ok  B-only  A-only        p
+miniwob.click-button          100    88    94       8       2   0.1094
+miniwob.click-link            100    58    61      10       7   0.6291
+miniwob.enter-text            100    34    48      19       5   0.0066
+ALL                           300   180   203      37      14   0.0018
+```
+
+```text
+300 paired episodes  A=runs/eval/step0.jsonl  B=runs/eval/step30_merge.jsonl
+task                            n  A ok  B ok  B-only  A-only        p
+miniwob.click-button          100    61    94      34       1   0.0000
+miniwob.click-link            100    23    61      43       5   0.0000
+miniwob.enter-text            100     9    48      42       3   0.0000
+ALL                           300    93   203     119       9   0.0000
+```
+
+Step0→step30 overall exact p=1.21032599e-25; printed zeros are rounding. Step20→step30 overall p=.0018, text p=.0066. Zero null outcomes. One embedded /step500 error: button seed100110 emitted click_xy(4,"Previous"), causing numeric coordinate parsing ValueError; counted as failure.
+
+Enter-text classes overlap; count/successes:
+
+| Class | Count / successes |
+|---|---:|
+| (a) Fake field/Submit fill | 24 / 0 |
+| (b) Other field fill | 67 / 48 |
+| (c) Wrong string | 0 / 0 |
+| (d) Premature Submit | 0 / 0 |
+| (e) No fill | 9 / 0 |
+| (f) Forced thought close, any turn | 43 / 17 |
+
+Fake-field fills31→24, other fills50→67, no fills19→9. Diagnosis is coordinate-based without DOM verification.
+
+### GPU logger
+
+Logger began late; training summary covers only final training minutes. Minute boundaries inclusive; eval window includes idle time around106s evaluation.
+
+All sampled phases
+```text
+380 samples (~13 min)
+GPU util: mean 23%  median 11%  >=90%: 5%  <10% (idle): 49%
+memory: mean 14.9 GiB  max 23.4 GiB
+power: mean 143 W  max 290 W
+```
+
+Partial training through17:43 UTC
+```text
+138 samples (~5 min)
+GPU util: mean 27%  median 21%  >=90%: 2%  <10% (idle): 16%
+memory: mean 19.6 GiB  max 23.4 GiB
+power: mean 168 W  max 282 W
+```
+
+Eval17:49–17:51 UTC
+```text
+90 samples (~3 min)
+GPU util: mean 33%  median 30%  >=90%: 10%  <10% (idle): 46%
+memory: mean 19.3 GiB  max 19.3 GiB
+power: mean 165 W  max 285 W
+```
+
+Approximately44 minutes end-to-end; trainer progress32m34s including validation; paired eval106s. Copied training log to runs/pilot1/train_pilot1_resume30.log, GPU CSV to runs/pilot1/gpu_util_resume30.csv, eval outputs to runs/eval. Cleanup verified: trainer/Ray, vLLM, envs and logger PID26416 stopped; GPU1MiB; KEEP_ALIVE removed. Checkpoints/HF model preserved; instance left running for watchdog.

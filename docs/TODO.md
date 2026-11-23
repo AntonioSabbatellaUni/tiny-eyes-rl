@@ -19,6 +19,6 @@
    never appears in the obs. Likely main cause: the model fills the "text box" that is Submit.
    Check in the eval traces (#3) and consider: drop objects overlapping a text element, show
    focused-field value (DOM-free: zoom/OCR on the field), prompt hint.
-5. [ ] **Resume training to step 30** — from step 20 ckpt, 4 prompts/update (2 text, 1 button,
+5. [x] **Resume training to step 30** — from step 20 ckpt, 4 prompts/update (2 text, 1 button,
    1 link), n=8, lr 1e-6, KL off; log fraction of mixed (success+failure) groups per task.
    Go to 60 only if text groups give signal and clicks hold.
