@@ -121,7 +121,7 @@ The launcher **never rents or creates** an instance. It starts a stopped instanc
 2. **Instance.** Reads status. Starts it only if stopped (`PUT state=running`), then waits up to 20 min.
 3. **Keep-alive and watchdog.** `touch /workspace/KEEP_ALIVE` on the box, then the idle watchdog with `HARD_STOP_HOURS=8`. The keep-alive keeps the box up for the whole run and pull. The hard stop is the cost guard even if the launcher dies. The trap removes the keep-alive on any exit, so an idle box can still be stopped.
 4. **Sync** the repo to `/workspace/tiny-eyes-rl` (no `runs/`, `results/`, venvs or weights).
-5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks `vllm` is **0.32.x** (the v1 template version) and that veRL imports. With HF transfer it also installs `hf_transfer` on the box (optional; without it the HF copies still work, only slower).
+5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks `vllm` is the v1 template build **0.23.1rc** (used with veRL in v1 pilot2) and that veRL imports. With HF transfer it also installs `hf_transfer` on the box (optional; without it the HF copies still work, only slower).
 6. **Stage** Qwen3.5-0.8B at the pinned revision. The box's sha256 must equal the pin.
 7. **Dataset** (`make_dataset.py`).
 8. **Start** the pilot under `nohup` on the box. The exit code goes to `/workspace/logs/<run>.exit`. The env file has the env-worker python, the env URL (if any), the token (if any) and any `PILOT_*` overrides. The HF write token goes to its own file, `/workspace/secrets/hf_write_token` (mode 600), over ssh stdin, not into the env file, so the training process does not see it.
@@ -419,8 +419,10 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 - `scripts/v2/curriculum_manifest.py`: a group is a prompt's rollouts (MiniWoB: task x seed; WebShop: goal).
   A task with no mixed group is dropped (no reward variance). Target mixture MiniWoB 50 / WebShop 35 / WebArena 15.
   Shares of environments that cannot be trained, or have no mixed group, are re-normalised and recorded in
-  `reallocated_from`. Today WebShop is `blocked` (src/tiny_eyes/train/v2_agent_loop.py has no WebShop env) and
-  WebArena is `eval_only` (policy: no training pool), so the pilot trains MiniWoB only (100 %). Decision needed.
+  `reallocated_from`. The v2 lease loop now trains MiniWoB and WebShop; WebArena stays `eval_only`, so its 15%
+  is reallocated and MiniWoB/WebShop normalize to 58.8%/41.2%. Dataset rows carry `env_type` and `split`; WebShop
+  accepts only manifest train goals and passes its native purchase reward unchanged. Human goals on :3300 and
+  validation/generalization goals are excluded from training.
 - Frozen eval, greedy (temperature 0), frozen prompt and parser (`tiny_eyes.v2_policy`), the same screenshot policy:
   MiniWoB test (13 families x 8 seeds, seeds from 200000: disjoint from train and validation), WebShop held-out
   (13 human goals, `test` split: never trained), WebArena eval subset (first 40 of 104 eval_only tasks), day-to-day
@@ -437,7 +439,8 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 
 1. **Not run on a GPU.** vLLM 0.32 with `--override-generation-config`, `--limit-mm-per-prompt` and Qwen3.5 multimodal
    serving, the remote env through the reverse tunnel, and the 1-update CUDA smoke are all untested live.
-2. WebShop cannot be trained yet (no WebShop env in the training loop): 35 % of the owner's mixture is blocked.
+2. WebShop uses the synthetic service on Mac :3301; the env-server container must be able to reach its configured
+   `TINY_EYES_V2_WEBSHOP_URL` before pilot launch. The separate 3311 SSH forward is for M5-side verification.
 3. WebArena has 0 mixed groups (32 rollouts, 0 success) and is eval-only by policy: 15 % of the mixture is reallocated.
 4. WebShop/WebArena/day-to-day screenshot policy: those rollout drivers are text-only, so initial+on_demand is not
    applied there; only MiniWoB screen/eval and day-to-day (`daytoday_bench.py`) pass the screenshot policy.
@@ -445,3 +448,62 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 6. The Mac side of the WebArena (7780) and WebShop synthetic (3301) forwards is assumed, not verified.
 7. The watchdog edit for the dollar cap was refused by the shell safety check, so the cap lives in the separate
    `scripts/vast/budget_guard.sh`, which the launcher starts next to `idle_watchdog.sh`.
+
+## 11. Next run: box-local environments and concurrency sweep
+
+The in-place `vast_pilot.sh` remains the current launcher. The separate
+`scripts/v2/vast_pilot_next.sh` is the reviewable next-run copy; it defaults to
+`PILOT_ENV_HOST=mac2019` until box services have been provisioned and validated.
+Choose the box explicitly with `--env-host box` (or `PILOT_ENV_HOST=box`). The box
+pool binds only to `127.0.0.1:$PILOT_ENV_PORT` and requires the bearer token carried
+in the launcher's protected run env file. Its capacity is `PILOT_ENV_WORKERS` Chromium
+processes × `PILOT_ENV_CONTEXTS` isolated contexts each. Playwright calls serialize
+inside a worker, so increase worker processes when throughput is CPU-bound; contexts
+mainly provide lease isolation. Box defaults are 8 × 4 (32 leases); Mac default eval
+concurrency is 8, and box default eval/screen concurrency follows the configured slots.
+Set `PILOT_ENV_WORKERS=4|8|16`, `PILOT_ENV_CONTEXTS`, or `PILOT_ENV_SLOTS` before launch.
+
+WebShop Small also runs on the box at `127.0.0.1:3000`. With Docker available, use the
+existing `tiny-eyes-webshop-small` image derived from `docker/env/Dockerfile.webshop-small`.
+Without Docker, provision the pinned Python app, data, and Lucene index once with
+`scripts/v2/setup_box_webshop_venv.sh`; it installs under `/venv/webshop` and `/opt/webshop`.
+The launcher starts both services through `scripts/v2/box_env_services.sh`. For a manual
+start, source the protected run env first, then run `REPO=$PWD bash scripts/v2/box_env_services.sh start`.
+
+Training remains 4 prompts × 8 rollouts by default. The separate
+`scripts/v2/run_grpo_pilot_box.sh` exposes `--max-parallel-trajectories N` (alias
+`--agent-workers N`), `--ppo-micro-batch N`, `--static-bsz`,
+`--ppo-max-token-len N`, and `--log-prob-max-token-len N`. The next-run defaults keep
+optimizer offload enabled, use dynamic token-budgeted PPO and log-prob batches at 8192
+tokens per GPU, and cap prompts/responses at 4096 tokens each (matching vLLM's 8192-token
+context limit). The new L40 run OOMed at update 5 with optimizer offload disabled despite
+entropy chunking/checkpointing and micro-batch 1; WebShop trajectories are longer. Disabling
+offload now requires `--disable-optimizer-offload --token-budget-validated` plus explicit
+PPO and log-prob token budgets, or `PILOT_ALLOW_OFFLOAD_FALSE=1` and
+`PILOT_OFFLOAD_FALSE_TOKEN_BUDGET_VALIDATED=1` with both positive budgets set. Only use that
+path after the token budget has been validated on the box. The batch-size controls do not
+change 4 prompts × 8 rollouts; larger GRPO batches remain an explicit config change.
+
+The 5-second GPU utilization logger is split into per-stage records under
+`/workspace/logs/gpu_stages/` by `scripts/v2/gpu_stage_memory.py`; each stage JSON includes
+peak memory, peak utilization, and its samples. These are nvidia-smi sampled peaks, so a
+shorter spike between samples may not appear.
+
+After WebShop is provisioned and vLLM is serving on the box, run the benchmark on the box:
+
+```bash
+set -a; . /workspace/pilot/<RUN>.env; set +a
+scripts/v2/bench_box_envs.sh
+```
+
+It sweeps 16/32/64/128 client slots with worker layouts capped at 16 Chromium processes,
+recording per-op reset/step p50/p95, errors, throughput, host CPU/RAM samples, and copying
+`/workspace/logs/gpu_util.csv` (5-second samples from the launcher). It then runs the frozen
+MiniWoB eval at concurrency 12/32/64 against the local vLLM endpoint. Set `DURATION` and
+`WARMUP` to change each env-only load interval, `VLLM`, `MODEL`, `SEEDS`, or `OUT` as needed.
+
+Risks to validate before selecting `PILOT_ENV_HOST=box`: the L40's sustainable Chromium
+worker count is not measured yet; 128 leases do not mean 128 parallel browser calls when
+workers serialize; WebShop's Python 3.8 / Java / Lucene provisioning is CPU- and disk-heavy;
+and PPO dynamic batching/token limits need a smoke run. The initial 8192 token budgets
+have not yet been validated on the box; keep optimizer offload enabled until they are.

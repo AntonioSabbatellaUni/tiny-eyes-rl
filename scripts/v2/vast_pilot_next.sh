@@ -1,0 +1,600 @@
+#!/usr/bin/env bash
+# One staged command for the v2 GPU sequence on a vast.ai instance the owner has already approved and rented.
+#
+#   scripts/v2/vast_pilot.sh --instance <ID> --variant axtree|mm [--stages smoke,baseline,screen,pilot,eval]
+#        [--run NAME] [--curriculum PATH] [--env-url URL] [--max-usd X] [--max-hours H]
+#        [--skip-setup] [--keep-up] [--dry-run] [--env-host box|mac2019]
+#
+# Stages, always run in this order (any subset; default = PILOT_STAGES in configs/v2/pilot.env):
+#   smoke     1 GRPO update on CUDA (run_grpo_pilot.sh with PILOT_UPDATES=1). Nothing is published.
+#   baseline  frozen eval of the ORIGINAL model under vLLM: MiniWoB test, WebShop held-out (human goals),
+#             WebArena eval subset, day-to-day test. Label "base".
+#   screen    vLLM screen: MiniWoB train families (7, no new families) and WebShop train goals ->
+#             manifests/v2_curriculum_RUN.json (scripts/v2/curriculum_manifest.py).
+#   pilot     GRPO on the curriculum mixture, PILOT_UPDATES updates; checkpoints at 10 and 20 go to the
+#             private HF repo; this Mac pulls and verifies them.
+#   eval      frozen eval of step10 and step20 (HF exports on the box). Labels "step10", "step20".
+# After eval: results/v2/<date>_<run>_eval.md (base / step10 / step20 table, scripts/v2/eval_table.py).
+#
+# Every run first: preflight (local, read-only), instance status (started only if stopped), the cost
+# estimate against PILOT_MAX_USD and PILOT_MAX_HOURS (refused if over), the two watchdogs (idle pause and
+# the budget guard), caffeinate for this Mac, the M5 <-> box tunnel (scripts/v2/tunnel_box.sh), repo sync,
+# setup once, and the original model staged with its sha256 checked.
+#
+# Teardown: the keep-alive is released and the tunnel closed. The instance is PAUSED (stop, never destroy)
+# only when every selected stage passed; --keep-up never pauses. After a failure the watchdogs stop it.
+#
+# This script never rents or creates an instance. It never prints the API key (0600 header file, removed on
+# exit). The HF write token (TINY_EYES_HF_WRITE_TOKEN) goes to the box over ssh stdin, mode 600.
+set -euo pipefail
+
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+
+INSTANCE=""; VARIANT=""; RUN=""; ENV_URL=""; MAX_HOURS=""; MAX_USD=""; STAGES=""; CURRICULUM=""
+SKIP_SETUP=0; KEEP_UP=0; DRY=0; ENV_HOST_ARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --instance) INSTANCE=$2; shift 2 ;;
+    --variant) VARIANT=$2; shift 2 ;;
+    --run) RUN=$2; shift 2 ;;
+    --stages) STAGES=$2; shift 2 ;;
+    --curriculum) CURRICULUM=$2; shift 2 ;;
+    --env-url) ENV_URL=$2; shift 2 ;;
+    --env-host) ENV_HOST_ARG=$2; shift 2 ;;
+    --max-hours) MAX_HOURS=$2; shift 2 ;;
+    --max-usd) MAX_USD=$2; shift 2 ;;
+    --skip-setup) SKIP_SETUP=1; shift ;;
+    --keep-up) KEEP_UP=1; shift ;;
+    --dry-run) DRY=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$REPO"
+OVERRIDES=$(env | grep '^PILOT_' || true)
+set -a; . "$REPO/configs/v2/pilot.env"; set +a   # exported: pull_pilot.sh reads the PILOT_* values
+set -a; . "$REPO/configs/v2/box_env.env"; set +a
+while IFS= read -r kv; do [ -n "$kv" ] && export "$kv"; done <<< "$OVERRIDES"
+ENV_HOST=${ENV_HOST_ARG:-${PILOT_ENV_HOST:-mac2019}}
+PILOT_ENV_SLOTS=${PILOT_ENV_SLOTS:-$([ "$ENV_HOST" = box ] && echo $(( ${PILOT_ENV_WORKERS:-8} * ${PILOT_ENV_CONTEXTS:-4} )) || echo 8)}
+PILOT_EVAL_CONCURRENCY=${PILOT_EVAL_CONCURRENCY:-$PILOT_ENV_SLOTS}
+
+[ "$DRY" = 1 ] && INSTANCE=${INSTANCE:-"<instance-id>"}
+[ -n "$INSTANCE" ] || { echo "--instance is required (the approved, already-rented vast instance id)" >&2; exit 2; }
+case "$VARIANT" in axtree|mm) ;; *) echo "--variant must be axtree or mm" >&2; exit 2 ;; esac
+case "$ENV_HOST" in box|mac2019) ;; *) echo "--env-host must be box or mac2019" >&2; exit 2 ;; esac
+if [ "$ENV_HOST" = box ] && [ -z "${TINY_EYES_V2_ENV_TOKEN:-}" ]; then
+  TINY_EYES_V2_ENV_TOKEN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+  export TINY_EYES_V2_ENV_TOKEN
+fi
+
+ALL_STAGES="smoke baseline screen pilot eval"
+SEL=" "
+for s in $(echo "${STAGES:-$PILOT_STAGES}" | tr ',' ' '); do
+  case " $ALL_STAGES " in *" $s "*) SEL="$SEL$s " ;; *) echo "unknown stage: $s (smoke,baseline,screen,pilot,eval)" >&2; exit 2 ;; esac
+done
+want() { case "$SEL" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+ORDERED=""; for s in $ALL_STAGES; do want "$s" && ORDERED="$ORDERED $s"; done
+ORDERED=${ORDERED# }
+
+RUN=${RUN:-v2pilot-$VARIANT-$(date -u +%Y%m%d%H%M)}
+MAX_HOURS=${MAX_HOURS:-$PILOT_MAX_HOURS}
+MAX_USD=${MAX_USD:-$PILOT_MAX_USD}
+CURRICULUM=${CURRICULUM:-$REPO/manifests/v2_curriculum_$RUN.json}
+ENV_BOX_URL="http://127.0.0.1:$PILOT_ENV_PORT"
+if [ "$ENV_HOST" = mac2019 ]; then ENV_URL=${ENV_URL:-$ENV_BOX_URL}; else ENV_URL=${ENV_URL:-$ENV_BOX_URL}; fi
+KEY_FILE=$HOME/.config/vastai/vast_api_key
+SSH_KEY=$HOME/.ssh/vast_ai_ed25519
+API_LIST=https://console.vast.ai/api/v1/instances/
+API_INST=https://console.vast.ai/api/v0/instances/$INSTANCE/
+BOX=/workspace/tiny-eyes-rl
+BOXRES=/workspace/results/$RUN
+VLLM_BOX=http://127.0.0.1:$PILOT_VLLM_PORT/v1
+VLLM_M5=http://127.0.0.1:$PILOT_M5_VLLM_PORT/v1
+M5_PY=${M5_PY:-$REPO/runs/v2-smoke/venv/bin/python}
+LOCAL_RUN=$REPO/runs/$RUN
+RES=$REPO/results/v2/$RUN
+LOCAL_RUN_DIR_NOTE="runs/$RUN"
+HOST="<box-ip>"; PORT="<ssh-port>"; HDR=""; KEEP_SET=0; WATCH_PID=""; PAUSED=0; TUNNEL_UP=0
+TRAIN_RC=""; BOX_READY=0; STAGE_FAILS=0; CAFFEINATE_PID=""
+TOKEN_FILE=/workspace/secrets/hf_write_token
+HF_REPO=${PILOT_HF_REPO//\{run\}/$RUN}
+STEP=0
+EST_TERMS="$PILOT_EST_HOURS_OVERHEAD"
+[ "$SKIP_SETUP" = 1 ] || EST_TERMS="$EST_TERMS+$PILOT_EST_HOURS_SETUP"
+for s in $ORDERED; do
+  case $s in
+    smoke) EST_TERMS="$EST_TERMS+$PILOT_EST_HOURS_SMOKE" ;;
+    baseline) EST_TERMS="$EST_TERMS+$PILOT_EST_HOURS_BASELINE" ;;
+    screen) EST_TERMS="$EST_TERMS+$PILOT_EST_HOURS_SCREEN" ;;
+    pilot) EST_TERMS="$EST_TERMS+$PILOT_EST_HOURS_PILOT" ;;
+    eval) EST_TERMS="$EST_TERMS+$PILOT_EST_HOURS_EVAL" ;;
+  esac
+done
+EST_HOURS=$(awk "BEGIN{print $EST_TERMS}")
+
+say() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" >&2; }  # stderr: $(job_wait) must return only the exit code
+step() { STEP=$((STEP + 1)); printf '\n== [%d] %s\n' "$STEP" "$*"; }
+show() { printf '   $ %s\n' "$*"; }
+
+# run <cmd...>: print the command; execute unless --dry-run
+run() { show "$(printf '%q ' "$@")"; [ "$DRY" = 1 ] || "$@"; }
+
+# rssh '<remote shell>': run on the box over the direct ssh port
+rssh() {
+  if [ "$DRY" = 1 ]; then printf '   $ ssh root@%s:%s <<remote>>\n' "$HOST" "$PORT"; printf '%s\n' "$1" | sed 's/^/       | /'; return 0; fi
+  ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+      -o StrictHostKeyChecking=no -p "$PORT" "root@$HOST" "$1"
+}
+
+# api <METHOD> <url> [json]: vast REST call with the key in a 0600 header file (never printed)
+api() {
+  local method=$1 url=$2 body=${3:-}
+  if [ "$DRY" = 1 ]; then show "curl -s -K <header: Authorization from $KEY_FILE> -X $method $url${body:+ -d '$body'}"; return 0; fi
+  [ -n "$HDR" ] || { HDR=$(mktemp); chmod 600 "$HDR"; printf 'header = "Authorization: Bearer %s"\n' "$(cat "$KEY_FILE")" > "$HDR"; }
+  if [ -n "$body" ]; then curl -s -m 30 -K "$HDR" -X "$method" -H 'Content-Type: application/json' -d "$body" "$url"
+  else curl -s -m 30 -K "$HDR" -X "$method" "$url"; fi
+}
+
+# instance_fields -> "<status> <ip> <ssh port> <dph_total>" for INSTANCE
+instance_fields() {
+  api GET "$API_LIST" | python3 -c '
+import json, sys
+found = [i for i in json.load(sys.stdin).get("instances", []) if str(i["id"]) == sys.argv[1]]
+if not found:
+    sys.exit("instance " + sys.argv[1] + " is not in this account")
+i = found[0]
+port = ((i.get("ports") or {}).get("22/tcp") or [{}])[0].get("HostPort")
+print(i.get("actual_status"), i.get("public_ipaddr"), port, i.get("dph_total") or 0)' "$INSTANCE"
+}
+
+# job_start <name> <remote command>: nohup on the box; exit code in /workspace/logs/<name>.exit
+job_start() {
+  rssh "mkdir -p /workspace/logs /workspace/pilot && rm -f /workspace/logs/$1.exit && cd $BOX && nohup bash -c 'set -a; . /workspace/pilot/$RUN.env; set +a; $2; echo \$? > /workspace/logs/$1.exit' > /workspace/logs/$1.nohup 2>&1 < /dev/null & echo started $1"
+}
+
+# job_wait <name> [pull-hook]: poll every 2 min; prints the exit code; 1 when the box stays unreachable 30 min
+job_wait() {
+  local name=$1 hook=${2:-} fails=0 state
+  if [ "$DRY" = 1 ]; then printf '   $ poll /workspace/logs/%s.exit every 2 min until it exists%s\n' "$name" "${hook:+; each round: $hook}" >&2; echo 0; return 0; fi
+  while true; do
+    if state=$(rssh "if [ -f /workspace/logs/$name.exit ]; then echo DONE \$(cat /workspace/logs/$name.exit); else echo RUNNING; fi" 2>/dev/null); then
+      fails=0
+    else
+      fails=$((fails + 1)); say "box unreachable ($fails/15) while waiting for $name"
+      [ "$fails" -ge 15 ] && return 1
+      sleep 120; continue
+    fi
+    [ -n "$hook" ] && { $hook || say "pull round failed (see $LOCAL_RUN/pull.log); retrying next round"; }
+    case "$state" in DONE*) echo "${state#DONE }"; return 0 ;; esac
+    say "job $name: running"
+    sleep 120
+  done
+}
+
+die() { say "STOP: $*"; exit 1; }
+
+cleanup() {
+  local rc=$?
+  if [ "$DRY" = 0 ]; then
+    [ -n "$HDR" ] && rm -f "$HDR"
+    [ -n "$CAFFEINATE_PID" ] && kill "$CAFFEINATE_PID" 2>/dev/null || true
+    if [ "$BOX_READY" = 1 ]; then
+      ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -p "$PORT" "root@$HOST" \
+          "$BOX/scripts/v2/box_vllm.sh stop >/dev/null 2>&1; [ \"$ENV_HOST\" != box ] || REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh stop >/dev/null 2>&1; rm -f $TOKEN_FILE /workspace/KEEP_ALIVE" < /dev/null 2>/dev/null || true
+    fi
+    [ "$TUNNEL_UP" = 1 ] && "$REPO/scripts/v2/tunnel_box.sh" down "$HOST" > /dev/null 2>&1 || true
+    # The watchdogs stay running on purpose: they are the cost guard after this launcher exits.
+    if [ "$PAUSED" = 0 ] && [ "$KEEP_SET" = 1 ]; then
+      say "keep-alive released; the watchdogs may stop the box once idle or at the budget cap. Instance NOT paused: rc=$rc"
+    fi
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+# ---------------------------------------------------------------------------------------------
+step "preflight (local, read-only): tools, files, key present (contents not read), stages"
+show "# stages (canonical order): ${ORDERED:-none}   run: $RUN   variant: $VARIANT"
+run bash -c "for t in curl ssh rsync shasum python3 awk; do command -v \$t >/dev/null || { echo missing \$t; exit 1; }; done"
+run test -f "$KEY_FILE"
+run test -f "$SSH_KEY"
+run test -f "$REPO/configs/agent_loop_v2_$VARIANT.yaml"
+run test -f "$REPO/scripts/v2/hf_checkpoint.py"
+run test -x "$REPO/scripts/v2/box_vllm.sh"
+run test -x "$REPO/scripts/v2/tunnel_box.sh"
+run test -x "$REPO/scripts/vast/budget_guard.sh"
+run test -x "$REPO/scripts/vast/idle_watchdog.sh"
+run test -f "$REPO/runs/v2-smoke/hf/model.safetensors-00001-of-00001.safetensors"
+run shasum -a 256 "$REPO/runs/v2-smoke/hf/model.safetensors-00001-of-00001.safetensors"
+show "# expected sha256 = PILOT_MODEL_SHA256 ($PILOT_MODEL_SHA256)"
+if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
+  run python3 -c "import huggingface_hub"   # this Mac downloads and verifies the HF copies
+  show "# checkpoints: HF private repo $HF_REPO (branch step<N> per copy); rsync fallback on any HF failure"
+  if [ "$DRY" = 0 ]; then
+    case "$HF_REPO" in *'<'*|'') die "PILOT_HF_REPO is a placeholder ($HF_REPO): set it to a private repo name, or PILOT_CHECKPOINT_TRANSFER=rsync" ;; esac
+    [ -n "${TINY_EYES_HF_WRITE_TOKEN:-}" ] || die "TINY_EYES_HF_WRITE_TOKEN is not set: a WRITE token is needed (the local HF token is read-only). Or PILOT_CHECKPOINT_TRANSFER=rsync"
+  else
+    show "# TINY_EYES_HF_WRITE_TOKEN: $([ -n "${TINY_EYES_HF_WRITE_TOKEN:-}" ] && echo set || echo 'NOT set (a real run refuses to start without it)') (presence only, value never read)"
+  fi
+fi
+if want pilot && ! want screen; then
+  show "# pilot needs the curriculum manifest: $CURRICULUM (real run refuses if missing; run screen first or pass --curriculum)"
+fi
+show "# real run also writes $LOCAL_RUN/manifest.json (git HEAD, uncommitted count, config sha256)"
+[ "$DRY" = 1 ] || {
+  got=$(shasum -a 256 "$REPO/runs/v2-smoke/hf/model.safetensors-00001-of-00001.safetensors" | cut -d' ' -f1)
+  [ "$got" = "$PILOT_MODEL_SHA256" ] || die "local checkpoint hash mismatch"
+  if want pilot && ! want screen && [ ! -f "$CURRICULUM" ]; then die "pilot stage needs $CURRICULUM (run the screen stage first, or pass --curriculum PATH)"; fi
+  mkdir -p "$LOCAL_RUN" "$RES"
+  "$M5_PY" - "$REPO" "$LOCAL_RUN/manifest.json" "$RUN" "$VARIANT" "$INSTANCE" "$MAX_HOURS" "$MAX_USD" "$ORDERED" <<'PY'
+import datetime as dt, hashlib, json, subprocess, sys
+repo, out, run, variant, instance, hours, usd, stages = sys.argv[1:9]
+def sha(rel):
+    return hashlib.sha256(open(f"{repo}/{rel}", "rb").read()).hexdigest()
+def git(*args):
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True).stdout.strip()
+files = ["configs/v2/pilot.env", "configs/v2/box_env.env", f"configs/agent_loop_v2_{variant}.yaml", "scripts/v2/run_grpo_pilot.sh",
+         "scripts/v2/run_grpo_pilot_box.sh", "scripts/v2/box_env_services.sh", "scripts/v2/gpu_stage_memory.py",
+         "scripts/v2/make_dataset.py", "scripts/v2/hf_checkpoint.py", "scripts/v2/pull_pilot.sh",
+         "scripts/v2/box_vllm.sh", "scripts/v2/tunnel_box.sh", "scripts/vast/budget_guard.sh",
+         "scripts/v2/miniwob_screen.py", "manifests/v2_miniwob_tasks.json", "manifests/v2_miniwob_tasks.proposed.json"]
+manifest = {"run": run, "variant": variant, "instance_id": instance,
+            "utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "git_head": git("rev-parse", "HEAD"), "git_uncommitted_paths": len(git("status", "--porcelain").splitlines()),
+            "max_hours": float(hours), "max_usd": float(usd), "stages": stages.split(),
+            "sha256": {rel: sha(rel) for rel in files}}
+open(out, "w").write(json.dumps(manifest, indent=1) + "\n")
+PY
+  say "run=$RUN variant=$VARIANT instance=$INSTANCE stages=$ORDERED (manifest.json written)"
+}
+
+# ---------------------------------------------------------------------------------------------
+step "instance $INSTANCE: read status and price; start it only if it is stopped (never rent or create)"
+if [ "$DRY" = 1 ]; then
+  api GET "$API_LIST"
+  show "# if status != running: PUT $API_INST {\"state\":\"running\"}, then poll until running (max 20 min)"
+  show "# price: dph_total from the same listing (dry run uses PILOT_REF_USD_PER_HOUR=$PILOT_REF_USD_PER_HOUR)"
+else
+  fields=$(instance_fields)
+  read -r status ip port dph <<< "$fields"
+  say "status=$status price=\$$dph/h"
+  if [ "$status" != running ]; then
+    api PUT "$API_INST" '{"state":"running"}' > /dev/null
+    for _ in $(seq 40); do
+      sleep 30
+      read -r status ip port dph <<< "$(instance_fields)"
+      [ "$status" = running ] && break
+    done
+    [ "$status" = running ] || die "instance did not reach running (status=$status)"
+  fi
+  HOST=$ip; PORT=$port; BOX_READY=1
+  say "box ssh: root@$HOST port $PORT"
+fi
+RATE=${dph:-$PILOT_REF_USD_PER_HOUR}
+[ "$DRY" = 1 ] && RATE=$PILOT_REF_USD_PER_HOUR
+EST_USD=$(awk -v h="$EST_HOURS" -v r="$RATE" 'BEGIN{printf "%.2f", h * r}')
+
+# ---------------------------------------------------------------------------------------------
+step "cost estimate against the caps: stages [$ORDERED] ~${EST_HOURS} h x \$$RATE/h = ~\$$EST_USD (cap \$$MAX_USD, ${MAX_HOURS} h)"
+show "# the estimate uses PILOT_EST_HOURS_* from configs/v2/pilot.env (proposals, not measurements)"
+if [ "$DRY" = 0 ]; then
+  awk -v u="$EST_USD" -v c="$MAX_USD" 'BEGIN{exit !(u > c)}' && die "estimate \$$EST_USD exceeds PILOT_MAX_USD=$MAX_USD: select fewer stages or raise the cap knowingly"
+  awk -v h="$EST_HOURS" -v c="$MAX_HOURS" 'BEGIN{exit !(h > c)}' && die "estimate ${EST_HOURS} h exceeds ${MAX_HOURS} h"
+else
+  if awk -v u="$EST_USD" -v c="$MAX_USD" 'BEGIN{exit !(u > c)}' || awk -v h="$EST_HOURS" -v c="$MAX_HOURS" 'BEGIN{exit !(h > c)}'; then
+    show "# WOULD REFUSE a real run: the estimate is over the cap (\$$EST_USD vs \$$MAX_USD, ${EST_HOURS} h vs ${MAX_HOURS} h)."
+    show "# Choose fewer stages (--stages), a shorter pilot (PILOT_UPDATES), or raise the cap knowingly (--max-usd)."
+  else
+    show "# estimate within the caps: a real run proceeds"
+  fi
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "watchdogs: idle pause (idle_watchdog.sh, hard stop after ${MAX_HOURS} h) and budget guard (\$$MAX_USD or ${MAX_HOURS} h)"
+rssh "touch /workspace/KEEP_ALIVE && echo keep-alive set"
+[ "$DRY" = 1 ] || KEEP_SET=1
+show "HARD_STOP_HOURS=$MAX_HOURS nohup $REPO/scripts/vast/idle_watchdog.sh $INSTANCE > $LOCAL_RUN/watchdog.log 2>&1 < /dev/null &"
+show "PILOT_MAX_USD=$MAX_USD HARD_STOP_HOURS=$MAX_HOURS nohup $REPO/scripts/vast/budget_guard.sh $INSTANCE > $LOCAL_RUN/budget.log 2>&1 < /dev/null &"
+show "caffeinate -dims -w \$\$   # this Mac must stay awake: the M5 tunnel and the watchdogs run here"
+if [ "$DRY" = 0 ]; then
+  HARD_STOP_HOURS=$MAX_HOURS nohup "$REPO/scripts/vast/idle_watchdog.sh" "$INSTANCE" > "$LOCAL_RUN/watchdog.log" 2>&1 < /dev/null &
+  WATCH_PID=$!
+  PILOT_MAX_USD=$MAX_USD HARD_STOP_HOURS=$MAX_HOURS nohup "$REPO/scripts/vast/budget_guard.sh" "$INSTANCE" > "$LOCAL_RUN/budget.log" 2>&1 < /dev/null &
+  command -v caffeinate >/dev/null && { caffeinate -dims -w $$ & CAFFEINATE_PID=$!; }
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "tunnel setup for env host $ENV_HOST"
+if [ "$ENV_HOST" = mac2019 ]; then
+  run "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT"
+  [ "$DRY" = 1 ] || TUNNEL_UP=1
+else
+  show "# box-local MiniWoB and WebShop need no M5 env tunnel; optional Mac eval opens it at stage_eval"
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "sync this repo to the box (code and configs only; no runs/, results/, venvs or weights)"
+run rsync -a --exclude runs/ --exclude results/ --exclude .venv/ --exclude .git/ --exclude scratch_tmp/ \
+    --exclude .ruff_cache/ --exclude .pytest_cache/ --exclude __pycache__/ --exclude '*.safetensors' \
+    --exclude .DS_Store -e "ssh -i $SSH_KEY -o IdentitiesOnly=yes -p $PORT" \
+    "$REPO/" "root@$HOST:$BOX/"
+
+# ---------------------------------------------------------------------------------------------
+step "setup once (scripts/vast/setup.sh: veRL pin 453954b3, Playwright, env venv); vLLM must be the v1 template build (0.23.1rc)"
+if [ "$SKIP_SETUP" = 1 ]; then
+  show "# --skip-setup: setup not run"
+else
+  rssh "test -f /workspace/.setup_ok || (REPO=$BOX bash $BOX/scripts/vast/setup.sh && touch /workspace/.setup_ok)"
+fi
+vllm_check='import vllm, verl, transformers; print("vllm", vllm.__version__, "transformers", transformers.__version__)'
+if [ "$DRY" = 1 ]; then
+  rssh "/venv/main/bin/python -c '$vllm_check'"
+  show "# abort unless vllm is the v1 template build 0.23.1rc"
+else
+  versions=$(rssh "/venv/main/bin/python -c '$vllm_check'") || die "trainer env check failed"
+  say "$versions"
+  case "$versions" in "vllm 0.23.1rc"*) ;; *) die "expected the v1 template vLLM 0.23.1rc; got: $versions" ;; esac
+fi
+if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
+  rssh "/venv/main/bin/python -c 'import hf_transfer' 2>/dev/null || uv pip install --python /venv/main/bin/python -q hf_transfer || echo 'hf_transfer not installed: HF copies use the plain HTTP path'"
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "stage the original Qwen3.5-0.8B at the pinned revision; box sha256 must equal the local hash"
+rssh "mkdir -p /workspace/models/qwen3.5-0.8b-original && /venv/main/bin/python -c 'from huggingface_hub import snapshot_download as s; s(\"$PILOT_MODEL_REPO\", revision=\"$PILOT_MODEL_REVISION\", local_dir=\"/workspace/models/qwen3.5-0.8b-original\")' && sha256sum /workspace/models/qwen3.5-0.8b-original/model.safetensors-00001-of-00001.safetensors | cut -c1-64 | grep -qx $PILOT_MODEL_SHA256 && echo model sha256 ok"
+
+# ---------------------------------------------------------------------------------------------
+step "env host $ENV_HOST and token for the box (protected env file; values never printed)"
+env_keys="TINY_EYES_V2_ENV_PYTHON TINY_EYES_V2_ENV_URL TINY_EYES_V2_ENV_SLOTS PILOT_ENV_HOST PILOT_ENV_WORKERS PILOT_ENV_CONTEXTS"
+[ -n "$OVERRIDES" ] && env_keys+=" $(printf '%s\n' "$OVERRIDES" | cut -d= -f1 | tr '\n' ' ')"
+[ -n "${TINY_EYES_V2_ENV_TOKEN:-}" ] && env_keys+=" TINY_EYES_V2_ENV_TOKEN"
+show "env file /workspace/pilot/$RUN.env (mode 600, values never printed): $env_keys"
+if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
+  show "HF write token -> $TOKEN_FILE on the box (mode 600, over ssh stdin; value never printed)"
+fi
+if [ "$DRY" = 0 ]; then
+  ENV_FILE=$(mktemp)
+  {
+    printf 'TINY_EYES_V2_ENV_PYTHON=%q\n' /venv/env/bin/python
+    printf 'TINY_EYES_V2_ENV_URL=%q\n' "$ENV_URL"
+    printf 'TINY_EYES_V2_ENV_SLOTS=%q\n' "${PILOT_ENV_SLOTS:-$(( ${PILOT_ENV_WORKERS:-8} * ${PILOT_ENV_CONTEXTS:-4} ))}"
+    printf 'PILOT_ENV_HOST=%q\nPILOT_ENV_WORKERS=%q\nPILOT_ENV_CONTEXTS=%q\n' "$ENV_HOST" "${PILOT_ENV_WORKERS:-8}" "${PILOT_ENV_CONTEXTS:-4}"
+    printf 'PILOT_OPTIMIZER_OFFLOAD=%q\nPILOT_USE_DYNAMIC_BSZ=%q\nPILOT_LOG_PROB_USE_DYNAMIC_BSZ=%q\n' \
+      "${PILOT_OPTIMIZER_OFFLOAD:-True}" "${PILOT_USE_DYNAMIC_BSZ:-true}" "${PILOT_LOG_PROB_USE_DYNAMIC_BSZ:-true}"
+    printf 'PILOT_PPO_MICRO_BATCH_PER_GPU=%q\nPILOT_PPO_MAX_TOKEN_LEN_PER_GPU=%q\nPILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=%q\n' \
+      "${PILOT_PPO_MICRO_BATCH_PER_GPU:-1}" "${PILOT_PPO_MAX_TOKEN_LEN_PER_GPU:-8192}" "${PILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU:-8192}"
+    printf 'PILOT_MAX_PROMPT_LEN=%q\nPILOT_MAX_RESPONSE_LEN=%q\n' \
+      "${PILOT_MAX_PROMPT_LEN:-4096}" "${PILOT_MAX_RESPONSE_LEN:-4096}"
+    [ -n "${TINY_EYES_V2_ENV_TOKEN:-}" ] && printf 'TINY_EYES_V2_ENV_TOKEN=%q\n' "$TINY_EYES_V2_ENV_TOKEN"
+    while IFS= read -r kv; do [ -n "$kv" ] && printf '%s=%q\n' "${kv%%=*}" "${kv#*=}"; done <<< "$OVERRIDES"
+  } > "$ENV_FILE"
+  ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -p "$PORT" "root@$HOST" \
+      "umask 077; mkdir -p /workspace/pilot /workspace/logs; cat > /workspace/pilot/$RUN.env" < "$ENV_FILE"
+  rm -f "$ENV_FILE"
+  if [ "$ENV_HOST" = box ]; then rssh "set -a; . /workspace/pilot/$RUN.env; set +a; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh start"; fi
+  # The vast vLLM template restarts its own vLLM on every boot (42 GB): stop it even with --skip-setup
+  [ "$DRY" = 1 ] || rssh "supervisorctl stop vllm model-ui >/dev/null 2>&1; sed -i 's/^autostart=true/autostart=false/' /etc/supervisor/conf.d/vllm*.conf 2>/dev/null; pkill -9 -f 'VLLM::EngineCore' || true" || true
+  # GPU log every 5 s for the whole life of the box (charts later): timestamp, util %, mem used/total MiB, power W
+  [ "$DRY" = 1 ] || rssh "pgrep -f gpulog.sh >/dev/null || { printf '%s\\n' '#!/bin/sh' 'while true; do nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw --format=csv,noheader >> /workspace/logs/gpu_util.csv; sleep 5; done' > /workspace/gpulog.sh; chmod +x /workspace/gpulog.sh; setsid nohup /workspace/gpulog.sh > /dev/null 2>&1 < /dev/null & }" || true
+  if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
+    TOK_FILE=$(mktemp); chmod 600 "$TOK_FILE"; printf '%s' "$TINY_EYES_HF_WRITE_TOKEN" > "$TOK_FILE"
+    if ! ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -p "$PORT" "root@$HOST" \
+        "umask 077; mkdir -p /workspace/secrets; cat > $TOKEN_FILE" < "$TOK_FILE"; then
+      rm -f "$TOK_FILE"; die "could not copy the HF write token to the box"
+    fi
+    rm -f "$TOK_FILE"
+  fi
+fi
+
+# ---------------------------------------------------------------------------------------------
+# stage_eval <label> <model dir on the box> : vLLM on the model, box-local MiniWoB/WebShop,
+# optional Mac-side WebArena/day-to-day, then vLLM stopped. Results: results/v2/RUN/<label>/
+stage_eval() {
+  local label=$1 model=$2 seeds
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin eval-$label"
+  seeds=$(seq -s ' ' "$PILOT_EVAL_SEED_BASE" $((PILOT_EVAL_SEED_BASE + PILOT_EVAL_MINIWOB_SEEDS - 1)))
+  step "frozen eval [$label] on the box: vLLM ($model), MiniWoB test"
+  if [ "$ENV_HOST" = box ] && [ "${PILOT_EVAL_M5_SUITES:-0}" = 1 ] && [ "$TUNNEL_UP" = 0 ]; then
+    run "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT"; [ "$DRY" = 1 ] || TUNNEL_UP=1
+  fi
+  rssh "$BOX/scripts/v2/box_vllm.sh start $model $label $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" \
+    || [ "$DRY" = 1 ] || die "vLLM did not come up for $label"
+  if [ "$DRY" = 0 ] && [ "${PILOT_EVAL_M5_SUITES:-0}" = 1 ]; then
+    curl -sf -m 10 "$VLLM_M5/models" > /dev/null || die "M5 cannot reach box vLLM through $VLLM_M5 (tunnel down?)"
+  fi
+  local tasks; tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-test)
+  job_start "eval-$RUN-$label" "mkdir -p $BOXRES/$label && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose eval --model-url $VLLM_BOX --model-name $label --env-url $ENV_BOX_URL --tasks ${tasks//,/ } --seeds $seeds --group-size 1 --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --temperature 0 --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --output $BOXRES/$label/miniwob_test.jsonl"
+  local rc; rc=$(job_wait "eval-$RUN-$label") || die "eval $label: box lost"
+  [ "$rc" = 0 ] || die "MiniWoB test eval [$label] exited $rc (see /workspace/logs/eval-$RUN-$label.nohup)"
+  pull_dir "$BOXRES/$label" "$RES/$label"
+  if [ "$ENV_HOST" = box ]; then
+    local ws_test; ws_test=$(python3 "$REPO/scripts/v2/suite_args.py" webshop-test)
+    job_start "webshop-eval-$RUN-$label" "mkdir -p $BOXRES/$label && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/webshop_rollouts.py --model-url $VLLM_BOX --model-name $label --base http://127.0.0.1:3000 --split test --indices $ws_test --samples 1 --temperature 0 --max-decisions $PILOT_EVAL_MAX_DECISIONS --out $BOXRES/$label/webshop_heldout.jsonl"
+    rc=$(job_wait "webshop-eval-$RUN-$label") || die "WebShop eval $label: box lost"
+    [ "$rc" = 0 ] || die "WebShop held-out eval [$label] exited $rc"
+    pull_dir "$BOXRES/$label" "$RES/$label"
+  fi
+  # Mac-side WebArena/day-to-day eval is optional during a paid run; enable with PILOT_EVAL_M5_SUITES=1.
+  if [ "${PILOT_EVAL_M5_SUITES:-0}" != 1 ]; then
+    rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
+    [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end eval-$label" || true
+    return 0
+  fi
+  local wa_ids; wa_ids=$(python3 "$REPO/scripts/v2/suite_args.py" webarena-eval "$PILOT_EVAL_WEBARENA_N")
+  run mkdir -p "$RES/$label"
+  if [ "$ENV_HOST" != box ]; then
+    local wshop_test; wshop_test=$(python3 "$REPO/scripts/v2/suite_args.py" webshop-test)
+    run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
+        --model-url "$VLLM_M5" --model-name "$label" --base http://127.0.0.1:3310 \
+        --indices "$wshop_test" --samples 1 --temperature 0 --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
+        --out "results/v2/$RUN/$label/webshop_heldout.jsonl"
+  fi
+  run env PYTHONPATH=src HF_HUB_OFFLINE=1 TINY_EYES_WA_RUN_ROOT="$RES/$label/webarena_eval" \
+      "$M5_PY" scripts/v2/webarena_rollouts.py \
+      --model-url "$VLLM_M5" --model-name "$label" --tasks "$wa_ids" --samples 1 --temperature 0 \
+      --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/$label/webarena_heldout.jsonl"
+  run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/daytoday_bench.py \
+      --model-url "$VLLM_M5" --model-name "$label" --split test --run-name "$label" \
+      --out-dir "results/v2/$RUN/$label" --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
+      --screenshot-policy initial+on_demand
+  rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end eval-$label" || true
+}
+
+# pull_dir <box dir> <local dir>: rsync from the box, the same path as the HF/rsync checkpoint copies
+pull_dir() {
+  if [ "$DRY" = 1 ]; then show "rsync -a -e ssh root@$HOST:$1/ $2/"; return 0; fi
+  mkdir -p "$2"
+  rsync -a -e "ssh -i $SSH_KEY -o IdentitiesOnly=yes -p $PORT" "root@$HOST:$1/" "$2/"
+}
+
+# ---------------------------------------------------------------------------------------------
+if want smoke; then
+  step "stage smoke: 1 GRPO update on CUDA (MiniWoB train list from manifests/v2_miniwob_tasks.json; nothing published)"
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin smoke-$RUN"
+  rssh "/venv/main/bin/python $BOX/scripts/v2/make_dataset.py /workspace/data/v2"
+  job_start "smoke-$RUN" "PILOT_UPDATES=1 PILOT_SAVE_EVERY=1 PILOT_EVAL_EVERY=1 REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT smoke-$RUN" \
+    || true
+  rc=$(job_wait "smoke-$RUN") || die "smoke: box lost"
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end smoke-$RUN" || true
+  if [ "$DRY" = 0 ]; then
+    [ "$rc" = 0 ] && rssh "test -d /workspace/ckpt/smoke-$RUN/global_step_1" >/dev/null 2>&1 \
+      && say "smoke PASSED: 1 update, checkpoint written" || { say "smoke FAILED (exit $rc)"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
+  fi
+fi
+
+if want baseline; then
+  stage_eval base /workspace/models/qwen3.5-0.8b-original
+fi
+
+if want screen; then
+  step "stage screen: vLLM on the original model; MiniWoB and WebShop train goals on $ENV_HOST, then the curriculum manifest"
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin screen-$RUN"
+  rssh "$BOX/scripts/v2/box_vllm.sh start /workspace/models/qwen3.5-0.8b-original base $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
+  scr_tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-screen)
+  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name base --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
+  rc=$(job_wait "screen-$RUN") || die "screen: box lost"
+  [ "$rc" = 0 ] || { say "screen: MiniWoB screen exited $rc"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
+  pull_dir "$BOXRES/screen" "$RES/screen"
+  ws_train=$(python3 "$REPO/scripts/v2/suite_args.py" webshop-train "$PILOT_SCREEN_WEBSHOP_GOALS")
+  if [ "$ENV_HOST" = box ]; then
+    job_start "webshop-screen-$RUN" "cd $BOX && PYTHONPATH=src HF_HUB_OFFLINE=1 /venv/env/bin/python scripts/v2/webshop_rollouts.py --model-url $VLLM_BOX --model-name base --base http://127.0.0.1:3000 --split train --indices $ws_train --samples $PILOT_SCREEN_WEBSHOP_SAMPLES --temperature 0.8 --max-decisions $PILOT_EVAL_MAX_DECISIONS --out $BOXRES/screen/webshop.jsonl"
+    rc=$(job_wait "webshop-screen-$RUN") || die "WebShop screen: box lost"
+    [ "$rc" = 0 ] || die "WebShop screen exited $rc"
+    pull_dir "$BOXRES/screen" "$RES/screen"
+  else
+    run mkdir -p "$RES/screen"
+    run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
+        --model-url "$VLLM_M5" --model-name base --base http://127.0.0.1:3311 \
+        --split train --indices "$ws_train" --samples "$PILOT_SCREEN_WEBSHOP_SAMPLES" --temperature 0.8 \
+        --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/screen/webshop.jsonl"
+  fi
+  rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end screen-$RUN" || true
+  run "$M5_PY" scripts/v2/curriculum_manifest.py --run "$RUN" \
+      --miniwob "results/v2/$RUN/screen/miniwob.jsonl" --webshop "results/v2/$RUN/screen/webshop.jsonl" \
+      --candidates manifests/v2_miniwob_tasks.proposed.json \
+      --mix "miniwob=$PILOT_MIX_MINIWOB,webshop=$PILOT_MIX_WEBSHOP,webarena=$PILOT_MIX_WEBARENA" \
+      --out "manifests/v2_curriculum_$RUN.json" --report "results/v2/$RUN/screen/curriculum.md" \
+      --created "$(date -u +%Y-%m-%d)"
+  show "# WebArena: no screening (eval-only by policy; 0 mixed groups in the 2026-11-24 rollouts)"
+fi
+
+if want pilot; then
+  step "stage pilot: GRPO on MiniWoB + WebShop (targets 50%/35%; WebArena 15% remains eval-only), $PILOT_UPDATES updates"
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin pilot-$RUN"
+  if [ -f "$CURRICULUM" ]; then
+    python3 - "$CURRICULUM" <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+tasks = [t for t in manifest.get("tasks", []) if t.get("status") == "train"]
+counts, weights = {}, {}
+for task in tasks:
+    env = task.get("env") or task.get("task", "").split("/", 1)[0]
+    counts[env] = counts.get(env, 0) + 1
+    weights[env] = weights.get(env, 0.0) + float(task.get("weight", 0.0))
+shares = ", ".join(f"{env} {100 * weights[env]:.1f}% ({counts[env]} tasks)" for env in sorted(counts))
+print(f"   curriculum: {shares}; eval-only: WebArena")
+PY
+  else
+    show "# curriculum: $CURRICULUM (not found locally; real run refuses until it exists)"
+  fi
+  if [ "$DRY" = 0 ]; then
+    [ -f "$CURRICULUM" ] || die "curriculum $CURRICULUM not found"
+    rsync -a -e "ssh -i $SSH_KEY -o IdentitiesOnly=yes -p $PORT" "$CURRICULUM" "root@$HOST:$BOX/manifests/"
+  else
+    show "rsync $CURRICULUM root@$HOST:$BOX/manifests/"
+  fi
+  rssh "/venv/main/bin/python $BOX/scripts/v2/make_dataset.py /workspace/data/v2 --curriculum $BOX/manifests/$(basename "$CURRICULUM")"
+  job_start "$RUN" "REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT $RUN" || true
+  show "# monitor every 2 min; each round pulls the finished checkpoints (HF private repo, rsync fallback) and verifies them here"
+  if [ "$DRY" = 1 ]; then
+    show "each round: $REPO/scripts/v2/pull_pilot.sh $HOST $PORT $RUN $REPO/runs/weights"
+    TRAIN_RC=0
+  else
+    pull_round() { "$REPO/scripts/v2/pull_pilot.sh" "$HOST" "$PORT" "$RUN" "$REPO/runs/weights" >> "$LOCAL_RUN/pull.log" 2>&1; }
+    TRAIN_RC=$(job_wait "$RUN" pull_round) || die "pilot: box lost"
+  fi
+  show "# final pull, then the reload check of the last export (real vision tensors, finite logits)"
+  run "$REPO/scripts/v2/pull_pilot.sh" "$HOST" "$PORT" "$RUN" "$REPO/runs/weights"
+  if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then rssh "rm -f $TOKEN_FILE"; fi
+  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end pilot-$RUN" || true
+  check_ok=0
+  if [ "$DRY" = 1 ]; then
+    rssh "cd $BOX && /venv/main/bin/python scripts/v2/check_hf_export.py /workspace/hf_${RUN}_step$PILOT_UPDATES"
+  else
+    check=$(rssh "cd $BOX && /venv/main/bin/python scripts/v2/check_hf_export.py /workspace/hf_${RUN}_step$PILOT_UPDATES" 2>&1) || true
+    printf '%s\n' "$check" > "$LOCAL_RUN/export_check.txt"
+    case "$check" in *'"ok": true'*) check_ok=1 ;; esac
+    say "export check ok=$check_ok (details: $LOCAL_RUN/export_check.txt); training exit code: ${TRAIN_RC:-?}"
+    if [ "${TRAIN_RC:-1}" != 0 ] || [ "$check_ok" != 1 ]; then STAGE_FAILS=$((STAGE_FAILS + 1)); fi
+  fi
+fi
+
+if want eval; then
+  for n in 10 "$PILOT_UPDATES"; do
+    if [ "$DRY" = 0 ]; then
+      rssh "test -f /workspace/hf_${RUN}_step$n/SHA256SUMS" > /dev/null 2>&1 \
+        || { say "eval step$n: /workspace/hf_${RUN}_step$n is missing (run the pilot stage first)"; STAGE_FAILS=$((STAGE_FAILS + 1)); continue; }
+    else
+      show "# check: /workspace/hf_${RUN}_step$n/SHA256SUMS exists on the box"
+    fi
+    stage_eval "step$n" "/workspace/hf_${RUN}_step$n"
+  done
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "result table: base / step10 / step20 over MiniWoB test, WebShop held-out, WebArena held-out, day-to-day test"
+if [ "$DRY" = 1 ]; then
+  show "$M5_PY scripts/v2/eval_table.py --run $RUN   # -> results/v2/<date>_${RUN}_eval.md (+ .json)"
+else
+  run "$M5_PY" scripts/v2/eval_table.py --run "$RUN" || STAGE_FAILS=$((STAGE_FAILS + 1))
+fi
+
+# ---------------------------------------------------------------------------------------------
+step "pause (stop, never destroy): only when every selected stage passed and --keep-up is not set"
+if [ "$DRY" = 1 ]; then
+  rssh "rm -f /workspace/KEEP_ALIVE"
+  show "# on success: close the M5 tunnel, stop the box vLLM (if any), api PUT state=stopped"
+  api PUT "$API_INST" '{"state":"stopped"}'
+  show "# the disk is kept while stopped; destroy only with a separate, explicit approval"
+elif [ "$STAGE_FAILS" = 0 ] && [ "$KEEP_UP" = 0 ]; then
+  rssh "rm -f /workspace/KEEP_ALIVE"
+  KEEP_SET=0
+  api PUT "$API_INST" '{"state":"stopped"}' > /dev/null
+  PAUSED=1
+  say "instance $INSTANCE paused (stopped, disk kept). Checkpoints: $REPO/runs/weights/*${RUN}*; results: $RES"
+else
+  say "NOT paused: $STAGE_FAILS stage failure(s) or --keep-up. The watchdogs (idle, budget \$$MAX_USD, ${MAX_HOURS} h) guard the box;"
+  say "to pause after inspection: stop instance $INSTANCE in the console or with the vast API (state=stopped)."
+  exit 1
+fi
+
+if [ "$DRY" = 1 ]; then
+  echo; echo "dry-run complete: nothing was rented, started, paused, copied, uploaded or written to the box. Run without --dry-run to execute."
+else
+  say "done: $RUN (stages: $ORDERED)"
+fi
