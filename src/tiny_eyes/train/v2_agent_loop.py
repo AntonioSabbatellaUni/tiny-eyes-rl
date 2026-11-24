@@ -6,6 +6,10 @@ placeholders and observation tokens are context (mask 0) and only sampled tokens
 Environment I/O lives in tiny_eyes.train.v2_env (local worker, or remote URL behind
 TINY_EYES_V2_ENV_URL).
 
+Observation tools (read_element, find_text) are decisions: they run on the env without changing
+the page, and their text is context (mask 0), like every observation. The BIDs the policy may
+name are those of the current observation plus the output of its tool calls since then.
+
 Screenshot policies (SPEC_V2 §4.3, owner decision 24/11 evening):
   none               no pixels ever; a get_screenshot() request is rejected as an invalid action.
   on_demand          pixels only after the policy's own get_screenshot() reply.
@@ -26,7 +30,8 @@ from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutp
 
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import open_env
-from tiny_eyes.v2_policy import parse_reply, user_message
+from tiny_eyes.v2_obs import resolve_history
+from tiny_eyes.v2_policy import parse_observation_call, parse_reply, user_message
 from tiny_eyes.v2_prompt_variants import system_prompt
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
@@ -93,6 +98,11 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         if resolve_policy(self.screenshot_policy) == "initial+on_demand" and self.max_screenshots < 1:
             raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         self.task = kwargs.get("task", DEFAULT_TASK)
+        # Trajectory history. Only "full" runs: "latest" must replace earlier observation tokens, which
+        # needs a token-level rebuild of the prompt (not in this loop yet; see docs/V2_OBS_COMPRESSION.md).
+        self.obs_history = resolve_history(kwargs.get("obs_history", os.getenv("TINY_EYES_V2_OBS_HISTORY", "full")))
+        if self.obs_history != "full":
+            raise NotImplementedError("obs_history='latest' is not wired into the token-level training loop yet")
 
     async def _merge_assistant(self, st: _Traj, generated) -> None:
         merged, st.response_mask, logprobs = await self.ct_merge_assistant_token(
@@ -159,6 +169,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             st.prompt_ids = await self.ct_build_initial_tokens(st.messages)
             im_end_id = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
 
+            tool_context: list[str] = []  # tool outputs since the current observation
             for turn in range(self.max_turns):
                 budget = min(self.max_new_tokens, self.response_length - len(st.response_mask))
                 if budget <= 0:
@@ -183,7 +194,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 reply = self.tokenizer.decode(generated.token_ids, skip_special_tokens=True).strip()
                 st.messages.append({"role": "assistant", "content": reply})
                 previous = list(st.messages)
-                tree = obs.get("tree", "")
+                tree = "\n".join([obs.get("tree", ""), *tool_context])
 
                 if reply == "get_screenshot()" and screenshots:
                     if screenshot_requests >= self.max_screenshots:
@@ -211,7 +222,27 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         st.messages.append({"role": "tool",
                                             "content": str(shot.get("error", "unavailable"))})
                     st.messages.append({"role": "user", "content": _user_prompt(obs)})
+                    tool_context.clear()
                     actions.append({"kind": "screenshot", "turn": turn})
+                    if not await self._merge_context(st, previous):
+                        break
+                    continue
+
+                if parse_observation_call(reply) is not None:  # read_element / find_text
+                    parsed = _parse_safe_reply(reply, tree)
+                    if parsed is None:
+                        invalid_actions += 1
+                        st.messages.append({"role": "tool", "content": BID_ERROR})
+                        st.messages.append({"role": "user", "content": _user_prompt(
+                            obs, "unsafe_or_invalid")})
+                        if not await self._merge_context(st, previous):
+                            break
+                        continue
+                    msgs = await env.request({"kind": "action", "action": parsed})
+                    actions.append({"kind": "observation_tool", "action": parsed, "turn": turn})
+                    text = str(msgs[-1].get("text", msgs[-1].get("tool_result", "")))
+                    tool_context.append(text)
+                    st.messages.append({"role": "tool", "content": text})
                     if not await self._merge_context(st, previous):
                         break
                     continue
@@ -249,6 +280,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 else:
                     st.messages.append({"role": "tool", "content": "Action executed."})
                 obs = _observation(msgs)
+                tool_context.clear()
                 st.messages.append({"role": "user", "content": _user_prompt(
                     obs, "unsafe_or_invalid" if action_error else None)})
                 if not await self._merge_context(st, previous):

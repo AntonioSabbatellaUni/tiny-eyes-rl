@@ -1,0 +1,99 @@
+"""miniwob_screen.py --env-url: the remote shim speaks the local worker's JSON-lines contract.
+
+The shim runs against the real env pool server (tiny_eyes.v2_env_server) with a fake browser,
+so the screen loop sees the same message types it sees from the local Docker worker.
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from v2_fakes import pool_server
+
+TASK = "browsergym/miniwob.click-button"
+SCREEN = Path(__file__).resolve().parents[1] / "scripts" / "v2" / "miniwob_screen.py"
+
+
+@pytest.fixture(scope="module")
+def screen():
+    spec = importlib.util.spec_from_file_location("miniwob_screen_under_test", SCREEN)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _send(worker, payload):
+    worker.stdin.write(json.dumps(payload) + "\n")
+    worker.stdin.flush()
+
+
+def _read(worker):
+    return json.loads(worker.stdout.readline())
+
+
+def test_remote_worker_episode_matches_the_local_protocol(screen):
+    with pool_server(token="s3cret") as (url, browser, _):
+        worker = screen._RemoteWorker(url, token="s3cret")
+        _send(worker, {"task": TASK, "seed": 7})
+        first = _read(worker)
+        _send(worker, {"kind": "action", "action": "click('12')"})
+        result = _read(worker)
+        worker.close()
+        worker.close()  # idempotent
+    assert first["type"] == "observation" and "[12] button" in first["tree"]
+    assert first["goal"].startswith("Click Submit")
+    assert result["type"] == "result" and result["reward"] == 1.0 and result["terminated"] is True
+    assert browser.slots == {}  # the lease was released: the slot is back in the pool
+
+
+def test_remote_worker_invalid_bid_is_an_action_error_and_the_episode_continues(screen):
+    with pool_server(token="s3cret") as (url, _browser, _):
+        worker = screen._RemoteWorker(url, token="s3cret")
+        _send(worker, {"task": TASK, "seed": 7})
+        _read(worker)
+        _send(worker, {"kind": "action", "action": "click('99')"})  # not in the tree
+        err = _read(worker)
+        obs = _read(worker)
+        _send(worker, {"kind": "action", "action": "click('12')"})
+        result = _read(worker)
+        worker.close()
+    assert err == {"type": "action_error", "error": "unsafe_or_invalid"}
+    assert obs["type"] == "observation" and "[12] button" in obs["tree"]
+    assert result["type"] == "result" and result["reward"] == 1.0
+
+
+def test_remote_worker_caps_screenshots_at_four_per_episode(screen):
+    with pool_server(token="s3cret") as (url, _browser, _):
+        worker = screen._RemoteWorker(url, token="s3cret")
+        _send(worker, {"task": TASK, "seed": 7})
+        _read(worker)
+        shots = []
+        for _ in range(5):  # each request answers with [screenshot-or-error, observation]
+            _send(worker, {"kind": "screenshot"})
+            shots.append(_read(worker))
+            assert _read(worker)["type"] == "observation"
+        worker.close()
+    assert [("png" in s) for s in shots] == [True, True, True, True, False]
+    assert shots[-1]["error"] == "limit"
+
+
+def test_remote_worker_refuses_reserved_test_task_without_a_lease(screen):
+    with pool_server(token="s3cret") as (url, browser, _):
+        worker = screen._RemoteWorker(url, token="s3cret")
+        _send(worker, {"task": "browsergym/miniwob.click-tab", "seed": 1})
+        out = _read(worker)
+        worker.close()
+    assert out["type"] == "result" and "reserved test-split" in out["error"]
+    assert browser.slots == {}
+
+
+def test_remote_worker_wrong_token_ends_the_episode_with_an_error(screen):
+    with pool_server(token="s3cret") as (url, _browser, _):
+        worker = screen._RemoteWorker(url, token="wrong")
+        _send(worker, {"task": TASK, "seed": 7})
+        out = _read(worker)
+        worker.close()
+    assert out["type"] == "result" and "error" in out

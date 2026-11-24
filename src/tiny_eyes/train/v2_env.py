@@ -15,6 +15,7 @@ Loop messages (what `reset`, `request` return; the last one is always an observa
   action_error {"type", "error"}                       policy's action rejected, episode continues
   screenshot   {"type", "png" (base64), "width", "height"}   only after get_screenshot()
   result       {"type", "reward", "terminated", "truncated", "error"?}   episode over
+  tool_result  {"type", "tool", "text"}   read_element / find_text answer; the page is unchanged
 
 Remote calls use the env pool's lease protocol (see tiny_eyes/v2_env_server.py):
   POST /leases                   -> lease
@@ -45,7 +46,7 @@ from tiny_eyes.train.episode import EnvError
 REPO = Path(__file__).resolve().parents[3]
 SCREEN = REPO / "scripts/v2/miniwob_screen.py"
 MANIFEST = REPO / "manifests/v2_miniwob_tasks.json"
-TERMINAL_TYPES = ("observation", "result")
+TERMINAL_TYPES = ("observation", "result", "tool_result")
 READ_TIMEOUT_S = float(os.environ.get("TINY_EYES_V2_ENV_TIMEOUT_S", "180"))
 
 _local_sem: asyncio.Semaphore | None = None
@@ -237,6 +238,8 @@ class RemoteEnv:
         out, _ = await self._acall("POST", self._lease_path("step"), {
             "request_id": uuid.uuid4().hex, "obs_version": self.obs_version,
             "action": payload["action"]})
+        if "tool_result" in out:  # observation-only tool: the page, obs_version and step count stay
+            return [{"type": "tool_result", "tool": out.get("tool", ""), "text": out["tool_result"]}]
         self._take(out)
         self.steps += 1
         self.reward = float(out.get("reward", 0.0))

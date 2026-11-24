@@ -24,14 +24,14 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from tiny_eyes.v2_demo.generate import split_thinking
-from tiny_eyes.v2_policy import PROMPT_VERSION, parse_reply, user_message
+from tiny_eyes.v2_obs import history_summary
+from tiny_eyes.v2_policy import PROMPT_VERSION, parse_observation_call, parse_reply, user_message
 from tiny_eyes.v2_prompt_variants import system_prompt
 
 MAX_SCREENSHOTS = 4       # per episode, initial one included; further requests get text only
 SCREENSHOT_POLICIES = ("on_demand", "initial+on_demand")
 HISTORY_TURNS = 4         # past (user, assistant) pairs kept in the prompt
 REPEAT_LIMIT = 3          # the same action this many times in a row ends the episode
-OMITTED_TREE = "[accessibility tree omitted; see the current observation]"
 
 Emit = Callable[..., None]
 
@@ -61,7 +61,8 @@ class EpisodeConfig:
 
 
 def _past_turn(goal: str, url: str, error: str | None, reply: str) -> list[dict[str, Any]]:
-    return [{"role": "user", "content": user_message(goal, OMITTED_TREE, url, error)},
+    """An earlier turn: the observation becomes one summary line (url + action), never the tree."""
+    return [{"role": "user", "content": history_summary(url, "", reply.strip())},
             {"role": "assistant", "content": reply}]
 
 
@@ -92,11 +93,15 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         emit("screenshot", step=0, initial=True, bytes=len(pending_png),
              image=base64.b64encode(pending_png).decode())
 
+    tool_outputs: list[str] = []  # read_element / find_text results for the current observation
     for step in range(1, cfg.max_steps + 1):
         if stop.is_set():
             summary["outcome"] = "stopped"
             break
-        text = {"type": "text", "text": user_message(cfg.goal, obs.tree, obs.url, prompt_error)}
+        shown = user_message(cfg.goal, obs.tree, obs.url, prompt_error)
+        if tool_outputs:
+            shown += "Observation tool results:\n" + "\n".join(tool_outputs) + "\n"
+        text = {"type": "text", "text": shown}
         content: list[dict[str, Any]] = [text]
         if pending_png is not None:  # training order: the initial image comes before the text
             image = {"type": "image", "png": pending_png}
@@ -110,7 +115,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                                  seed=cfg.seed * 1000 + step)
         llm_s = time.perf_counter() - began
         thinking, reply = split_thinking(raw)
-        action = parse_reply(reply, obs.tree)
+        action = parse_reply(reply, "\n".join([obs.tree, *tool_outputs]))
         summary["steps"] = step
         if stop.is_set():
             summary["outcome"] = "stopped"
@@ -123,7 +128,12 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         emit("decision", step=step, thinking=thinking, reply=reply, action=action,
              valid=action is not None, llm_s=llm_s, **_observed(obs))
 
-        if action is None:
+        if action is not None and parse_observation_call(action) is not None:
+            call = parse_observation_call(action)
+            tool_outputs.append(obs.index.run_tool(call))  # no page change, no browser step
+            history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
+            prompt_error = None
+        elif action is None:
             summary["invalid"] += 1
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
@@ -140,6 +150,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 emit("screenshot", step=step, bytes=len(png),
                      image=base64.b64encode(png).decode())
                 pending_png, prompt_error = png, None
+                tool_outputs = []
         elif action == "done()":
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             summary["outcome"] = "agent finished"
@@ -152,6 +163,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             else:
                 before = obs.url
                 obs = browser.step(action)
+                tool_outputs = []
                 summary["actions"] += 1
                 record["action_error"] = obs.error or None
                 history.extend(_past_turn(cfg.goal, before, prompt_error, reply))

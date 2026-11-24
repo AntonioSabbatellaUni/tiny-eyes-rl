@@ -11,14 +11,16 @@ import io
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
 class Observation:
     url: str
     title: str
-    tree: str
+    tree: str  # the token-budgeted tree the model sees (tiny_eyes.v2_obs)
     error: str
+    index: Any = None  # ObsIndex: full texts for read_element / find_text
 
     @property
     def ax_lines(self) -> int:
@@ -64,11 +66,11 @@ class BrowserSession:
         self._obs, _ = self.env.reset(seed=0)
 
     def observe(self) -> Observation:
-        from browsergym.utils.obs import flatten_axtree_to_str
+        from tiny_eyes.v2_obs import compress_browsergym_obs
 
-        return Observation(url=self._obs["url"], title=self._title(),
-                           tree=flatten_axtree_to_str(self._obs["axtree_object"]),
-                           error=self._obs["last_action_error"])
+        out = compress_browsergym_obs(self._obs)
+        return Observation(url=self._obs["url"], title=self._title(), tree=out.text,
+                           error=self._obs["last_action_error"], index=out.index)
 
     def step(self, action: str) -> Observation:
         self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)

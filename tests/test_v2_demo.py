@@ -12,11 +12,12 @@ import pytest
 
 from tiny_eyes.v2_demo import generate as gen
 from tiny_eyes.v2_demo.browser import Observation, find_chromium
-from tiny_eyes.v2_demo.episode import (MAX_SCREENSHOTS, OMITTED_TREE, EpisodeConfig,
+from tiny_eyes.v2_demo.episode import (MAX_SCREENSHOTS, EpisodeConfig,
                                        run_episode)
 from tiny_eyes.v2_demo.server import ModelRegistry, episode_config, parse_model_specs
 from tiny_eyes.v2_demo.trajectory import TrajectoryWriter
 from tiny_eyes.v2_policy import SYSTEM
+from tiny_eyes.v2_prompt_variants import SYSTEM_INITIAL
 
 TREE = "RootWebArea 'Example'\n\t[12] link 'More information'\n\t[13] button 'Search'"
 PNG = b"\x89PNG\r\n\x1a\nfake-png-bytes"
@@ -98,11 +99,37 @@ def test_config_rejects_bad_url_goal_and_limits():
 
 
 def test_valid_bid_action_is_executed_and_system_prompt_is_frozen(tmp_path):
-    summary, generator, browser, _, events = _run(tmp_path, ["click('12')", "done()"])
+    summary, generator, browser, _, events = _run(tmp_path, ["click('12')", "done()"],
+                                                  screenshot_policy="on_demand")
     assert browser.actions == ["click('12')"]
     assert summary["outcome"] == "agent finished" and summary["actions"] == 1
     assert generator.calls[0][0] == {"role": "system", "content": SYSTEM}
     assert any(kind == "decision" and d["valid"] for kind, d in events)
+
+
+def test_default_policy_gives_one_initial_screenshot_with_the_first_prompt(tmp_path):
+    summary, generator, browser, trajectory, events = _run(tmp_path, ["click('12')", "done()"])
+    assert generator.calls[0][0] == {"role": "system", "content": SYSTEM_INITIAL}
+    assert [len(_images(m)) for m in generator.calls] == [1, 0]
+    assert _images(generator.calls[0])[0]["png"] == PNG
+    assert browser.screenshots == 1 and summary["screenshots"] == 1
+    assert [d["initial"] for k, d in events if k == "screenshot"] == [True]
+    assert any(r.get("type") == "initial_screenshot" for r in _records(trajectory))
+    assert _config().screenshot_policy == "initial+on_demand"
+
+
+def test_initial_screenshot_counts_against_the_cap_and_requests_follow(tmp_path):
+    summary, generator, browser, _, _ = _run(
+        tmp_path, ["get_screenshot()", "get_screenshot()", "done()"], max_steps=5)
+    assert [len(_images(m)) for m in generator.calls] == [1, 1, 1]  # initial, then each request
+    assert browser.screenshots == 3 and summary["screenshots"] == 3
+    last_text = [part for part in generator.calls[-1][-1]["content"] if part["type"] == "text"][0]
+    assert "screenshot limit" not in last_text["text"]
+
+
+def test_screenshot_policy_rejects_unknown_names():
+    with pytest.raises(ValueError, match="screenshot_policy"):
+        _config(screenshot_policy="always")
 
 
 def test_unknown_bid_or_prose_is_rejected_without_touching_the_browser(tmp_path):
@@ -116,7 +143,8 @@ def test_unknown_bid_or_prose_is_rejected_without_touching_the_browser(tmp_path)
 
 def test_screenshot_is_taken_and_attached_only_to_the_turn_after_the_request(tmp_path):
     summary, generator, browser, trajectory, _ = _run(
-        tmp_path, ["click('12')", "get_screenshot()", "click('13')", "done()"])
+        tmp_path, ["click('12')", "get_screenshot()", "click('13')", "done()"],
+        screenshot_policy="on_demand")
     assert browser.screenshots == 1 and summary["screenshots"] == 1
     attached = [len(_images(messages)) for messages in generator.calls]
     assert attached == [0, 0, 1, 0]
@@ -127,23 +155,25 @@ def test_screenshot_is_taken_and_attached_only_to_the_turn_after_the_request(tmp
 
 def test_no_screenshot_without_request_across_a_full_episode(tmp_path):
     _, _, browser, _, _ = _run(tmp_path, ["click('12')", "click('13')", "done()"],
-                               browser=FakeBrowser(errors=["", ""]))
+                               browser=FakeBrowser(errors=["", ""]),
+                               screenshot_policy="on_demand")
     assert browser.screenshots == 0
 
 
 def test_screenshot_requests_are_capped(tmp_path):
-    replies = ["get_screenshot()"] * (MAX_SCREENSHOTS + 2) + ["done()"]
+    replies = ["get_screenshot()"] * (MAX_SCREENSHOTS + 2) + ["done()"]  # initial one included
     summary, generator, browser, _, _ = _run(tmp_path, replies, max_steps=len(replies))
     assert browser.screenshots == MAX_SCREENSHOTS
     assert summary["screenshots"] == MAX_SCREENSHOTS
     assert "screenshot limit" in generator.calls[-1][-1]["content"][0]["text"]
 
 
-def test_past_turns_keep_text_but_not_the_tree(tmp_path):
+def test_past_turns_keep_one_summary_line_not_the_tree(tmp_path):
     _, generator, _, _, _ = _run(tmp_path, ["click('12')", "done()"])
     second = generator.calls[1]
     history_user = [m for m in second if m["role"] == "user"][0]["content"]
-    assert OMITTED_TREE in history_user
+    assert history_user.startswith("[earlier page omitted: https://example.com/")
+    assert "action taken: click('12')]" in history_user
     assert "[12] link" not in history_user
     assert "[12] link" in second[-1]["content"][0]["text"]
 

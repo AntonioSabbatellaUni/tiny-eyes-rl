@@ -14,8 +14,13 @@ extraction. Nothing here is a copy of BrowserGym logic.
     POST /leases/<id>/release             {}                              -> {"released": true}
     GET  /health, GET /metrics
 
-obs = {"goal", "url", "axtree", "bids", "focused_bid"}. Text only: pixels leave the server only
-through /screenshot, which the policy asks for.
+obs (to the client) = {"goal", "url", "axtree", "bids", "focused_bid", "title", "compression"}:
+"axtree" is the standard BrowserGym tree compressed to the token budget (tiny_eyes.v2_obs); "bids"
+are the BIDs shown in it. Text only: pixels leave the server only through /screenshot.
+
+Observation-only tools (read_element(bid[, offset, limit]), find_text(query)) are sent as the
+"action" of a step. They change no page and no obs_version, and they are not counted as steps;
+the answer comes back as "tool_result" text, and the full (uncompressed) text stays server-side.
 
 Error classes:
     action_error       step 200, reward 0, error set: invalid/stale BID or the browser action failed.
@@ -53,6 +58,9 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from tiny_eyes.v2_obs import compress_observation
+from tiny_eyes.v2_policy import parse_observation_call
 
 VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
 CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
@@ -148,8 +156,8 @@ def _ignore(*_args, **_kwargs):
 def observe_page(page, goal: str) -> dict:
     """BrowserGym's observation extraction (the calls made by BrowserGym's BrowserEnv._get_obs)."""
     from browsergym.core.observation import (MarkingError, _post_extract, _pre_extract,
-                                             extract_dom_snapshot, extract_focused_element_bid,
-                                             extract_merged_axtree)
+                                             extract_dom_extra_properties, extract_dom_snapshot,
+                                             extract_focused_element_bid, extract_merged_axtree)
     from browsergym.utils.obs import flatten_axtree_to_str
     from playwright.sync_api import Error as PlaywrightError
 
@@ -157,7 +165,8 @@ def observe_page(page, goal: str) -> dict:
         for attempt in reversed(range(3)):
             try:
                 _pre_extract(page, tags_to_mark="standard_html", lenient=(attempt == 0))
-                extract_dom_snapshot(page)
+                snapshot = extract_dom_snapshot(page)
+                props = extract_dom_extra_properties(snapshot, scale_factor=1.0)
                 axtree = extract_merged_axtree(page)
                 focused = extract_focused_element_bid(page)
                 break
@@ -170,7 +179,8 @@ def observe_page(page, goal: str) -> dict:
         _post_extract(page)
     tree = flatten_axtree_to_str(axtree)
     return {"goal": goal, "url": page.url, "axtree": tree, "bids": bids_of(tree),
-            "focused_bid": str(focused) if focused else None}
+            "focused_bid": str(focused) if focused else None, "props": props,
+            "title": page.title()}
 
 
 class BrowserWorker:
@@ -320,6 +330,7 @@ class Lease:
     obs: dict | None = None
     obs_version: int = 0
     bids: frozenset = frozenset()
+    index: object = None  # ObsIndex of the current observation: full texts for the tools
     steps: int = 0
     over: bool = False
     broken: bool = False
@@ -511,8 +522,18 @@ class Pool:
         if need_episode and lease.over:
             raise PoolError(409, "episode_over", "episode ended; reset to start another")
 
-    def _public(self, obs: dict) -> dict:
-        return dict(obs)
+    def _public(self, lease: Lease, obs: dict) -> dict:
+        """The client's view: the standard tree compressed to the budget; the index stays here."""
+        out = compress_observation(obs["axtree"], obs.get("props"), obs.get("focused_bid"))
+        lease.index = out.index
+        public = {k: v for k, v in obs.items() if k not in ("props", "axtree", "bids")}
+        public["axtree"] = out.text
+        public["bids"] = sorted(out.kept_bids)
+        public["compression"] = {"tokens": out.tokens, "original_tokens": out.original_tokens,
+                                 "budget": out.budget, "stages": list(out.stages),
+                                 "omitted": out.omitted, "over_budget": out.over_budget,
+                                 "token_counter": out.token_counter}
+        return public
 
     def _op_reset(self, lease: Lease, req: dict):
         raw = str(req.get("task_id", ""))
@@ -534,7 +555,7 @@ class Pool:
         lease.obs, lease.obs_version = obs, lease.obs_version + 1
         lease.bids = frozenset(obs["bids"])
         self._count("resets")
-        return _json_out(200, {"obs": self._public(obs), "obs_version": lease.obs_version})
+        return _json_out(200, {"obs": self._public(lease, obs), "obs_version": lease.obs_version})
 
     def _op_observe(self, lease: Lease, req: dict):
         obs_version = req.get("obs_version", lease.obs_version)
@@ -543,7 +564,7 @@ class Pool:
             obs = lease.worker.call(lease.worker.observe_slot, lease.slot)
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
-        return _json_out(200, {"obs": self._public(obs), "obs_version": lease.obs_version})
+        return _json_out(200, {"obs": self._public(lease, obs), "obs_version": lease.obs_version})
 
     def _op_step(self, lease: Lease, req: dict):
         try:
@@ -551,6 +572,9 @@ class Pool:
         except (TypeError, ValueError):
             raise PoolError(400, "bad_request", "obs_version must be an integer") from None
         self._live(lease, obs_version)
+        call = parse_observation_call(req["action"]) if isinstance(req.get("action"), str) else None
+        if call is not None:  # not a step: no page change, no step budget used
+            return self._observation_tool(lease, call)
         self._count("steps")
         lease.steps += 1
         budget_out = lease.steps >= self.max_steps
@@ -585,8 +609,17 @@ class Pool:
         lease.over = lease.over or terminated or truncated
         return self._step_out(lease, obs, reward, terminated, truncated, error)
 
+    def _observation_tool(self, lease: Lease, call: dict):
+        """read_element / find_text on the current observation: no page change, no step counted."""
+        if lease.index is None:
+            raise PoolError(409, "not_reset", "call reset first")
+        text = lease.index.run_tool(call)
+        return _json_out(200, {"obs_version": lease.obs_version, "reward": 0.0,
+                               "terminated": False, "truncated": False, "error": None,
+                               "tool": call["tool"], "tool_result": text})
+
     def _step_out(self, lease, obs, reward, terminated, truncated, error):
-        return _json_out(200, {"obs": self._public(obs), "obs_version": lease.obs_version,
+        return _json_out(200, {"obs": self._public(lease, obs), "obs_version": lease.obs_version,
                                "reward": float(reward), "terminated": bool(terminated),
                                "truncated": bool(truncated), "error": error})
 

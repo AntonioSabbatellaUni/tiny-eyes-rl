@@ -1,0 +1,186 @@
+"""Stdlib client for the v2 model server (tiny_eyes.v2_model_server), used by the drivers' --model-url.
+
+Two adapters match the interfaces the drivers already call, so only the sampler construction changes:
+
+* ``RemoteSampler(client)(messages, seed) -> (reply, generated_tokens, prompt_tokens)`` is the
+  rollout_model.Sampler contract (temperature 0.8, top_p 0.95, 128 new tokens by default).
+* ``RemoteGenerator(client).generate(messages, max_new_tokens=, seed=) -> str`` is the
+  v2_demo / daytoday generator contract; ``temperature=0`` gives greedy decoding.
+
+Messages keep the local shape: content is a str or a list of parts, where an image part is either
+``{"type": "image", "image": <PIL.Image>}`` (miniwob_screen) or ``{"type": "image", "png": bytes}``
+(v2_demo). Both are sent as base64 PNG data URIs. PIL is only imported when a PIL image is sent.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from io import BytesIO
+from typing import Any
+
+TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
+
+
+@dataclass
+class Choice:
+    text: str
+    finish_reason: str
+    generated_tokens: int
+
+
+@dataclass
+class ChatResult:
+    choices: list[Choice]
+    prompt_tokens: int
+
+
+class ModelServerError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(f"model server HTTP {status}: {message}")
+        self.status = status
+
+
+def _png_bytes(image: Any) -> bytes:
+    if isinstance(image, (bytes, bytearray)):
+        return bytes(image)
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")  # PIL image
+    return buffer.getvalue()
+
+
+def to_wire(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Local message shape -> OpenAI chat messages with data-URI image parts."""
+    wire = []
+    for message in messages:
+        content = message["content"]
+        if isinstance(content, str):
+            wire.append({"role": message["role"], "content": content})
+            continue
+        parts = []
+        for part in content:
+            if part["type"] == "text":
+                parts.append({"type": "text", "text": part["text"]})
+            elif part["type"] == "image":
+                raw = part["png"] if "png" in part else _png_bytes(part["image"])
+                encoded = base64.b64encode(raw).decode()
+                parts.append({"type": "image_url",
+                              "image_url": {"url": f"data:image/png;base64,{encoded}"}})
+            else:
+                raise ValueError(f"unknown content part: {part['type']!r}")
+        wire.append({"role": message["role"], "content": parts})
+    return wire
+
+
+class ModelClient:
+    """One endpoint, one served model. Calls are synchronous; the server queues them."""
+
+    def __init__(self, base_url: str, *, model: str | None = None, api_key: str | None = None,
+                 timeout: float = 900.0, connect_retries: int = 3) -> None:
+        self.base_url = base_url.rstrip("/")
+        if self.base_url.endswith("/v1"):
+            self.base_url = self.base_url[: -len("/v1")]
+        self.model = model
+        self.api_key = api_key
+        self.timeout = timeout
+        self.connect_retries = connect_retries
+
+    def _request(self, method: str, path: str, body: dict | None = None,
+                 timeout: float | None = None) -> dict:
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Content-Type": "application/json"} if body is not None else {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        request = urllib.request.Request(self.base_url + path, data=data, headers=headers,
+                                         method=method)
+        for attempt in range(self.connect_retries + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode(errors="replace")[:300]
+                if exc.code == 503 and attempt < self.connect_retries:
+                    time.sleep(5 * (attempt + 1))  # queue full: back off, then retry
+                    continue
+                raise ModelServerError(exc.code, detail) from exc
+            except (urllib.error.URLError, ConnectionError) as exc:
+                # Refused or reset (tunnel blip, server restarting): retry; a timeout is not retried.
+                if attempt < self.connect_retries and not isinstance(exc, TimeoutError):
+                    time.sleep(5 * (attempt + 1))
+                    continue
+                raise
+        raise AssertionError("unreachable")
+
+    def health(self) -> dict:
+        return self._request("GET", "/health", timeout=10)
+
+    def models(self) -> list[str]:
+        return [m["id"] for m in self._request("GET", "/v1/models", timeout=10)["data"]]
+
+    def served_model(self) -> str:
+        if self.model is None:
+            self.model = self.models()[0]
+        return self.model
+
+    def chat(self, messages: list[dict[str, Any]], *, max_tokens: int = 128,
+             temperature: float = 0.8, top_p: float = 0.95, n: int = 1,
+             seed: int | None = None, stop: list[str] | None = None,
+             enable_thinking: bool = False) -> ChatResult:
+        body: dict[str, Any] = {
+            "model": self.served_model(), "messages": to_wire(messages), "stream": False,
+            "max_tokens": max_tokens, "temperature": temperature, "top_p": top_p, "n": n,
+            "enable_thinking": enable_thinking,
+        }
+        if seed is not None:
+            body["seed"] = int(seed)
+        if stop:
+            body["stop"] = list(stop)
+        data = self._request("POST", "/v1/chat/completions", body)
+        choices = [Choice(text=c["message"]["content"] or "", finish_reason=c["finish_reason"],
+                          generated_tokens=int(c.get("generated_tokens", 0)))
+                   for c in sorted(data["choices"], key=lambda c: c["index"])]
+        return ChatResult(choices=choices, prompt_tokens=int(data["usage"]["prompt_tokens"]))
+
+
+class RemoteSampler:
+    """rollout_model.Sampler contract over the server: __call__(messages, seed) -> (reply, gen, prompt)."""
+
+    def __init__(self, client: ModelClient, *, max_new_tokens: int = 128,
+                 temperature: float = 0.8, top_p: float = 0.95) -> None:
+        self.client = client
+        self.max_new_tokens, self.temperature, self.top_p = max_new_tokens, temperature, top_p
+
+    def __call__(self, messages: list[dict[str, Any]], seed: int) -> tuple[str, int, int]:
+        result = self.client.chat(messages, max_tokens=self.max_new_tokens,
+                                  temperature=self.temperature, top_p=self.top_p, seed=seed)
+        choice = result.choices[0]
+        return choice.text.strip(), choice.generated_tokens, result.prompt_tokens
+
+
+class RemoteGenerator:
+    """v2_demo generator contract over the server: generate(messages, max_new_tokens=, seed=) -> str.
+
+    The raw text keeps any <think>...</think> block, as the local HFGenerator does; the episode loop
+    splits it with v2_demo.generate.split_thinking.
+    """
+
+    def __init__(self, client: ModelClient, *, temperature: float = 0.8, top_p: float = 0.95,
+                 enable_thinking: bool = False) -> None:
+        self.client = client
+        self.temperature, self.top_p, self.enable_thinking = temperature, top_p, enable_thinking
+        self.name = client.base_url
+
+    def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
+        result = self.client.chat(messages, max_tokens=max_new_tokens,
+                                  temperature=self.temperature, top_p=self.top_p, seed=seed,
+                                  enable_thinking=self.enable_thinking)
+        return result.choices[0].text
+
+
+def api_key_from_env() -> str | None:
+    """The server's bearer token, from TINY_EYES_MODEL_TOKEN (never a command-line argument)."""
+    return os.environ.get(TOKEN_ENV) or None

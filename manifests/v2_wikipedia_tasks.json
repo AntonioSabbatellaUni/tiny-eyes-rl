@@ -1,0 +1,407 @@
+{
+  "native": {
+    "source": "runs/v2-wa/source/tasks.json (WebArena-Verified 1.2.3)",
+    "total_wikipedia_referencing": 23,
+    "runnable_here": 0,
+    "tasks": [
+      {
+        "task_id": 97,
+        "sites": [
+          "map",
+          "wikipedia"
+        ],
+        "intent": "Get the driving distance from Carnegie Mellon University to the 3rd ranked university worldwide by SCImago Institutions Rankings in 2019. Return the value as a string (numeric value with unit km or m, e.g., 2.4km, 500m) only, without any additional details. (Use the OSRM direction service and the provided wiki site to look up any needed information.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 265,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "Get the relation ID of the closest national park to Boston and the distance to drive there. Return a list of objects with keys \"relation_id\" (integer) and \"distance\" (numeric value with unit km or m, e.g., 2.4km, 500m) only, without any additional details. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 266,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "Get the relation ID of the closest national park to the largest city in Maine and the distance to drive there. Return a list of objects with keys \"relation_id\" (integer) and \"distance\" (numeric value with unit km or m, e.g., 2.4km, 500m) only, without any additional details. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 267,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "Get the relation ID of the closest national park to the hometown of Stephen King and the time to drive there. Return a list of objects with keys \"relation_id\" (integer) and \"duration\" (in HH:MM:SS format) only, without any additional details. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 268,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "Get the relation ID of the closest national park to Vinalhaven, ME and the time to bike there. Return a list of objects with keys \"relation_id\" (integer) and \"duration\" (in HH:MM:SS format) only, without any additional details. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 424,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the city where A Beautiful Day in the Neighborhood was filmed (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 425,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the longest bridge in the Western hemisphere (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 426,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the city in Pennsylvania where a plane crashed during the September 11th attacks (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 427,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the university with 26 Turing Award winners as of December 2021 (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 428,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the undergrad college of the person who developed the Nash equilibrium (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 429,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the college or colleges where The Chair was filmed (open each in a separate tab) (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 430,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "On the map site, view the info page for the college(s) where The Chair was filmed in Pennsylvania other than the ones in Pittsburgh (use the provided wiki site to look up any needed information).",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 556,
+        "sites": [
+          "gitlab",
+          "wikipedia"
+        ],
+        "intent": "Create a repository named nolan_honest_fans with a README file containing only Christopher Nolan's theatrically released feature-length films (use the provided wiki site to look up any needed information). Use the Web IDE to create the README. Structure it with the repository name as the main heading and a bulleted list of the film titles. Commit to the default branch.",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "gitlab"
+        ],
+        "reason": "needs gitlab site (not served here)"
+      },
+      {
+        "task_id": 557,
+        "sites": [
+          "gitlab",
+          "wikipedia"
+        ],
+        "intent": "Create a repository named nolan_old_fans with a README file containing only Christopher Nolan's theatrically released feature-length films before 2010 (use the provided wiki site to look up any needed information). Use the Web IDE to create the README. Structure it with the repository name as the main heading and a bulleted list of the film titles. Commit to the default branch.",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "gitlab"
+        ],
+        "reason": "needs gitlab site (not served here)"
+      },
+      {
+        "task_id": 558,
+        "sites": [
+          "gitlab",
+          "wikipedia"
+        ],
+        "intent": "Create a repository named nolan_young_fans with a README file containing only Christopher Nolan's theatrically released feature-length films after 2010 (use the provided wiki site to look up any needed information). Use the Web IDE to create the README. Structure it with the repository name as the main heading and a bulleted list of the film titles. Commit to the default branch.",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "gitlab"
+        ],
+        "reason": "needs gitlab site (not served here)"
+      },
+      {
+        "task_id": 559,
+        "sites": [
+          "gitlab",
+          "wikipedia"
+        ],
+        "intent": "Create a repository named nolan_followers with a README file containing career timeline headings of Christopher Nolan in order (use the provided wiki site to look up any needed information). Use the Web IDE to create the README. Structure it with the repository name as the main heading and a bulleted list of the film titles. Commit to the default branch.",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "gitlab"
+        ],
+        "reason": "needs gitlab site (not served here)"
+      },
+      {
+        "task_id": 560,
+        "sites": [
+          "gitlab",
+          "wikipedia"
+        ],
+        "intent": "Create a repository named nolan_academy_awards with a README file containing movies that won Academy Awards by Christopher Nolan (use the provided wiki site to look up any needed information). Use the Web IDE to create the README. Structure it with the repository name as the main heading and a bulleted list of the film titles. Commit to the default branch.",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "gitlab"
+        ],
+        "reason": "needs gitlab site (not served here)"
+      },
+      {
+        "task_id": 561,
+        "sites": [
+          "gitlab",
+          "wikipedia"
+        ],
+        "intent": "Create a repository named bafta_awards_nolan with a README file containing movies that are nominated BAFTA Awards by Christopher Nolan (use the provided wiki site to look up any needed information). Use the Web IDE to create the README. Structure it with the repository name as the main heading and a bulleted list of the film titles. Commit to the default branch.",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "gitlab"
+        ],
+        "reason": "needs gitlab site (not served here)"
+      },
+      {
+        "task_id": 737,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "View the route on the map from Carnegie Mellon University to the home stadium of Philadelphia 76ers. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 738,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "View the route on the map from Carnegie Mellon University to the home stadium of Philadelphia 76ers in the 70s. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 739,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "View the route on the map from Carnegie Mellon University to the home stadium of Yankees in the 80s. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 740,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "View the route on the map from Carnegie Mellon University to the home stadium of NYC NBA team. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      },
+      {
+        "task_id": 741,
+        "sites": [
+          "wikipedia",
+          "map"
+        ],
+        "intent": "View the route on the map from Carnegie Mellon University to the home stadium of Boston home NBA team. (Use the OSRM direction service and the provided wiki to look up any needed information and search both source and destination by coordinates from the place official page on the wiki.)",
+        "evaluators": [
+          "AgentResponseEvaluator",
+          "NetworkEventEvaluator"
+        ],
+        "runnable_here": false,
+        "blocked_by_sites": [
+          "map"
+        ],
+        "reason": "needs map site (not served here)"
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import queue
 import re
 import threading
@@ -57,8 +58,9 @@ class ModelRegistry:
                 self._generator = None  # release the previous checkpoint before loading
                 target = self.specs[name]
                 if target.startswith(("http://", "https://")):
-                    self._generator = OpenAIGenerator(target, name,
-                                                      enable_thinking=self.enable_thinking)
+                    self._generator = OpenAIGenerator(
+                        target, name, enable_thinking=self.enable_thinking,
+                        api_key=os.environ.get("TINY_EYES_MODEL_TOKEN") or None)
                 else:
                     self._generator = HFGenerator(target, device=self.device,
                                                   enable_thinking=self.enable_thinking)
