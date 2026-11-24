@@ -9,6 +9,10 @@
       "skills": [
         "grounding",
         "selection"
+      ],
+      "v3_groups": [
+        "seed42:8/8",
+        "seed43:7/8"
       ]
     },
     {
@@ -17,6 +21,10 @@
       "skills": [
         "form",
         "grounding"
+      ],
+      "v3_groups": [
+        "seed42:1/8",
+        "seed43:3/8"
       ]
     },
     {
@@ -25,6 +33,10 @@
       "skills": [
         "form",
         "grounding"
+      ],
+      "v3_groups": [
+        "seed42:3/8",
+        "seed43:5/8"
       ]
     },
     {
@@ -33,6 +45,10 @@
       "skills": [
         "arithmetic",
         "multistep"
+      ],
+      "v3_groups": [
+        "seed42:0/8",
+        "seed43:3/8"
       ]
     },
     {
@@ -41,6 +57,10 @@
       "skills": [
         "search",
         "reading"
+      ],
+      "v3_groups": [
+        "seed42:5/8",
+        "seed43:8/8"
       ]
     },
     {
@@ -49,6 +69,10 @@
       "skills": [
         "reading",
         "selection"
+      ],
+      "v3_groups": [
+        "seed42:3/8",
+        "seed43:7/8"
       ]
     },
     {
@@ -57,34 +81,11 @@
       "skills": [
         "arithmetic",
         "form"
+      ],
+      "v3_groups": [
+        "seed42:1/8",
+        "seed43:0/8"
       ]
-    },
-    {
-      "task_id": "browsergym/miniwob.enter-text",
-      "family": "enter-text",
-      "skills": [
-        "grounding",
-        "form"
-      ],
-      "status": "pending_v3_rescreen"
-    },
-    {
-      "task_id": "browsergym/miniwob.login-user",
-      "family": "login-user",
-      "skills": [
-        "multistep",
-        "form"
-      ],
-      "status": "pending_v3_rescreen"
-    },
-    {
-      "task_id": "browsergym/miniwob.simple-arithmetic",
-      "family": "simple-arithmetic",
-      "skills": [
-        "arithmetic",
-        "form"
-      ],
-      "status": "pending_v3_rescreen"
     }
   ],
   "validation": [
@@ -311,5 +312,30 @@
       "reason": "not run in round 2 (queue stopped at owner directive)"
     }
   ],
-  "screen_status": "round 2 partial: batches C (baselines), F (format re-screen) and P32 (seeds 44-47) not run; model server :8100 unavailable"
+  "screen_status": "round 2 partial: 14 families under browsergym-bid-v3 (42,43). Baselines not re-validated: :8100 down, no GPU approval.",
+  "pending_v3_rescreen": [
+    {
+      "family": "enter-text",
+      "round1_v2": true,
+      "status": "pending_v3_rescreen",
+      "reason": "not re-run under v3 (server :8100 down; GPU not approved)"
+    },
+    {
+      "family": "login-user",
+      "round1_v2": true,
+      "status": "pending_v3_rescreen",
+      "reason": "not re-run under v3 (server :8100 down; GPU not approved)"
+    },
+    {
+      "family": "simple-arithmetic",
+      "round1_v2": true,
+      "status": "pending_v3_rescreen",
+      "reason": "not re-run under v3 (server :8100 down; GPU not approved)"
+    }
+  ],
+  "v3_group_counts": {
+    "all_success": 2,
+    "all_failure": 16,
+    "mixed": 10
+  }
 }

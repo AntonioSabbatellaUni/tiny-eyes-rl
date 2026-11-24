@@ -122,3 +122,29 @@ Baselines (enter-text, login-user, simple-arithmetic, click-dialog, click-button
 - Test-sibling caution: all round 2 train candidates avoid test-split families and their siblings (no click-tab-*, choose-date-*, email-inbox-*, scroll-text-2, drag-items-grid, click-test-2).
 
 **Next step:** once :8100 answers, run in order: baselines (v3, 42–43); format re-screen (42–43); pass@32 (44–47) for the 0/8 list; multi-orderings (42–43). Then re-check the train split.
+
+### Round 2 addendum (owner decision: stop screening; finalize)
+
+- Baseline re-validation under v3 (enter-text, login-user, simple-arithmetic, seeds 42–43) **not run**: `:8100` down on both Macs, no GPU approval.
+- Groups over the v3 data (14 families × 2 seeds = 28 groups of 8): all-success 2, all-failure 16, mixed 10. Mixed groups fall in the 7 train families listed in the manifest.
+- Multi-action replies (replies where `dropped` is non-empty), per family, v3:
+
+| family | replies with dropped lines / decisions | dropped lines |
+|---|---|---|
+| click-widget | 3/27 | 3 |
+| phone-book | 0/41 | 0 |
+| read-table | 21/50 | 26 |
+| enter-text-2 | 48/125 | 48 |
+| enter-text-dynamic | 13/40 | 16 |
+| simple-algebra | 14/104 | 20 |
+| guess-number | 39/163 | 229 |
+| login-user-popup | 127/190 | 221 |
+| multi-layouts | 21/183 | 49 |
+| social-media | 63/97 | 85 |
+| social-media-all | 25/60 | 45 |
+| social-media-some | 15/49 | 15 |
+| number-checkboxes | 2/38 | 2 |
+| click-color | 190/192 | 265 |
+
+- Train candidates whose success depends on dropping extra lines (>20% replies with dropped lines) should be read with care: enter-text-2 (38%), guess-number (24%). The baseline families' multi-action counts under v2 are not comparable (v2 rejected multi-line replies instead of recording drops).
+- Manifest: train = the seven v3-mixed families; enter-text, login-user and simple-arithmetic moved to `pending_v3_rescreen`. Validation and test unchanged.
