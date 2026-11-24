@@ -1,4 +1,4 @@
-"""v2 environment pool: text-only BrowserGym MiniWoB episodes on persistent Chromium workers.
+"""v2 environment pool: MiniWoB and text-only WebShop episodes on persistent workers.
 
 Each worker is one owner thread running sync Playwright and one Chromium; its K slots are
 isolated browser contexts. Episodes use BrowserGym's own task classes (seeded setup, native
@@ -53,6 +53,8 @@ import signal
 import threading
 import time
 import uuid
+import urllib.parse
+import urllib.request
 from collections import Counter, OrderedDict, deque
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
@@ -277,6 +279,8 @@ class BrowserWorker:
 
     def reset_slot(self, k: int, task_id: str, seed: int) -> dict:
         self._close_slot(k)  # fresh context per episode: no cookies, storage or page state carry over
+        if task_id.startswith("webshop/"):
+            return self.reset_webshop_slot(k, int(task_id.split("/", 1)[1]), seed)
         ctx = self._browser.new_context(viewport=VIEWPORT, device_scale_factor=1)
         ctx.set_default_timeout(5000)
         page = ctx.new_page()
@@ -286,8 +290,63 @@ class BrowserWorker:
         self._slots[k].update(task=task, goal=goal)
         return observe_page(page, goal)
 
+    def _webshop_obs(self, slot: dict) -> dict:
+        from tiny_eyes.v2_rollouts import render_webshop
+
+        tree, elements = render_webshop(slot["page"])
+        return {"goal": slot["goal"], "url": slot["url"], "axtree": tree,
+                "bids": list(elements), "title": "WebShop"}
+
+    def _webshop_http(self, method: str, url: str, data: dict | None = None):
+        base = os.environ.get("TINY_EYES_V2_WEBSHOP_URL", "http://127.0.0.1:3301").rstrip("/")
+        target = urllib.parse.urljoin(base + "/", url)
+        if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(base).netloc:
+            raise ValueError("WebShop response pointed outside the configured server")
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        request = urllib.request.Request(target, data=body, method=method)
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.read().decode("utf-8", "replace"), response.geturl()
+
+    def reset_webshop_slot(self, k: int, index: int, seed: int) -> dict:
+        from tiny_eyes.v2_rollouts import webshop_instruction
+
+        sid = f"fixed_v2rl{index}s{seed}_{index}"
+        page, url = self._webshop_http("GET", f"/{sid}")
+        instruction = webshop_instruction(page)
+        if not instruction:
+            raise ValueError("WebShop reset returned no instruction")
+        goal = f"Buy one product that matches this instruction: {instruction}"
+        self._slots[k] = {"kind": "webshop", "index": index, "goal": goal,
+                          "sid": sid, "page": page, "url": url}
+        return self._webshop_obs(self._slots[k])
+
+    def act_webshop_slot(self, k: int, action: str) -> str | None:
+        from tiny_eyes.v2_rollouts import render_webshop, webshop_request
+
+        slot = self._slot(k)
+        if slot.get("kind") != "webshop":
+            raise ValueError("lease is not a WebShop episode")
+        _tree, elements = render_webshop(slot["page"])
+        req = webshop_request(action, elements)
+        if req is None:
+            return "WebShop does not support this action on the selected BID"
+        if req.get("noop"):
+            return None
+        data = {"search_query": req["search"]} if req.get("search") else None
+        target = req["target"] or slot["url"]
+        slot["page"], slot["url"] = self._webshop_http(req["method"], target, data)
+        return None
+
+    def validate_webshop_slot(self, k: int) -> tuple[float, bool]:
+        from tiny_eyes.v2_rollouts import webshop_reward
+
+        reward = webshop_reward(self._slot(k)["page"])
+        return (float(reward), True) if reward is not None else (0.0, False)
+
     def observe_slot(self, k: int) -> dict:
         s = self._slot(k)
+        if s.get("kind") == "webshop":
+            return self._webshop_obs(s)
         return observe_page(s["page"], s["goal"])
 
     def act_slot(self, k: int, code: str):
@@ -295,6 +354,8 @@ class BrowserWorker:
         from browsergym.core.action.base import execute_python_code
 
         s = self._slot(k)
+        if s.get("kind") == "webshop":
+            raise ValueError("WebShop actions must use its BID adapter")
         try:
             execute_python_code(code, s["page"], send_message_to_user=_ignore,
                                 report_infeasible_instructions=_ignore)
@@ -306,11 +367,16 @@ class BrowserWorker:
 
     def validate_slot(self, k: int) -> tuple[float, bool]:
         s = self._slot(k)
+        if s.get("kind") == "webshop":
+            return self.validate_webshop_slot(k)
         reward, done, _msg, _info = s["task"].validate(s["page"], [])
         return float(reward), bool(done)
 
     def screenshot_slot(self, k: int) -> bytes:
-        return self._slot(k)["page"].screenshot(type="png")
+        s = self._slot(k)
+        if s.get("kind") == "webshop":
+            raise ValueError("WebShop does not provide screenshots")
+        return s["page"].screenshot(type="png")
 
     def release_slot(self, k: int):
         self._close_slot(k)
@@ -538,7 +604,21 @@ class Pool:
     def _op_reset(self, lease: Lease, req: dict):
         raw = str(req.get("task_id", ""))
         task_id = raw.removeprefix("browsergym/")
-        if task_id not in self.tasks:
+        split = str(req.get("split", "train"))
+        if task_id.startswith("webshop/"):
+            if split not in {"train", "validation"}:
+                raise PoolError(403, "reserved_task", f"WebShop {split} split is eval-only")
+            try:
+                index = int(task_id.split("/", 1)[1].removeprefix("goal"))
+                with open(os.path.join(os.path.dirname(__file__), "../../manifests/v2_webshop_tasks.json")) as f:
+                    manifest = json.load(f)
+                split_ids = {int(e["task_id"]) for e in manifest[split]}
+            except (ValueError, KeyError, OSError, TypeError):
+                raise PoolError(400, "bad_request", "invalid WebShop goal") from None
+            if index not in split_ids:
+                raise PoolError(403, "reserved_task", f"WebShop goal is not in its {split} split")
+            task_id = f"webshop/{index}"
+        elif task_id not in self.tasks:
             raise PoolError(400, "bad_request", f"unknown task {raw!r}")
         try:
             seed = int(req["seed"])
@@ -581,7 +661,7 @@ class Pool:
         action = req.get("action")
         try:
             safe = check_action(action, lease.bids)
-            code = _to_code(safe)
+            code = safe if lease.task_id and lease.task_id.startswith("webshop/") else _to_code(safe)
         except ActionRejected as e:
             # Never reached the browser: obs and obs_version stay as they were, reward is 0.
             self._count("action_error")
@@ -589,7 +669,9 @@ class Pool:
             return self._step_out(lease, lease.obs, 0.0, False, budget_out,
                                   {"class": "action_error", "message": str(e)})
         try:
-            failure = lease.worker.call(lease.worker.act_slot, lease.slot, code)
+            failure = lease.worker.call(lease.worker.act_webshop_slot if lease.task_id and
+                                        lease.task_id.startswith("webshop/") else lease.worker.act_slot,
+                                        lease.slot, code)
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
         error = None

@@ -43,6 +43,22 @@ def test_guard_refuses_reserved_test_tasks():
     v2_env.guard_task(TASK)  # train split passes
 
 
+def test_webshop_guard_refuses_generalization_and_test_splits():
+    import json
+    from pathlib import Path
+
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "manifests/v2_webshop_tasks.json").read_text())
+    train = f"webshop/goal{manifest['train'][0]['task_id']}"
+    validation = f"webshop/goal{manifest['validation'][0]['task_id']}"
+    generalization = manifest["generalization_test"][0]["task_id"]
+    v2_env.guard_task(train)
+    v2_env.guard_task(validation, "validation")
+    with pytest.raises(EnvError, match="generalization_test"):
+        v2_env.guard_task(f"webshop/goal{generalization}", "generalization_test")
+    with pytest.raises(EnvError, match="test-split"):
+        v2_env.guard_task(train, "test")
+
+
 def test_local_worker_reads_multi_line_responses(tmp_path, monkeypatch):
     script = tmp_path / "fake_worker.py"
     script.write_text(FAKE_WORKER)
@@ -103,6 +119,59 @@ def test_remote_episode_matches_the_loop_contract(monkeypatch):
     assert act[0]["terminated"] is True
     assert transport == "remote"
     assert browser.slots == {}                 # released: the slot is back in the pool
+
+
+def test_remote_webshop_episode_preserves_fractional_native_reward():
+    import json
+    from pathlib import Path
+
+    index = json.loads((Path(__file__).resolve().parents[1] / "manifests/v2_webshop_tasks.json").read_text())["train"][0]["task_id"]
+    task = f"webshop/goal{index}"
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            first = await env.reset(task, 7, "train")
+            result = await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+            return first, result
+
+        first, result = _run(go())
+    assert first[0]["goal"].startswith("Buy one product")
+    assert result == [{"type": "result", "reward": 0.375, "terminated": True, "truncated": False}]
+
+
+def test_remote_webshop_server_serves_validation_split_for_evaluation():
+    import json
+    from pathlib import Path
+
+    index = json.loads((Path(__file__).resolve().parents[1] / "manifests/v2_webshop_tasks.json").read_text())["validation"][0]["task_id"]
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            first = await env.reset(f"webshop/goal{index}", 7, "validation")
+            stopped = await env.request({"kind": "stop"})
+            await env.close()
+            return first, stopped
+
+        first, stopped = _run(go())
+    assert first[0]["goal"].startswith("Buy one product")
+    assert stopped[0]["truncated"] is True
+
+
+def test_remote_webshop_server_refuses_human_test_split_even_if_client_is_bypassed():
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            with pytest.raises(EnvError, match="HTTP 403"):
+                await env._acall("POST", env._lease_path("reset"),
+                                 {"request_id": "server-refusal-001", "task_id": "webshop/goal0",
+                                  "seed": 7, "split": "test"})
+            await env.close()
+
+        _run(go())
 
 
 def test_remote_action_error_keeps_the_episode_going():

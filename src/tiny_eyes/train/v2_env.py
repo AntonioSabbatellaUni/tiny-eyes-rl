@@ -46,14 +46,29 @@ from tiny_eyes.train.episode import EnvError
 REPO = Path(__file__).resolve().parents[3]
 SCREEN = REPO / "scripts/v2/miniwob_screen.py"
 MANIFEST = REPO / "manifests/v2_miniwob_tasks.json"
+WEBSHOP_MANIFEST = REPO / "manifests/v2_webshop_tasks.json"
 TERMINAL_TYPES = ("observation", "result", "tool_result")
 READ_TIMEOUT_S = float(os.environ.get("TINY_EYES_V2_ENV_TIMEOUT_S", "180"))
 
 _local_sem: asyncio.Semaphore | None = None
 
 
-def guard_task(task: str) -> None:
+def guard_task(task: str, split: str = "train") -> None:
     """Reserved test-split tasks are refused by the trainer, whatever the dataset says."""
+    if task.startswith("webshop/"):
+        if split not in {"train", "validation"}:
+            raise EnvError(f"refusing WebShop {split}-split task {task}")
+        if not WEBSHOP_MANIFEST.exists():
+            raise EnvError("WebShop task manifest is missing")
+        try:
+            idx = int(task.split("/", 1)[1].removeprefix("goal"))
+        except (IndexError, ValueError):
+            raise EnvError(f"invalid WebShop goal task {task!r}") from None
+        allowed = {int(item["task_id"]) for item in
+                   json.loads(WEBSHOP_MANIFEST.read_text()).get(split, [])}
+        if idx not in allowed:
+            raise EnvError(f"refusing WebShop goal {idx} outside the {split} split")
+        return
     if not MANIFEST.exists():
         return
     test_tasks = {item["task_id"] for item in json.loads(MANIFEST.read_text()).get("test", [])}
@@ -125,8 +140,10 @@ class LocalWorkerEnv:
             if message.get("type") in TERMINAL_TYPES:
                 return messages
 
-    async def reset(self, task: str, seed: int) -> list[dict]:
-        guard_task(task)
+    async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
+        guard_task(task, split)
+        if task.startswith("webshop/"):
+            raise EnvError("WebShop requires the remote lease environment")
         return await self.request({"task": task, "seed": int(seed)})
 
     async def close(self) -> None:
@@ -209,12 +226,12 @@ class RemoteEnv:
                                    {"rollout_id": self.rollout_id, "request_id": uuid.uuid4().hex})
         self.lease_id = str(out["lease_id"])
 
-    async def reset(self, task: str, seed: int) -> list[dict]:
-        guard_task(task)
+    async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
+        guard_task(task, split)
         if self.lease_id is None:
             await self.open()
         out, _ = await self._acall("POST", self._lease_path("reset"), {
-            "request_id": uuid.uuid4().hex, "task_id": task, "seed": int(seed)})
+            "request_id": uuid.uuid4().hex, "task_id": task, "seed": int(seed), "split": split})
         self._take(out)
         self.steps = 0
         self.reward, self.terminated, self.over = 0.0, False, False

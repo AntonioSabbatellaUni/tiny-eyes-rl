@@ -59,19 +59,32 @@ def test_no_variance_tasks_are_dropped_and_mixture_is_50_35_15_when_all_admitted
     assert sum(t["weight"] for t in m["tasks"]) == pytest.approx(1.0, abs=1e-4)
 
 
-def test_webshop_blocked_when_not_trainable_and_its_share_is_reallocated_to_miniwob():
+def test_webshop_can_be_marked_unavailable_and_its_share_reallocated_to_miniwob():
     screened = {
         "miniwob": {"browsergym/miniwob.a": {"family": "a", "rollouts": 8, "success_rate": .5,
                                              "groups": {"all_success": 0, "all_fail": 0, "mixed": 1}}},
         "webshop": {"webshop/goal0": {"family": "webshop/goal0", "rollouts": 8, "success_rate": .5,
                                       "groups": {"all_success": 0, "all_fail": 0, "mixed": 1}}},
     }
-    m = cur.build_manifest(screened, run="t", created="2026-11-24")  # default trainable = MiniWoB
+    m = cur.build_manifest(screened, run="t", created="2026-11-24", trainable=("miniwob",))
     status = {t["task"]: t["status"] for t in m["tasks"]}
     assert status["webshop/goal0"] == "blocked"
     assert m["achieved_mix"] == {"miniwob": 1.0, "webshop": 0.0, "webarena": 0.0}
     assert m["reallocated_from"] == {"webshop": 0.35, "webarena": 0.15}
     assert m["tasks"][0]["weight"] == pytest.approx(1.0)
+
+
+def test_default_trainable_mix_admits_webshop_and_reallocates_only_webarena():
+    screened = {
+        "miniwob": {"browsergym/miniwob.a": {"family": "a", "rollouts": 8, "success_rate": .5,
+                                             "groups": {"all_success": 0, "all_fail": 0, "mixed": 1}}},
+        "webshop": {"webshop/goal8": {"family": "webshop/goal8", "rollouts": 8, "success_rate": .5,
+                                       "groups": {"all_success": 0, "all_fail": 0, "mixed": 1}}},
+    }
+    manifest = cur.build_manifest(screened, run="t", created="2026-11-24")
+    assert manifest["achieved_mix"]["miniwob"] == pytest.approx(0.50 / 0.85, abs=1e-4)
+    assert manifest["achieved_mix"]["webshop"] == pytest.approx(0.35 / 0.85, abs=1e-4)
+    assert manifest["reallocated_from"] == {"webarena": 0.15}
 
 
 def test_webarena_without_mixed_groups_is_eval_only_and_never_trained():

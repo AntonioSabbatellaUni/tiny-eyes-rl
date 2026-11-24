@@ -136,11 +136,13 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
 
         info = kwargs.get("extra_info") or {}
         task = info.get("task", self.task)
+        env_type = info.get("env_type", "webshop" if task.startswith("webshop/") else "miniwob")
+        split = info.get("split", "train")
         seed = int(info["seed"])
         raw_policy = info.get("screenshot_policy", self.screenshot_policy)
         policy = resolve_policy(raw_policy)
-        screenshots = policy != "none"
-        initial = policy == "initial+on_demand"
+        screenshots = policy != "none" and env_type != "webshop"
+        initial = policy == "initial+on_demand" and env_type != "webshop"
         if initial and self.max_screenshots < 1:  # an episode may override the policy, not the budget
             raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         request_id = uuid4().hex
@@ -154,7 +156,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         actions: list[dict] = []
         extra: dict = {}
         try:
-            obs = _observation(await env.reset(task, seed))
+            obs = _observation(await env.reset(task, seed, split))
             first_image = None
             if initial:  # the automatic screenshot: counted as a request and as a delivered image
                 shot_msgs = await env.request({"kind": "screenshot"})
@@ -163,7 +165,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 screenshot_requests += 1
                 screenshots_delivered += 1
             st = _Traj(prompt_ids=[], messages=[
-                {"role": "system", "content": system_prompt(policy)},
+                {"role": "system", "content": _environment_prompt(policy, env_type)},
                 {"role": "user", "content": _user_content(obs, first_image)},
             ], image_data=[first_image] if first_image is not None else [])
             st.prompt_ids = await self.ct_build_initial_tokens(st.messages)
@@ -293,7 +295,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             if result.get("error"):
                 raise EnvError(f"BrowserGym worker error: {result['error']}")
             reward = float(result.get("reward", reward))
-            if raw_policy == "required" and screenshots_delivered != 1:
+            if raw_policy == "required" and env_type != "webshop" and screenshots_delivered != 1:
                 raise RuntimeError("expected one policy-requested image to reach the model, "
                                    f"got {screenshots_delivered}")
 
@@ -318,7 +320,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                               "screenshot_requests": screenshot_requests,
                               "screenshots_delivered": screenshots_delivered,
                               "env_transport": env.transport,
-                              "reward_provenance": "native BrowserGym worker"},
+                              "env_type": env_type, "split": split,
+                              "reward_provenance": ("native WebShop purchase reward" if env_type == "webshop"
+                                                    else "native BrowserGym worker")},
             )
         finally:
             await env.close()
@@ -326,6 +330,17 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
 
 def _parse_safe_reply(reply: str, tree: str) -> str | None:
     return parse_reply(reply, tree)
+
+
+def _environment_prompt(policy: str, env_type: str) -> str:
+    prompt = system_prompt("none" if env_type == "webshop" else policy)
+    if env_type == "webshop":
+        prompt = prompt.replace("native BrowserGym BID action", "native BID action")
+        start = prompt.index("Allowed action forms:")
+        end = prompt.index("Never combine actions.", start) + len("Never combine actions.")
+        prompt = (prompt[:start] + "Allowed action forms: click('BID'), fill('BID', 'text'). "
+                  "Never combine actions." + prompt[end:])
+    return prompt
 
 
 def _user_prompt(obs: dict, error: str | None = None) -> str:

@@ -1,4 +1,4 @@
-"""Create veRL rows for the v2 pilot's MiniWoB tasks.
+"""Create veRL rows for the v2 pilot's mixed MiniWoB/WebShop curriculum.
 
   make_dataset.py OUT_DIR                       train = manifests/v2_miniwob_tasks.json train list (default)
   make_dataset.py OUT_DIR --curriculum PATH     train = status "train" tasks of a curriculum manifest
@@ -19,13 +19,17 @@ MANIFEST = ROOT / "manifests/v2_miniwob_tasks.json"
 PROPOSED = ROOT / "manifests/v2_miniwob_tasks.proposed.json"
 
 
+def env_of(task: str) -> str:
+    return task.split("/", 1)[0] if task.startswith(("webshop/", "webarena/")) else "miniwob"
+
+
 def build_rows(tasks: list[str], seeds: range, split: str) -> list[dict]:
     return [
         {
             "data_source": task,
             "agent_name": "tiny_eyes_v2",
             "prompt": [{"role": "user", "content": f"{task} seed {seed}"}],
-            "extra_info": {"task": task, "seed": seed, "split": split,
+            "extra_info": {"task": task, "env_type": env_of(task), "seed": seed, "split": split,
                            "prompt_version": "browsergym-bid-v1", "index": seed},
         }
         for task in tasks for seed in seeds
@@ -50,6 +54,7 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(MANIFEST.read_text())
+    webshop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
     proposed = json.loads(PROPOSED.read_text()) if PROPOSED.exists() else {}
     val_tasks = [item["task_id"] for item in manifest["validation"]]
     test_tasks = test_families(manifest, proposed)
@@ -57,14 +62,25 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
     val_seeds = int(os.environ.get("TINY_EYES_V2_VAL_SEEDS", "24"))
     if curriculum:
         cur = json.loads(Path(curriculum).read_text())
-        weights = {t["task"]: t["weight"] for t in cur["tasks"] if t["status"] == "train"}
+        train_entries = [t for t in cur["tasks"] if t["status"] == "train"]
+        weights = {t["task"]: t["weight"] for t in train_entries}
         if not weights:
             raise SystemExit(f"curriculum {curriculum} has no train task")
         train_tasks = sorted(weights)
+        if any(t.startswith("webarena/") for t in train_tasks):
+            raise SystemExit("refused: WebArena tasks are eval-only")
+        invalid_env = [t["task"] for t in train_entries
+                       if t.get("env", env_of(t["task"])) != env_of(t["task"])]
+        if invalid_env:
+            raise SystemExit(f"refused: curriculum env type mismatch: {invalid_env}")
         if set(train_tasks) & test_tasks:
             raise SystemExit(f"refused: test family in curriculum train list: {set(train_tasks) & test_tasks}")
         if set(train_tasks) & set(val_tasks):
             raise SystemExit("refused: validation family in curriculum train list")
+        webshop_train = {f"webshop/goal{e['task_id']}" for e in webshop["train"]}
+        bad_webshop = {t for t in train_tasks if t.startswith("webshop/")} - webshop_train
+        if bad_webshop:
+            raise SystemExit(f"refused: non-train WebShop goals in curriculum: {sorted(bad_webshop)}")
         train_rows = weighted_rows(weights, train_seeds * len(weights))
         source = f"curriculum {cur['run']} ({len(weights)} tasks, weights {cur['achieved_mix']})"
     else:
@@ -78,7 +94,8 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
     train, val = pd.DataFrame(train_rows), pd.DataFrame(val_rows)
     train.to_parquet(root / "train.parquet")
     val.to_parquet(root / "val.parquet")
-    print(f"train={len(train)} val={len(val)} source={source} tasks={','.join(train_tasks)} "
+    counts = {env: sum(env_of(t) == env for t in train_tasks) for env in ("miniwob", "webshop")}
+    print(f"train={len(train)} val={len(val)} source={source} env_tasks={counts} tasks={','.join(train_tasks)} "
           f"val_tasks={','.join(val_tasks)} test_tasks_excluded={len(test_tasks)}")
 
 

@@ -67,6 +67,8 @@ def test_webshop_request_mapping():
 
 def test_final_answer_and_retrieved_data():
     assert final_answer("thinking\nsend_msg_to_user('[6]')") == "[6]"
+    assert final_answer("send_msg_to_user \"5\"") == "5"
+    assert final_answer("send_msg_to_user('Ava Brown')") == "Ava Brown"
     assert final_answer("click('3')") is None
     assert retrieved_data("[6]") == [6]
     assert retrieved_data("36.39") == [36.39]

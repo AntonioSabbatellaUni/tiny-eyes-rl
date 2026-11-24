@@ -25,10 +25,10 @@ from typing import Iterable, Mapping
 
 ENVS = ("miniwob", "webshop", "webarena")
 TARGET_MIX = {"miniwob": 0.50, "webshop": 0.35, "webarena": 0.15}
-# What the GRPO loop can train today: src/tiny_eyes/train/v2_agent_loop.py + v2_env.py are MiniWoB only.
-TRAINABLE = ("miniwob",)
+# What the v2 GRPO loop can train today; WebArena stays evaluation-only by policy.
+TRAINABLE = ("miniwob", "webshop")
 NOT_TRAINABLE_REASON = {
-    "webshop": "training loop has no WebShop environment (train/v2_agent_loop.py is MiniWoB-only)",
+    "webshop": "WebShop environment is unavailable",
     "webarena": "eval-only by policy: WebArena-Verified is the scoring set, no training pool",
 }
 
