@@ -21,16 +21,15 @@ from pathlib import Path
 _repo = Path(__file__).resolve().parents[2] if len(Path(__file__).resolve().parents) > 2 else None
 sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
-from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, parse_reply, user_message
+from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, SYSTEM, parse_reply,
+                                 user_message)
 
-TASK_SPLITS = {
-    "browsergym/miniwob.click-button": "train",
-    "browsergym/miniwob.enter-text": "train",
-    "browsergym/miniwob.login-user": "train",
-    "browsergym/miniwob.form-sequence": "validation",
-    "browsergym/miniwob.click-dialog": "validation",
-    "browsergym/miniwob.click-tab": "test",
-}
+# Split membership comes from the manifest so every reserved test family is refused,
+# not just the ones listed in a local dict.
+MANIFEST = _repo / "manifests" / "v2_miniwob_tasks.json" if _repo else None
+_manifest = json.loads(MANIFEST.read_text()) if MANIFEST and MANIFEST.exists() else {}
+TASK_SPLITS = {entry["task_id"]: split for split in ("train", "validation", "test")
+               for entry in _manifest.get(split, [])}
 
 
 @contextmanager
@@ -149,6 +148,7 @@ def _run(checkpoint: str, output: str, group_size: int, seeds: list[int], max_st
     model = AutoModelForImageTextToText.from_pretrained(
         checkpoint, dtype=torch.bfloat16, local_files_only=True
     ).to("mps").eval()
+    stop_ids = sorted({processor.tokenizer.convert_tokens_to_ids(t) for t in CHAT_STOP_TOKENS})
 
     def generate(messages: list[dict]) -> tuple[str, int]:
         batch = processor.apply_chat_template(messages, tokenize=True, return_dict=True,
@@ -156,7 +156,7 @@ def _run(checkpoint: str, output: str, group_size: int, seeds: list[int], max_st
                                               enable_thinking=False).to(model.device)
         with torch.inference_mode():
             out = model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
-                                 max_new_tokens=max_new_tokens)
+                                 max_new_tokens=max_new_tokens, eos_token_id=stop_ids)
         text = processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=True)
         return text.strip(), int(out.shape[1] - batch.input_ids.shape[1])
 
@@ -298,6 +298,8 @@ def main() -> None:
     else:
         if any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
             parser.error("test-split tasks are reserved and cannot be screened")
+        if not _manifest:
+            parser.error(f"manifest not found, refusing to screen without split guard: {MANIFEST}")
         _run(args.checkpoint, args.output, args.group_size, args.seeds,
              args.max_steps, args.max_new_tokens, args.tasks)
 
