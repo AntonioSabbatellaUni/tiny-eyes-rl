@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -31,11 +32,13 @@ from tiny_eyes.v2_rollouts import final_answer, retrieved_data  # noqa: E402
 from webarena_smoke import BASE, SHELL, login  # noqa: E402
 
 TASKS_JSON = ROOT / "runs" / "v2-wa" / "source" / "tasks.json"
-RUN_ROOT = ROOT / "runs" / "v2-wa" / "rollouts"
+TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
+# TINY_EYES_WA_RUN_ROOT: per-label output root (the native evaluator reads eval_result.json from it)
+RUN_ROOT = Path(os.environ.get("TINY_EYES_WA_RUN_ROOT") or ROOT / "runs" / "v2-wa" / "rollouts")
 DEFAULT_TASKS = "11,41,62,77,94,112,184,199"
 HISTORY_EXCHANGES = 3
-GOAL_SUFFIX = ("\nWhen you have the final answer, reply with exactly "
-               "send_msg_to_user('<answer>') and nothing else.")
+GOAL_SUFFIX = ("\nWhen you have the answer, reply with one line that calls send_msg_to_user "
+               "with your answer as a single quoted string argument, and nothing else.")
 START = BASE + "/admin/admin/dashboard/"
 
 # Runs in the page: assigns data-bid to each visible interactive node and returns the tree.
@@ -118,7 +121,7 @@ def run_episode(browser, task: dict, sample: int, sample_seed: int, sampler,
     goal = task["intent"] + GOAL_SUFFIX
     episode = {"env": "webarena-verified/shopping_admin", "task_id": tid,
                "split": "eval_only", "sample": sample, "prompt_version": PROMPT_VERSION,
-               "sample_seed": sample_seed, "temperature": 0.8, "top_p": 0.95, "goal": goal,
+               "sample_seed": sample_seed, "temperature": TEMPERATURE, "top_p": 0.95, "goal": goal,
                "decisions": [], "invalid": 0, "answer": None, "terminal_reason": None}
     history: list[dict] = []
     error = None
@@ -196,6 +199,7 @@ def main() -> None:
                     help="OpenAI-compatible model server, e.g. http://host.internal:8100/v1 "
                          "(scripts/v2/model_server_up.sh). Token from TINY_EYES_MODEL_TOKEN.")
     ap.add_argument("--model-name", default=None, help="served model id (default: discovered)")
+    ap.add_argument("--temperature", type=float, default=0.8)
     ap.add_argument("--tasks", default=DEFAULT_TASKS)
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--max-decisions", type=int, default=15)
@@ -205,7 +209,10 @@ def main() -> None:
     task_ids = [int(x) for x in args.tasks.split(",")]
     tasks = [source[t] for t in task_ids]
     from rollout_model import make_sampler
-    sampler = make_sampler(args.checkpoint, model_url=args.model_url, model_name=args.model_name)
+    global TEMPERATURE
+    TEMPERATURE = args.temperature
+    sampler = make_sampler(args.checkpoint, model_url=args.model_url, model_name=args.model_name,
+                           temperature=args.temperature)
     out = ROOT / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p, out.open("w") as f:

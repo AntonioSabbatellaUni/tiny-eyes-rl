@@ -1,14 +1,22 @@
-"""Create veRL rows for on-demand screenshot pilot MiniWoB tasks."""
+"""Create veRL rows for the v2 pilot's MiniWoB tasks.
+
+  make_dataset.py OUT_DIR                       train = manifests/v2_miniwob_tasks.json train list (default)
+  make_dataset.py OUT_DIR --curriculum PATH     train = status "train" tasks of a curriculum manifest
+                                                (manifests/v2_curriculum_<run>.json, scripts/v2/curriculum_manifest.py),
+                                                rows split by sampling weight: the same total as the default.
+Test families are refused in both modes (checked against the official and the proposed manifest).
+"""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
 from pathlib import Path
 
-import pandas as pd
-
-MANIFEST = Path(__file__).resolve().parents[2] / "manifests/v2_miniwob_tasks.json"
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = ROOT / "manifests/v2_miniwob_tasks.json"
+PROPOSED = ROOT / "manifests/v2_miniwob_tasks.proposed.json"
 
 
 def build_rows(tasks: list[str], seeds: range, split: str) -> list[dict]:
@@ -24,24 +32,59 @@ def build_rows(tasks: list[str], seeds: range, split: str) -> list[dict]:
     ]
 
 
-def main(out_dir: str) -> None:
+def weighted_rows(weights: dict[str, float], total: int) -> list[dict]:
+    """Rows per task proportional to its weight; total rows ~= total (at least one per task)."""
+    norm = sum(weights.values())
+    rows: list[dict] = []
+    for task, w in sorted(weights.items()):
+        n = max(1, round(total * w / norm))
+        rows += build_rows([task], range(n), "train")
+    return rows
+
+
+def test_families(*manifests: dict) -> set[str]:
+    return {item["task_id"] for m in manifests for item in m.get("test", [])}
+
+
+def main(out_dir: str, curriculum: str | None = None) -> None:
     root = Path(out_dir)
     root.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(MANIFEST.read_text())
-    train_tasks = [item["task_id"] for item in manifest["train"]]
+    proposed = json.loads(PROPOSED.read_text()) if PROPOSED.exists() else {}
     val_tasks = [item["task_id"] for item in manifest["validation"]]
-    test_tasks = {item["task_id"] for item in manifest["test"]}
-    assert not (set(train_tasks) & set(val_tasks) or set(train_tasks) & test_tasks
-               or set(val_tasks) & test_tasks)
+    test_tasks = test_families(manifest, proposed)
     train_seeds = int(os.environ.get("TINY_EYES_V2_TRAIN_SEEDS", "128"))
     val_seeds = int(os.environ.get("TINY_EYES_V2_VAL_SEEDS", "24"))
-    train = pd.DataFrame(build_rows(train_tasks, range(train_seeds), "train"))
-    val = pd.DataFrame(build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation"))
+    if curriculum:
+        cur = json.loads(Path(curriculum).read_text())
+        weights = {t["task"]: t["weight"] for t in cur["tasks"] if t["status"] == "train"}
+        if not weights:
+            raise SystemExit(f"curriculum {curriculum} has no train task")
+        train_tasks = sorted(weights)
+        if set(train_tasks) & test_tasks:
+            raise SystemExit(f"refused: test family in curriculum train list: {set(train_tasks) & test_tasks}")
+        if set(train_tasks) & set(val_tasks):
+            raise SystemExit("refused: validation family in curriculum train list")
+        train_rows = weighted_rows(weights, train_seeds * len(weights))
+        source = f"curriculum {cur['run']} ({len(weights)} tasks, weights {cur['achieved_mix']})"
+    else:
+        train_tasks = [item["task_id"] for item in manifest["train"]]
+        assert not (set(train_tasks) & set(val_tasks) or set(train_tasks) & test_tasks
+                    or set(val_tasks) & test_tasks)
+        train_rows = build_rows(train_tasks, range(train_seeds), "train")
+        source = "manifests/v2_miniwob_tasks.json train list"
+    val_rows = build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation")
+    import pandas as pd  # only here: the checks above must run without pandas (tests, dry runs)
+    train, val = pd.DataFrame(train_rows), pd.DataFrame(val_rows)
     train.to_parquet(root / "train.parquet")
     val.to_parquet(root / "val.parquet")
-    print(f"train={len(train)} val={len(val)} tasks={','.join(train_tasks)} "
+    print(f"train={len(train)} val={len(val)} source={source} tasks={','.join(train_tasks)} "
           f"val_tasks={','.join(val_tasks)} test_tasks_excluded={len(test_tasks)}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "data/v2")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("out_dir", nargs="?", default="data/v2")
+    ap.add_argument("--curriculum")
+    a = ap.parse_args()
+    main(a.out_dir, a.curriculum)

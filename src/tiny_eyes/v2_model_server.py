@@ -285,13 +285,17 @@ class MLXEngine:
         from mlx_vlm.utils import load_model
         from transformers import AutoProcessor
 
+        from mlx_vlm.utils import load_processor
+
         self.mx = mx
         self.checkpoint, self.mlx_path = checkpoint, mlx_path
-        self.processor = AutoProcessor.from_pretrained(checkpoint, local_files_only=True)
+        # the processor exactly as mlx_vlm builds it (streaming detokenizer, stop criteria)
+        tokenizer = AutoProcessor.from_pretrained(checkpoint, local_files_only=True).tokenizer
+        self.stop_ids = sorted({tokenizer.convert_tokens_to_ids(t) for t in CHAT_STOP_TOKENS})
+        self.processor = load_processor(Path(checkpoint), eos_token_ids=self.stop_ids)
         self.tokenizer = self.processor.tokenizer
         self.config = json.loads((Path(mlx_path) / "config.json").read_text())
         self.model = load_model(Path(mlx_path))
-        self.stop_ids = sorted({self.tokenizer.convert_tokens_to_ids(t) for t in CHAT_STOP_TOKENS})
 
     def generate(self, req: ChatRequest) -> list[Completion]:
         from io import BytesIO

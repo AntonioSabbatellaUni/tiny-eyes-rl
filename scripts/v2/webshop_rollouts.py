@@ -19,6 +19,8 @@ import time
 import urllib.parse
 from pathlib import Path
 
+TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, select_action, user_message  # noqa: E402
@@ -41,7 +43,7 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
     goal = f"Buy one product that matches this instruction: {instruction}"
     episode = {"env": "webshop-small", "task_id": index, "split": split,
                "sample": sample, "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
-               "temperature": 0.8, "top_p": 0.95, "instruction": instruction, "decisions": [],
+               "temperature": TEMPERATURE, "top_p": 0.95, "instruction": instruction, "decisions": [],
                "invalid": 0, "reward": 0.0, "terminal_reason": None}
     history: list[dict] = []
     error = None
@@ -114,12 +116,16 @@ def main() -> None:
     ap.add_argument("--samples", type=int, default=8)
     ap.add_argument("--max-decisions", type=int, default=10)
     ap.add_argument("--out", default="results/v2/webshop_rollouts.jsonl")
+    ap.add_argument("--temperature", type=float, default=0.8)
     args = ap.parse_args()
+    global TEMPERATURE
+    TEMPERATURE = args.temperature
     manifest = json.loads(Path(args.manifest).read_text())
     indices = ([int(x) for x in args.indices.split(",")] if args.indices
                else [e["task_id"] for e in manifest[args.split]])
     from rollout_model import make_sampler
-    sampler = make_sampler(args.checkpoint, model_url=args.model_url, model_name=args.model_name)
+    sampler = make_sampler(args.checkpoint, model_url=args.model_url, model_name=args.model_name,
+                           temperature=args.temperature)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w") as f:

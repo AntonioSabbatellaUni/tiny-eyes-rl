@@ -264,7 +264,8 @@ def _browser_worker() -> None:
             env.close()
 
 
-def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int):
+def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
+                    temperature: float = 0.8):
     """Sampler against the shared M5 model server (scripts/v2/model_server_up.sh), no torch here.
 
     Thin wrapper over tiny_eyes.v2_model_client: the same decode settings and the action seed
@@ -276,7 +277,7 @@ def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int):
     client = ModelClient(base_url, model=model_name, api_key=api_key_from_env())
 
     def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int]:
-        choice = client.chat(messages, max_tokens=max_new_tokens, temperature=0.8, top_p=0.95,
+        choice = client.chat(messages, max_tokens=max_new_tokens, temperature=temperature, top_p=0.95,
                              seed=seed, enable_thinking=False).choices[0]
         return choice.text.strip(), choice.generated_tokens
 
@@ -286,12 +287,13 @@ def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int):
 def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int], max_steps: int,
          max_new_tokens: int, tasks: list[str], env_url: str | None = None,
          screenshot_policy: str = "initial+on_demand", model_url: str | None = None,
-         model_name: str | None = None, worker_mode: str = "docker") -> None:
+         model_name: str | None = None, worker_mode: str = "docker",
+         temperature: float = 0.8) -> None:
     from PIL import Image
 
     if model_url:  # the shared model server: no torch on this host
         torch = None
-        generate, served_model = _http_generator(model_url, model_name, max_new_tokens)
+        generate, served_model = _http_generator(model_url, model_name, max_new_tokens, temperature)
         generator_name = "model_server"
     else:
         import torch
@@ -339,7 +341,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                                "split": TASK_SPLITS.get(task, "unassigned"),
                                "transport": transport_name,
                                "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
-                               "temperature": 0.8, "top_p": 0.95,
+                               "temperature": temperature if model_url else 0.8, "top_p": 0.95,
                                "generator": generator_name, "served_model": served_model,
                                "actions": [],
                                "screenshots": [], "start_time": time.time()}
@@ -508,20 +510,28 @@ def main() -> None:
                              "process: run the browser in this interpreter (inside a tey-* "
                              "container on the 2019 Mac, which has the env stack and no docker).")
     parser.add_argument("--browser-worker", action="store_true")
+    parser.add_argument("--purpose", choices=["screen", "eval"], default="screen",
+                        help="screen (default): training candidates, test split refused. eval: frozen "
+                             "evaluation, test split only.")
+    parser.add_argument("--temperature", type=float, default=0.8,
+                        help="sampling temperature for --model-url (eval uses 0: greedy)")
     args = parser.parse_args()
     if args.browser_worker:
         _browser_worker()
     elif not args.checkpoint and not args.model_url:
         parser.error("checkpoint path or --model-url required")
     else:
-        if any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
-            parser.error("test-split tasks are reserved and cannot be screened")
+        if args.purpose == "screen" and any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
+            parser.error("test-split tasks are reserved and cannot be screened (use --purpose eval)")
+        if args.purpose == "eval" and any(TASK_SPLITS.get(t) != "test" for t in args.tasks):
+            parser.error("--purpose eval runs the MiniWoB test split only (manifests/v2_miniwob_tasks.json)")
         if not _manifest:
             parser.error(f"manifest not found, refusing to screen without split guard: {MANIFEST}")
         _run(args.checkpoint, args.output, args.group_size, args.seeds,
              args.max_steps, args.max_new_tokens, args.tasks, env_url=args.env_url,
              model_url=args.model_url, model_name=args.model_name,
-             screenshot_policy=args.screenshot_policy, worker_mode=args.worker)
+             screenshot_policy=args.screenshot_policy, worker_mode=args.worker,
+             temperature=args.temperature)
 
 
 if __name__ == "__main__":

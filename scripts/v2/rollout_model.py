@@ -45,7 +45,7 @@ class Sampler:
 
 
 def make_sampler(checkpoint: str | None, model_url: str | None = None,
-                 model_name: str | None = None):
+                 model_name: str | None = None, temperature: float = 0.8):
     """A sampler with the rollout contract: (messages, seed) -> (reply, generated, prompt).
 
     model_url (e.g. http://localhost:8100/v1 on the 2019 Mac): the shared model server, bearer token
@@ -53,7 +53,8 @@ def make_sampler(checkpoint: str | None, model_url: str | None = None,
     """
     if model_url:
         from tiny_eyes.v2_model_client import ModelClient, RemoteSampler, api_key_from_env
-        return RemoteSampler(ModelClient(model_url, model=model_name, api_key=api_key_from_env()))
+        return RemoteSampler(ModelClient(model_url, model=model_name, api_key=api_key_from_env()),
+                             temperature=temperature)
     if not checkpoint:
         raise SystemExit("checkpoint path or --model-url required")
     return Sampler(checkpoint)

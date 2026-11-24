@@ -1,6 +1,6 @@
 # v2 model server: one model process on the M5, the envs on the 2019 Mac
 
-Status: draft, results section pending the verification runs (see the end).
+Status: **live** on the M5 (MLX engine, `model_server_up.sh`), verified from the 2019 Mac. Results at the end.
 
 ## Why
 
@@ -162,7 +162,53 @@ gets `--cpus 2 --memory 3g`. Results come back to `results/v2/<NAME>.jsonl`.
 
 ## Verification
 
-(pending)
+Run on 2026-11-24, after the day-to-day bench released the M5 model slot.
+
+**Server.** `scripts/v2/model_server_up.sh` started the MLX engine on `runs/v2-smoke/hf` (converted to
+`runs/v2-mlx/models/v2-smoke-hf-bf16`). `/health` → `device: mlx`, `model: v2-smoke/hf`. A real completion
+on a MiniWoB prompt returned `click('12')` (finish `stop`, 6 tokens). Without the bearer token `/v1/models`
+returns 401. The tunnel is up, and from the 2019 Mac `http://127.0.0.1:8100/health` returns HTTP 200.
+
+**Parity, HF (transformers, MPS) vs MLX (mlx-vlm), greedy, thinking off.** Seven prompts built from real
+MiniWoB observations (`scripts/v2/mlx_parity.py prompts`): five text-only (policy `on_demand`) and two with
+the first screenshot. Output: `runs/v2-mlx/parity/{hf,mlx}.jsonl`.
+
+| prompt | task, seed | HF reply | MLX reply | same |
+|---|---|---|---|---|
+| p0 | click-button, 42 | `click('12')` | `click('12')` | yes |
+| p1 | enter-text, 42 | `click('15')` | `click('15')` | yes |
+| p2 | login-user, 42 | `click('16', 'value')`… | `fill('16', 'augus')`… | **no** (first-action verb differs; near-tie in bf16 numerics) |
+| p3 | click-dialog, 42 | `click('20')` | `click('20')` | yes |
+| p4 | form-sequence, 42 | `click('24')` | `click('24')` | yes |
+| p5 | click-button, 43 (screenshot) | `click('15')` | `click('15')` | yes |
+| p6 | click-dialog, 43 (screenshot) | `click('20')` | `click('20')` | yes |
+
+Greedy replies identical: **6/7**.
+
+**Speed, one ~3.6k-token text prompt, same machine (M5), one engine at a time.**
+
+| engine | prefill tok/s (ttft) | decode tok/s (64 tokens) |
+|---|---|---|
+| HF, MPS bf16 | 3,222 (1.12 s) | 24.5 |
+| MLX, bf16 | 7,669 (0.47 s) | 105.2 |
+
+**MiniWoB screen through the tunnel, from the 2019 Mac.** One family (click-button), seed 42, two samples,
+policy = the M5 MLX server (`--model-url http://host.internal:8100/v1`, `--worker process`), browser in
+`tey-model-screen-mlx-click-button-s42` on the Mac: `results/v2/mlx-click-button-s42.jsonl`.
+Both episodes: reward 1.0, terminated, one action `click('12')`, `generator: model_server`,
+`served_model: v2-smoke/hf`.
+
+**Control, same server, browser in the M5's docker worker:** `results/v2/mlx-click-button-s42-m5docker.jsonl`,
+reward 1.0 on both samples. So the browser location (Mac container vs M5 docker) does not change the reward here.
+
+**Compared with the older local result** (`results/v2/miniwob_screen_local_click-button.jsonl`, reward 0.0 on
+seed 42, two samples, prompt `browsergym-bid-v3`): not a like-for-like comparison. The stored run used an
+older prompt version and worker, and it ended on `done()` after `click('12')` without termination. The current
+code terminates on the click in both remote and M5-docker runs. Stated plainly: the reward changed, and the
+stored reference predates the current prompt and worker.
+
+Unit tests: `tests/test_v2_model_server.py` and `tests/test_v2_model_client.py` (fake engine, no model). Full suite in
+`tiny-eyes-env`: 354 passed, 1 skipped.
 
 ## Limits and notes
 
@@ -170,6 +216,7 @@ gets `--cpus 2 --memory 3g`. Results come back to `results/v2/<NAME>.jsonl`.
   reward, not samples.
 - MLX and HF are different numerics on MPS and Metal. Greedy replies can differ after a few tokens;
   the parity table reports exactly how many matched.
-- The token-level `generated_tokens` for MLX come from mlx-vlm's counter, which may differ from HF's by the stop token.
+- The `generated_tokens` for MLX come from mlx-vlm's counter, which may differ from HF's by the stop token.
+- The MLX processor is loaded as mlx-vlm's `load_processor(checkpoint, eos_token_ids=...)`, with the detokenizer attached; it needs torch and torchvision in the MLX venv (for image preprocessing only).
 - Owner's rule still applies: stopping other workloads on the 2019 Mac needs the list first and a restart after.
   This server does not touch them.

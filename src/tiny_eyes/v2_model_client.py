@@ -140,8 +140,12 @@ class ModelClient:
         if stop:
             body["stop"] = list(stop)
         data = self._request("POST", "/v1/chat/completions", body)
+        # vLLM (OpenAI schema) has no per-choice generated_tokens: with one choice, usage is exact
+        completion_fallback = int((data.get("usage") or {}).get("completion_tokens", 0)) \
+            if len(data["choices"]) == 1 else 0
         choices = [Choice(text=c["message"]["content"] or "", finish_reason=c["finish_reason"],
-                          generated_tokens=int(c.get("generated_tokens", 0)))
+                          generated_tokens=int(c["generated_tokens"]) if "generated_tokens" in c
+                          else completion_fallback)
                    for c in sorted(data["choices"], key=lambda c: c["index"])]
         return ChatResult(choices=choices, prompt_tokens=int(data["usage"]["prompt_tokens"]))
 

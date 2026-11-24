@@ -127,10 +127,10 @@ def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, c
                 why = "all_success" if row["groups"]["all_success"] and not row["groups"]["all_fail"] else (
                     "all_fail" if row["groups"]["all_fail"] and not row["groups"]["all_success"] else "no groups")
                 row.update(status="dropped_no_variance", reason=f"no mixed group ({why})")
-            elif env == "miniwob" and env in trainable:
-                row.update(status="train", reason=f"{row['groups']['mixed']} mixed group(s)")
-            elif env == "webarena":
+            elif env == "webarena":  # eval-only by policy, whatever `trainable` says
                 row.update(status="eval_only", reason=NOT_TRAINABLE_REASON["webarena"])
+            elif env in trainable:
+                row.update(status="train", reason=f"{row['groups']['mixed']} mixed group(s)")
             else:
                 row.update(status="blocked", reason=NOT_TRAINABLE_REASON.get(env, "env not trainable"))
             tasks.append(row)
