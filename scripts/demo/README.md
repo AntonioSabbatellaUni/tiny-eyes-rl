@@ -316,3 +316,77 @@ repeated `fill(11, "Gabriele d'Annunzio"); click(11); press("Enter")`, identical
 (Mirage cache hits), and termination at decision 6 due to the old 15-action cap. It was not
 rerun because it is expensive and already demonstrates that failure. No original-model
 OFF outcome was supplied; this is not a paired success-rate benchmark.
+
+### Failure-analysis playback (Phase D)
+
+`scripts/demo/playback.py` calls **the same `Demo.agent` loop** as the viewer, with an
+optional recorder and a six-decision cap. It wraps `LLMPolicy._complete` without changing
+prompt construction, budget forcing, transport, or action execution. Each completion's
+exact prompt (including thinking extension and action-generation requests), returned text,
+token count and finish reason are saved. The live app needs no restart for this harness.
+
+Run inside `tiny-eyes-env:latest`, with repo `/app`, `PYTHONPATH=/app/src`,
+`MIRAGE_THREADS=1`, and the remote `~/tiny-eyes-demo/playback` mounted at `/playback`:
+
+```sh
+python scripts/demo/playback.py --task 1 --output /playback
+# After reviewing task 1:
+python scripts/demo/playback.py --task 2 3 4 5 6 --output /playback
+```
+
+For a dedicated worker on the 2019 Mac (the name must be unused):
+
+```sh
+docker run --name tey-demo-playback --cpus 2 --memory 4g --shm-size 1g \
+  -e PYTHONPATH=/app/src -e MIRAGE_THREADS=1 \
+  -v "$HOME/tiny-eyes-demo/repo:/app:ro" \
+  -v "$HOME/tiny-eyes-demo/playback:/playback" -w /app \
+  tiny-eyes-env:latest python scripts/demo/playback.py --task 1 --output /playback
+```
+
+An exited `tey-demo-playback` can be removed by that exact name before creating the next
+worker. Leave the live `tey-demo-app` and native model processes running.
+
+Tasks are Italian Wikipedia, English Wikipedia, DuckDuckGo HTML, DuckDuckGo, example.com,
+and Hacker News. Agents run **sequentially**, original then trained. Before each episode,
+the harness waits for live `/api/status` to report no active run and no maintenance. A user
+can continue using the live app; if a user starts during an episode, the harness pauses
+before its next episode. Model latency can reflect shared-machine contention.
+
+Each timestamped directory contains `manifest.json`, a self-contained `index.html`, and
+`original/` + `trained/record.json`, event journals and per-decision directories. Raw images
+have no annotations; boxed images use viewer colours and ids, with red crosses at resolved
+click/fill coordinates. Before/after URLs/titles, intermediate actions, helper feedback,
+perception/LLM timings and element counts are recorded. Prompt screenshots are at policy
+resolution, 1920×1200 (1280×800 CSS, scale 1.5). Final body text and URL/title reads are
+**evaluation-only DOM helpers** and never enter policy observations. Focused-field DOM
+feedback remains the explicit demo-only helper described above.
+
+The benchmark stops after a decision leaves the task's site family; this is recorded as
+`scope_stop` and limits unrelated navigation/form interactions. This containment rule is
+benchmark-only and is not a proposed scaffolding fix. Success uses the requested final-URL
+criteria with a challenge-page text veto. Human failure tags and notes live on each step
+in `record.json`; after review, rebuild the self-contained HTML with:
+
+```sh
+python scripts/demo/playback.py --render /playback/<run>
+rsync -a 100.82.143.17:tiny-eyes-demo/playback/ runs/demo/playback/
+```
+
+Playback artifacts can include typed text and page contents. They stay in the two specified
+workspaces (`runs/` is gitignored); no artifact is published by this harness.
+
+Every decision also records the **well-formed raw action list/count** (same extractor with
+its cap raised only for analysis), policy-parsed count, and actually attempted count.
+`raw_has_done` and `cap_dropped_done` expose terminal calls lost beyond the existing
+three-action parser cap. Per-action `url_changed` / `post_navigation` and per-decision
+`post_nav_action_count` expose actions that continue after a URL change (including fragment
+changes). `post_nav_mutating_action_count` excludes terminal `done()` and perception-only
+`zoom()`; only this count raises the `post-nav-actions` diagnostic. Derived `diagnostic_tags`
+flag dropped terminal calls and unsafe post-navigation actions mechanically; primary `failure_tag` and notes
+are human judgement. These fields can be rebuilt from existing records by `--render`,
+without rerunning inference. The production parser and navigation behavior are unchanged.
+
+The 2026-11-24 diagnostic and ranked proposals are in
+[the real-site bench report](../../results/2026-11-24_realsite_bench.md). Playback artifacts
+remain gitignored; the report's local links work after syncing `runs/demo/playback/`.

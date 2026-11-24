@@ -99,15 +99,21 @@ class Demo:
                 print(f"RUN {run_id} log error: {exc}", flush=True)
         queue.put_nowait(data)
 
-    async def agent(self, name, cfg, queue, stopped, run_id=None):
+    async def agent(self, name, cfg, queue, stopped, run_id=None, *,
+                    recorder=None, max_decisions=None):
         def emit(kind, **data):
-            self.emit(queue, run_id, dict(agent=name, kind=kind, **data))
+            event_data = dict(agent=name, kind=kind, **data)
+            if recorder is not None:
+                recorder.event(event_data)
+            self.emit(queue, run_id, event_data)
 
         slot = None
         started, steps, reward = time.perf_counter(), 0, 0
         free = cfg['mode'] == 'url'
         enabled = free and cfg['helpers']
         limit = 15 if free else 8
+        if max_decisions is not None:
+            limit = min(limit, max_decisions)
         action_count, point = 0, None
         try:
             options = {'max_steps': 10000 if free else limit}
@@ -126,7 +132,8 @@ class Demo:
                 slot._obs = obs = filter_observation(obs)
             emit('observation', step=0, **observation(obs))
             port = 8091 if name == 'original' else 8092
-            policy = LLMPolicy(os.environ.get(name.upper() + '_LLM_URL',
+            policy_type = recorder.policy if recorder is not None else LLMPolicy
+            policy = policy_type(os.environ.get(name.upper() + '_LLM_URL',
                 f'http://host.docker.internal:{port}/v1'), 'qwen3.5-0.8b', 512, 0)
             variant, fmt = sample_variant(cfg['seed'], True)
             history, done, point, field_note = [], False, None, ''
@@ -135,9 +142,13 @@ class Demo:
                     break
                 steps, begin = step, time.perf_counter()
                 emit('status', text='thinking…', step=step)
-                decision = await asyncio.to_thread(policy.act,
-                    chat_prompt(obs.goal, policy_text(obs, enabled, field_note),
-                                history, variant, fmt, cfg['seed']))
+                prompt = chat_prompt(obs.goal, policy_text(obs, enabled, field_note),
+                                     history, variant, fmt, cfg['seed'])
+                if recorder is not None:
+                    await recorder.begin(step, obs, slot.page, prompt, field_note, history)
+                decision = await asyncio.to_thread(policy.act, prompt)
+                if recorder is not None:
+                    recorder.decision(decision)
                 emit('decision', step=step, thinking=decision.thinking,
                      think_tokens=decision.think_tokens, actions=decision.actions,
                      raw=decision.raw, llm_s=decision.seconds,
@@ -155,7 +166,8 @@ class Demo:
                         break
                     target_elements = slot._ref if j else obs.elements
                     labelled = labelled_action(action, target_elements) if enabled else action
-                    point = click_point(action, target_elements) or point
+                    resolved_point = click_point(action, target_elements)
+                    point = resolved_point or point
                     emit('status', text='perceiving…', step=step)
                     result = await slot.step(action, same_reply=j > 0)
                     obs, done = result.obs, result.done
@@ -167,6 +179,9 @@ class Demo:
                     action_count += 1
                     results.append(dict(action=action, labelled_action=labelled, error=result.error,
                         reward=result.reward if cfg['mode'] == 'miniwob' else None, done=done))
+                    if recorder is not None:
+                        await recorder.action(action, labelled, resolved_point, obs, slot.page,
+                                              result.error)
                     emit('observation', step=step, action=action, error=result.error,
                          **observation(obs, point))
                     if done or result.error:
@@ -180,6 +195,11 @@ class Demo:
                     emit('feedback', step=step, no_change=unchanged, focused_field=field_note,
                          helper_lines=([NO_CHANGE] if unchanged else []) +
                                       ([field_note] if field_note else []))
+                if recorder is not None:
+                    await recorder.end(obs, slot.page, field_note, results,
+                                       time.perf_counter()-begin, decision.seconds, mirage_s)
+                    if recorder.out_of_scope:
+                        stopped.set()
                 emit('step', step=step, results=results, llm_s=decision.seconds,
                      mirage_s=mirage_s, seconds=time.perf_counter()-begin,
                      page_url=slot.page.url if free else None,
@@ -201,7 +221,11 @@ class Demo:
         finally:
             if slot:
                 try:
-                    await slot.close()
+                    try:
+                        if recorder is not None:
+                            await recorder.finish(slot)
+                    finally:
+                        await slot.close()
                 except Exception as exc:
                     emit("error", error=f"Context cleanup: {exc}")
 
