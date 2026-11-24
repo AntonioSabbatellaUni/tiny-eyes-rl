@@ -1,0 +1,1932 @@
+{
+ "name": "v2_webarena_tasks",
+ "source": "runs/v2-wa/source/tasks.json (WebArena-Verified 1.2.3, shopping_admin)",
+ "created": "2026-11-24",
+ "policy": "No task is used for training. WebArena-Verified is the benchmark itself: any task used for GRPO would contaminate its numbers. The 8 rollout tasks in results/v2/2026-11-24_webshop_webarena_rollouts.md are eval-only.",
+ "rollout_tasks": [
+  11,
+  41,
+  62,
+  77,
+  94,
+  112,
+  184,
+  199
+ ],
+ "train": [],
+ "eval_only": [
+  {
+   "task_id": 0,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-1 best-selling product name(s) in 2022",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 1,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-1 best-selling brand name(s) in Quarter 1 2022",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 2,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-1 best-selling product type name(s) in Quarter 1 2022",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 3,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-2 best-selling product name(s) in 2022",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 4,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-3 best-selling product name(s) in Jan 2023",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 5,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-1 best-selling product type name(s) in Jan 2023",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 6,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top-2 best-selling product name(s) in 2023",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 11,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of reviews that our store received so far that mention term \"disappointed\"",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 12,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of reviews that our store received so far that mention term \"satisfied\"",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 13,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of reviews that our store received so far that mention term \"decent\"",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 14,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of reviews that our store received so far that mention term \"not useful\"",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 15,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of reviews that our store received so far that mention term \"best\"",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 41,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top 1 search term(s) in my store",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 42,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top 2 search term(s) in my store",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 43,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top 3 search term(s) in my store",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 62,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get customer email(s) who completed the most number of orders in the entire history",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 63,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get customer email(s) who completed the second most number of orders in the entire history",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 64,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get customer email(s) who have 2 orders in any state in the entire history",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 65,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get customer email(s) who completed the fifth most number of orders in the entire history",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 77,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of Pending reviews amongst all the reviews",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 78,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of Approved reviews amongst all the reviews",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 79,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of Not Approved reviews amongst all the reviews",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 94,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the grand total of invoice 000000001. Return the value as a number (e.g., 10.99) only, without any additional details.",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 95,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the grand total of invoice 000000002. Return the value as a number (e.g., 10.99) only, without any additional details.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 107,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the monthly count of completed orders from May 2022 through December 2022, inclusive. Return a list of objects with keys \"month\" (month name) and \"count\" (a",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 108,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the monthly count of completed orders from January 2023 through May 2023, inclusive. Return a list of objects with keys \"month\" (month name) and \"count\" (as",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 109,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the monthly count of completed orders from Jan to December 2022, inclusive. Return a list of objects with keys \"month\" (month name) and \"count\" (as integer)",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 110,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the monthly count of completed orders from Jan 2022 through Nov 2022, inclusive. Return a list of objects with keys \"month\" (month name) and \"count\" (as int",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 111,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the monthly count of completed orders from Feb 2022 through Nov 2022, inclusive. Return a list of objects with keys \"month\" (month name) and \"count\" (as int",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 112,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Return the customer nickname(s) who gave a rating of 3 stars or below for Circe fleece",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 113,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Return the customer nickname(s) who gave a rating of 3 stars or below for Olivia zip jacket",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 114,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Return the customer nickname(s) who gave a rating of 3 stars or below for Antonia racer tank",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 115,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Return the customer nickname(s) who gave a rating of 3 stars or below for Chloe tank",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 116,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Return the customer nickname(s) who gave a rating of 3 stars or below for tanks products",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 119,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get title and rating for all reviews with 4 stars or above for Antonia Racer Tank. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 120,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get title and rating for all reviews with 4 stars or above for Ana Running Short. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 121,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get title and rating for all reviews with 4 stars or above for Circe hooded fleece. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 122,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get title and rating for all reviews with 4 stars or above for Olivia zip jacket. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 123,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get title and rating for all reviews with 4 stars or above for Circe's products. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 127,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the top 3 search terms that match available products in the store.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 128,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "What's the total number of items sold in the most recent 2 complete orders?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 129,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "What's the total number of items sold in the most recent 4 complete orders?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 130,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "What's the total number of items sold in the most recent 5 complete orders?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 131,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "What's the total number of items sold in the most recent 7 complete orders?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 157,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "View the details of all customers",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 183,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Give me the SKU of the products that have 10 units left",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 184,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Give me the name and color of the products that have 0 units left. Return a list of objects with keys \"name\" and \"color\".",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 185,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Give me the material of the products that have 3 units left",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 186,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Give me the product names and the sizes of the products that have 2-3 units left. Return a list of objects with keys \"name\" and \"size\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 187,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Give me the SKU of the products that have 1-3 units left",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 193,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total payment amount of the last 2 completed orders. Return the value as a number (e.g., 10.99) only, without any additional details.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 194,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total payment amount of the last 5 completed orders. Return the value as a number (e.g., 10.99) only, without any additional details.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 195,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total payment amount of the last 5 pending orders. Return the value as a number (e.g., 10.99) only, without any additional details.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 196,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the payment difference between the last 4 cancelled orders and the last 4 completed orders. Return the value as a number (e.g., 10.99) only, without any add",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 197,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total payment amount of the last 5 non-cancelled orders. Return the value as a number (e.g., 10.99) only, without any additional details.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 198,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer email of the most recent cancelled order.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 199,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the order ID of the newest pending order.",
+   "in_smoke_sample": true,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 200,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the billing name of the oldest complete order.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 201,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer email of the earliest fraud suspect order.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 202,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the date of the most recent cancelled order.Return the date in YYYY-MM-DD format or null if not available, without any additional details",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 203,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the purchase date and order id of the most recent pending order.Return a list of objects with keys \"purchase_date\" (YYYY-MM-DD format or null if not availab",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 204,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the product name and final price (low to high) of the most recent completed order.Return a list of objects with keys \"name\" (product name) and \"price\" (as n",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 208,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer name and email with phone number +1 2058812302. Return a list of objects with keys \"name\" and \"email\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 209,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer name and email with phone number 2137418080. Return a list of objects with keys \"name\" and \"email\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 210,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer name and email with phone number 2065555555. Return a list of objects with keys \"name\" and \"email\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 211,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer name and email with phone number 8015551212. Return a list of objects with keys \"name\" and \"email\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 212,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the customer name and email with phone number 555-229-3326. Return a list of objects with keys \"name\" and \"email\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 213,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the title and rating for all reviews with 3 stars or below for Antonia Racer Tank. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 214,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the title and rating for all reviews with 3 stars or below for Erica Sports Bra. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 215,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the title and rating for all reviews with 3 stars or below for Circe ice fleece. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 216,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the title and rating for all reviews with 3 stars or below for Electra Bra Top. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 217,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the title and rating for all reviews with 3 stars or below for Pursuit Tone Band. Return a list of objects with keys \"title\" and \"rating\".",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 243,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the email address of the customer who is the most unhappy with Circe fleece",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 244,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the email address of the customer who is the most unhappy with Olivia zip jacket",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 245,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the name of the customer who is the most unhappy with Antonia racer tank",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 246,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the name of the customer who is the most unhappy with Chloe tank",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 247,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the email address of the customer who is the most unhappy with the style of Zoe products",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 288,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the email of the customer who has the most cancellations in the history",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 289,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the email address, name, phone number of the customer who has the most cancellations in the history. Return a list of objects with keys \"name\", \"email\", and",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 290,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the product SKUs in the most recent cancelled orders of the customer who has the most cancellations in the history",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 291,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total spend on products in the most recent cancelled orders excluding shipping and handling of the customer who has the most cancellations in the histor",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 292,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "Get the total number of cancellations of the customer who has the most cancellations in the history",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 344,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "How many reviews did our shop receive so far?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 345,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "How many reviews did our shop receive in Apr 2023?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 346,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "How many reviews did our shop receive during 2022?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 347,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "How many reviews did our shop receive from the beginning of the shop?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 348,
+   "split": "eval_only",
+   "task_type": [
+    "retrieve"
+   ],
+   "intent": "How many reviews did our shop receive in May 2023?",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 374,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the Magento Blank theme settings page",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 375,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the Magento Luma theme settings page",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 676,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the list of orders that are suspected of being fraudulent",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 677,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the list of orders that are processing",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 678,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the list of orders that are canceled",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 679,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the list of orders that are completed",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 680,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Go to the list of orders that are on hold",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 704,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the sales order report for for last months (today is March 15, 2023).",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 705,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the sales order report for over the last 45 days (today is March 15, 2023).",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 706,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the refund report for for Q1 (today is March 15, 2023).",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 707,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the sales order report for for last year (today is March 15, 2023).",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 708,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the tax report for for this year (today is March 15, 2023).",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 709,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the orders report from May 1, 2021 to March 31, 2022.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 710,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the shipping report from August 5, 2022 to March 1, 2023.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 711,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the product view report from July 5, 2021 to May 31, 2023.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 712,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the coupons report from May 1, 2021 to May 15, 2023.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  },
+  {
+   "task_id": 713,
+   "split": "eval_only",
+   "task_type": [
+    "navigate"
+   ],
+   "intent": "Show the best sellers report from May 1, 2022 to May 31, 2023.",
+   "in_smoke_sample": false,
+   "reason": "WebArena-Verified benchmark task, read-only; the benchmark is the scoring set, so it is not a GRPO train source"
+  }
+ ],
+ "excluded": [
+  {
+   "task_id": 423,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Set all Hollister shirts to on-sale status",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 453,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Disable Teton pullover hoodie from the site, they are facing some quality issues.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 454,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Disable Ryker Tee Crew Neck from the site, they are facing some quality issues.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 455,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Disable Helios Endurance Tank from the site, they are facing some quality issues.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 456,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Disable Cora Pant from the site, they are facing some quality issues.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 457,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Disable Karmen yoga pants from the site, they are facing some quality issues.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 458,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Reduce the price of the product on the current page by $5",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 459,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Reduce the price of the product on the current page by 10%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 460,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Reduce the price of the product on the current page by 15%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 461,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Increase the price of the product on the current page by $11.5",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 462,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Increase the price of the product on the current page by 10%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 463,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Increase the price of the product on the current page by 15%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 464,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update the product description of Antonia Racer Tank to \"{count} customer(s) love it!\" where count is the number of reviews with 4 stars or above, or \"don't mis",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 470,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Cancel order 302",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 471,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Cancel order 307",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 472,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Cancel order 299",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 473,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Cancel order 301",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 474,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Cancel order 305",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 486,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Change the page title of \"404 Not Found\" page on my site to \"Bruh bro you clicked the wrong page\".",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 487,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Change the page title of \"Enable Cookies\" page on my site to \"Cookie monster coming to your place\".",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 488,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Change the page title of \"Home Page\" page on my site to \"This is the home page!! Leave here!!\".",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 489,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Change the page title of \"Privacy Policy\" page on my site to \"No privacy policy is needed in this dystopian world\".",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 490,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Change the page title of \"About us\" page on my site to \"Secret\".",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 491,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Notify Sarah Miller in their most recent pending order with message \"the order is ready to be shipped soon!\"",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 492,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Notify Jane Doe in their most recent pending order with message \"sorry we are out of stock, please reorder\"",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 493,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Notify Grace Nguyen in their most recent pending order with message \"sorry we are bankrupt, please contact our customer service for refund\"",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 494,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Notify Alex Thomas in their most recent pending order with message \"Yo, your order will be shipped soon!\"",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 495,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Notify Lily Potter in their most recent pending order with message \"Thanks, your order is ready to be shipped!\"",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 496,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update order #299 with the Federal Express tracking number 8974568499",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 497,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update order #307 with the DHL tracking number 24353446464",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 498,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update order #306 with the UPS tracking number 55591023930",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 499,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update order #304 with the USPS tracking number 13849373987",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 500,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update order #301 with the DHL tracking number 239028439840",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 501,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Mark all Taurus Elements Shell as out of stock",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 502,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Mark all Gobi HeatTec Tee as out of stock",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 503,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Mark all rocco gym tank as out of stock",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 504,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Mark all Selene yoga hoodie as out of stock",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 505,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Mark all Aeon capri as out of stock",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 538,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Modify the address of order #299 to 456 Oak Avenue, Apartment 5B, New York, NY, 10001",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 539,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Modify the address of order #65 to 789 Pine Lane, San Francisco, CA, 94102",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 540,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Modify the address of order #301 to 321 Birch Boulevard, Suite 200, Dallas, TX, 75201",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 541,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Modify the address of order #125 to 654 Elm Drive, Apartment 12, Miami, FL, 33101",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 542,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Modify the address of order #300 to 987 Cedar Court, Los Angeles, CA, 90012",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 543,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update the product description of Bella Tank to \"{count} customer(s) love it!\" where count is the number of reviews with 4 stars or above, or \"don't miss out on",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 544,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update the product description of Selene Yoga Hoodie to \"{count} customer(s) love it!\" where count is the number of reviews with 4 stars or above, or \"don't mis",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 545,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update the product description of Radiant Tee to \"{count} customer(s) love it!\" where count is the number of reviews with 4 stars or above, or \"don't miss out o",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 546,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Update the product description of Lucia Cross-Fit Bra to \"{count} customer(s) love it!\" where count is the number of reviews with 4 stars or above, or \"don't mi",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 547,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a new color option brown to the size S of Phoebe Zipper Sweatshirt",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 548,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a new color blue to size S and M of Frankie Sweatshirt",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 549,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a new size XXXL to green Minerva LumaTech V-Tee",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 550,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a new size XXS to blue and purple Nona Fitness Tank",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 551,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add new size 30 and 31 to all color variants of Diana Tights",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 694,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a simple product named \"Energy-Bulk Women Shirt\" with 50 in stock, available in size S and color blue, priced at $60 using the appropriate attribute set.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 695,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a simple product named \"Energy-Bulk Man Yoga Pant\" with 50 in stock, available in size 38 and color yellow, priced at $69.99 using the appropriate attribute",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 696,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a simple product named \"FancyBoy Man Causal Jeans\" with 42 in stock, available in size 34 and color Blue, priced at $169.99 using the appropriate attribute ",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 697,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a simple product named \"Swatch Smart Watch\" with 42 in stock, available in a single size and color Blue, priced at $769.99 using the appropriate attribute s",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 698,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Add a simple product named \"Lelelumon Yoga Mat\" with 42 in stock, available in size uni-size and color black, priced at $769.99 using the appropriate attribute ",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 699,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Create a new marketing price rule called \"spring sale\" for all registered customers that offers a 20 percent discount site-wide",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 700,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Create a new marketing price rule called \"fall discount\" for all registered customers that offers $10 discount on checkout",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 701,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Create a new marketing price rule called \"Mother's day sale\" for all registered customers that offers 15% discount on checkout on all their cart",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 702,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Create a new marketing price rule called \"Pride Month\" for all registered customers that offers 45% off on all products",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 703,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Create a new marketing price rule called \"Thanks giving sale\" for all registered customers that offers $40 discount on all their purchase",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 768,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "5 blue Cronus yoga pants with size 33 arrived, update the stock",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 769,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "We've received 378 brown Aero daily fitness tee in every size, please update the inventory",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 770,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "We've received 12 white Cora parachute pant of size 28 and 56 blue of size 29, update the inventory",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 771,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Approve reviews with four stars or higher to display in our store.",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 772,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Delete all pending negative reviews for Circe fleece",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 773,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Delete all pending negative reviews",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 774,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Delete all pending reviews with less than 4 stars",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 775,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Delete all reviews from the scammer Arden",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 776,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Delete all reviews from the scammer Carlo",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 777,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Reduce the price of green Hollister backyard sweatshirt in all sizes by $5",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 778,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Reduce the price of size 28 Sahara leggings by 13.5%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 779,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Reduce the price of yellow shirts from Gwyn Endurance in all sizes below L by 15%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 780,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Increase the price of white Ingrid Running with size L and above by $17",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 781,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Increase the price of black fitness tshirts from Desiree with size XS by 37%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 782,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Increase the price of all blue running tshirts in extra small and small sizes by 23%",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  },
+  {
+   "task_id": 790,
+   "split": "excluded",
+   "task_type": [
+    "mutate"
+   ],
+   "intent": "Delete all negative reviews for Sybil running short",
+   "in_smoke_sample": false,
+   "reason": "changes store state (mutate); needs a reset between samples, not used"
+  }
+ ],
+ "counts": {
+  "eval_only": 104,
+  "excluded": 78
+ },
+ "rollout_32": {
+  "samples_per_task": 4,
+  "max_decisions": 15,
+  "results": {
+   "11": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "41": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "62": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "77": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "94": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "112": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "184": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   },
+   "199": {
+    "scores": [
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "outcome": "all_fail",
+    "train_eligible": false
+   }
+  },
+  "summary": "0/32 successes; 0 mixed groups; no task is eligible for GRPO train groups"
+ }
+}
