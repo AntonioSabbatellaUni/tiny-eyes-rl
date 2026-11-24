@@ -76,8 +76,18 @@ text-only message, for an image message, and with thinking off and on.
 ```sh
 scripts/v2/model_server_up.sh            # server (MLX) + tunnel, waits for /health
 scripts/v2/model_server_up.sh status     # pids, tunnel, health, other model processes
-scripts/v2/model_server_down.sh          # stops the tunnel, then the server (SIGTERM, 30 s, then KILL)
+scripts/v2/model_server_down.sh          # stops the supervisor, then the tunnel, then the server (SIGTERM, 30 s, then KILL)
+scripts/v2/model_server_up.sh keep       # supervisor: restarts the server and the tunnel if they die
 ```
+
+`keep` is the one to leave running. A loop (every 15 s, `KEEP_INTERVAL`) restarts the server when its
+process is gone, restarts it after 3 failed `/health` checks while the process is still alive, and
+restarts the tunnel when its process is gone. Once a minute it checks that the 2019 Mac reaches the
+server through the tunnel, and restarts the tunnel after 2 failures. Log: `runs/v2-model-server/keep.log`.
+Restarts by `keep` do not apply the "another model process is running" refusal: this server is the shared
+model, and a restart should not leave every client without it. A warning line is logged when that happens.
+Tested in an isolated copy of the repo on port 8199 with a stand-in model: `kill -9` of the server and of the
+tunnel were each restored within about 15 s, and `down` stopped the whole stack without restarts.
 
 Environment for `up`: `CHECKPOINT` (default `runs/v2-smoke/hf`), `ENGINE=mlx|hf`, `MLX_PATH`,
 `MODEL_NAME`, `PORT` (8100), `MAC` (100.82.143.17), `MAC_PORT` (8100), `NO_TUNNEL=1`, `NO_TOKEN=1`.

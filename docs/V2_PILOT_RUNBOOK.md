@@ -355,3 +355,93 @@ Files added or changed for this work:
 | `scripts/v2/memory_estimate.py` | analytic memory model |
 | `scripts/vast/idle_watchdog.sh` | `HARD_STOP_HOURS` budget guard (unset = unchanged v1 behaviour) |
 | `tests/test_v2_loop.py`, `tests/test_v2_env.py`, `tests/test_v2_pilot.py`, `tests/v2_fakes.py` | the checks above |
+
+## 10. Staged GPU sequence (smoke, baseline, screen, pilot, eval) — status 2026-11-24 evening
+
+**Status: built and dry-run tested; NOTHING rented, started, paused, copied or written to any box.** The real
+run needs the owner's explicit GPU approval (48 GB, cap $4 / 8 h, owner decision in docs/V2_NEXT.md).
+
+### 10.1 Commands (one per stage; the real run is the same line without `--dry-run`)
+
+```bash
+# dry run of the whole sequence: prints every step and the cost estimate; calls no API, opens no ssh
+scripts/v2/vast_pilot.sh --dry-run --variant mm --instance <ID> --run <RUN>
+
+# one stage at a time, after approval (each prepares the box first: setup once, staged model, tunnel, watchdogs)
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run <RUN> --stages smoke        # 1 CUDA GRPO update
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run <RUN> --stages baseline     # frozen eval, original model
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run <RUN> --stages screen       # vLLM screen -> curriculum manifest
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run <RUN> --stages pilot        # 20 GRPO updates, ckpt 10 + 20 to HF
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run <RUN> --stages eval         # frozen eval step10, step20
+# or the whole sequence: omit --stages (PILOT_STAGES = smoke,baseline,screen,pilot,eval)
+```
+
+Flags: `--curriculum PATH` (pilot without a screen in the same run), `--max-usd X`, `--max-hours H`,
+`--skip-setup`, `--keep-up` (never pause). Stages always run in canonical order. An unknown stage is refused.
+
+Result files: `results/v2/<RUN>/{base,step10,step20}/` and the table `results/v2/<date>_<RUN>_eval.md` (+ `.json`).
+
+### 10.2 Tunnel design (chosen: M5 is the only hop)
+
+```
+2019 Mac tey-env-server :19201 --(ssh -L, tunnel_mac2019.sh)--> M5 127.0.0.1:19201
+M5 127.0.0.1:19201 --(ssh -R, tunnel_box.sh)--> box 127.0.0.1:19201   (MiniWoB env pool, bearer token)
+box 127.0.0.1:8000 (vLLM) --(ssh -L)--> M5 127.0.0.1:18000             (M5-side suites: WebShop, WebArena, day-to-day)
+```
+
+Why this one: the M5 already holds the keys to the Mac (tunnel_mac2019.sh) and to the box (the launcher), so no
+new key or route is created. The Mac has no route to the box; the box has no route to the Mac. Every forward binds
+127.0.0.1; `GatewayPorts` is not used. The env token still gates the pool. Limits: the M5 must stay awake (the
+launcher runs `caffeinate -dims` and the tunnel drops if the M5 sleeps); WebShop/WebArena/day-to-day run on the
+M5 because their evaluator and browser venvs live there (`runs/v2-smoke/venv`, `runs/v2-wa/venv`).
+The M5 forwards for WebArena (Mac 7780) and WebShop synthetic (Mac 3301 -> M5 3311) are made only when the M5
+port is free; their Mac-side listeners are assumed, not verified here.
+
+### 10.3 Budget guard and watchdogs
+
+- Estimate before any spend: the sum of `PILOT_EST_HOURS_*` (configs/v2/pilot.env, PROPOSALS) x the instance's
+  `dph_total`. A real run refuses when the estimate is over `PILOT_MAX_USD` (4) or `PILOT_MAX_HOURS` (8).
+- `scripts/vast/budget_guard.sh` stops (pauses) the box at spend >= cap (elapsed h x dph_total) or at 8 h.
+  Storage is not in `dph_total`: check the console disk line.
+- `scripts/vast/idle_watchdog.sh` pauses an idle box (GPU < 5 %, CPU < 50 %, no KEEP_ALIVE) and hard-stops at 8 h.
+- Pause happens at the end only when every selected stage passed (`--keep-up` never pauses). After a failure the
+  two watchdogs keep the box within the caps.
+
+**Dry-run result (proposed numbers, $0.49/h reference):** the full sequence is ~8.25 h = ~$4.04, over the $4 cap
+and 8 h, so a real full run is refused as configured. Options for the owner: run stages separately (the setup
+0.75 h is counted only once on a fresh box), shorten the pilot, or raise the cap knowingly (`--max-usd`).
+
+### 10.4 Screening, curriculum and frozen eval
+
+- Screen (vLLM, original model, initial+on_demand screenshots, temperature 0.8): the 7 MiniWoB train families
+  of manifests/v2_miniwob_tasks.proposed.json (no new families, owner decision) x seeds 42,43 x group 8, and the
+  first 16 WebShop train goals x 8 samples (synthetic pool on Mac 3301). WebArena is not screened (eval-only).
+- `scripts/v2/curriculum_manifest.py`: a group is a prompt's rollouts (MiniWoB: task x seed; WebShop: goal).
+  A task with no mixed group is dropped (no reward variance). Target mixture MiniWoB 50 / WebShop 35 / WebArena 15.
+  Shares of environments that cannot be trained, or have no mixed group, are re-normalised and recorded in
+  `reallocated_from`. Today WebShop is `blocked` (src/tiny_eyes/train/v2_agent_loop.py has no WebShop env) and
+  WebArena is `eval_only` (policy: no training pool), so the pilot trains MiniWoB only (100 %). Decision needed.
+- Frozen eval, greedy (temperature 0), frozen prompt and parser (`tiny_eyes.v2_policy`), the same screenshot policy:
+  MiniWoB test (13 families x 8 seeds, seeds from 200000: disjoint from train and validation), WebShop held-out
+  (13 human goals, `test` split: never trained), WebArena eval subset (first 40 of 104 eval_only tasks), day-to-day
+  test split (10 tasks).
+- Table (`scripts/v2/eval_table.py`): success (completed/episodes), invalid replies per completed episode, generated
+  tokens per completed episode, wall-clock s per completed episode. "Completed" = an outcome without an
+  infrastructure error (WebArena: a native score exists; day-to-day: not runner-error or site-blocked).
+  Not recorded by a suite = n/a, never 0.
+- vLLM (`scripts/v2/box_vllm.sh`): loopback only; `eos_token_id` is set to `<|endoftext|>` and `<|im_end|>` from the
+  model's tokenizer (the checkpoint's config only lists `<|endoftext|>`, so generation would not stop).
+  The client takes token counts from `usage` for single-choice vLLM replies (`v2_model_client.py`).
+
+### 10.5 Open risks (not resolved by this change)
+
+1. **Not run on a GPU.** vLLM 0.32 with `--override-generation-config`, `--limit-mm-per-prompt` and Qwen3.5 multimodal
+   serving, the remote env through the reverse tunnel, and the 1-update CUDA smoke are all untested live.
+2. WebShop cannot be trained yet (no WebShop env in the training loop): 35 % of the owner's mixture is blocked.
+3. WebArena has 0 mixed groups (32 rollouts, 0 success) and is eval-only by policy: 15 % of the mixture is reallocated.
+4. WebShop/WebArena/day-to-day screenshot policy: those rollout drivers are text-only, so initial+on_demand is not
+   applied there; only MiniWoB screen/eval and day-to-day (`daytoday_bench.py`) pass the screenshot policy.
+5. The full sequence estimate exceeds the cap at the reference price (section 10.3).
+6. The Mac side of the WebArena (7780) and WebShop synthetic (3301) forwards is assumed, not verified.
+7. The watchdog edit for the dollar cap was refused by the shell safety check, so the cap lives in the separate
+   `scripts/vast/budget_guard.sh`, which the launcher starts next to `idle_watchdog.sh`.

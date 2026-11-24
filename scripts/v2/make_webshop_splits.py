@@ -15,16 +15,21 @@ SEED = 20261124
 N_TRAIN, N_VAL, N_GEN = 200, 100, 100
 
 goals = json.loads((ROOT / "results/v2/webshop_synth_goals.json").read_text())
+_h = (ROOT / "results/v2/webshop_human_goals.json").read_text()
+human = json.loads(_h[_h.find("["):])
+human_asins = {h["asin"] for h in human}  # the 13 test products: never in train or validation
 rnd = random.Random(SEED)
-train = set(rnd.sample(range(len(goals)), N_TRAIN))
+pool = [i for i in range(len(goals)) if goals[i]["asin"] not in human_asins]
+train = set(rnd.sample(pool, N_TRAIN))
 train_asins = {goals[i]["asin"] for i in train}
 train_combos = {frozenset(goals[i]["attributes"]) for i in train}
 novel = [i for i in range(len(goals)) if i not in train
-         and goals[i]["asin"] not in train_asins
+         and goals[i]["asin"] not in human_asins and goals[i]["asin"] not in train_asins
          and frozenset(goals[i]["attributes"]) not in train_combos]
 gen = sorted(rnd.sample(novel, N_GEN))
 gen_set = set(gen)
-rest = [i for i in range(len(goals)) if i not in train and i not in gen_set]
+rest = [i for i in range(len(goals)) if i not in train and i not in gen_set
+        and goals[i]["asin"] not in human_asins]
 val = sorted(rnd.sample(rest, N_VAL))
 
 def entry(i, split, reason):
@@ -50,6 +55,8 @@ manifest = {
         "generalization_test": "synthetic goals whose ASIN and attribute combination both never appear in train",
         "test": "13 human-goal indices on tey-webshop-server (eval only, never trained on)",
     },
+    "human_test_asins_excluded_from_train_and_validation": sorted(human_asins),
+    "synthetic_goals_sharing_a_human_test_asin": sum(g["asin"] in human_asins for g in goals),
     "distinct_asins_train": len(train_asins),
     "distinct_combos_train": len(train_combos),
     "novel_pool_size": len(novel),
@@ -62,6 +69,8 @@ manifest = {
 # sanity: disjoint splits, generalization really unseen
 assert not (train & set(val)) and not (train & gen_set) and not (set(val) & gen_set)
 assert all(goals[i]["asin"] not in train_asins for i in gen)
+assert not (train_asins & human_asins) and not (set(goals[i]["asin"] for i in val) & human_asins)
+assert all(goals[i]["asin"] not in human_asins for i in gen)
 assert all(frozenset(goals[i]["attributes"]) not in train_combos for i in gen)
 (ROOT / "manifests/v2_webshop_tasks.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
 print(manifest["counts"], "novel pool", len(novel), "train asins", len(train_asins))

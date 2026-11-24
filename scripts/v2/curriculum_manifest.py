@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--report")
     ap.add_argument("--created", default=dt.date.today().isoformat())
     ap.add_argument("--min-mixed", type=int, default=1)
+    ap.add_argument("--mix", default="", help="target mixture, e.g. miniwob=0.5,webshop=0.35,webarena=0.15")
     args = ap.parse_args(argv)
 
     episodes: dict[str, list[dict]] = {}
@@ -50,8 +51,13 @@ def main(argv: list[str] | None = None) -> int:
     if Path(args.candidates).exists():
         candidates["miniwob"] = cur.miniwob_candidates(json.loads(Path(args.candidates).read_text()))
     screened = cur.screen(episodes, scores)
+    target = dict(cur.TARGET_MIX)
+    if args.mix:
+        target = {k: float(v) for k, v in (kv.split("=") for kv in args.mix.split(","))}
+        if set(target) != set(cur.ENVS):
+            raise SystemExit(f"--mix must name exactly {', '.join(cur.ENVS)}")
     manifest = cur.build_manifest(screened, run=args.run, created=args.created,
-                                  candidates=candidates, min_mixed=args.min_mixed)
+                                  candidates=candidates, target=target, min_mixed=args.min_mixed)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest, indent=1) + "\n")

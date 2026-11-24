@@ -33,5 +33,7 @@ stop_pid() {  # stop_pid FILE PATTERN LABEL
   echo "$label: stopped (pid $pid)"
 }
 
+# the supervisor first, or it would restart what is stopped next
+stop_pid "$STATE/keep.pid" "model_server_up.sh _keep_loop" "supervisor"
 stop_pid "$STATE/tunnel.pid" "ssh -N .*-R 127.0.0.1:${MAC_PORT}:" "tunnel"
 stop_pid "$STATE/server.pid" "tiny_eyes.v2_model_server" "server"

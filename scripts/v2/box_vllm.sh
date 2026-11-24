@@ -46,7 +46,7 @@ case "$cmd" in
     [ -d "$model" ] || [ "${PRINT_ONLY:-0}" = 1 ] || { say "model dir missing: $model"; exit 1; }
     if [ "${PRINT_ONLY:-0}" = 1 ]; then
       ids=${EOS_IDS:-"<eos ids from tokenizer>"}
-      printf 'nohup setsid %q serve %q --served-model-name %q --host 127.0.0.1 --port %q --max-model-len %q' \
+      printf 'setsid %q serve %q --served-model-name %q --host 127.0.0.1 --port %q --max-model-len %q' \
         "$VLLM" "$model" "$name" "$PORT" "$MAX_LEN"
       printf ' --gpu-memory-utilization %q --dtype bfloat16 --limit-mm-per-prompt %q' "$util" "{\"image\": $MM_IMAGES}"
       printf ' --override-generation-config %q > %q 2>&1 &\n' "{\"eos_token_id\": [$ids]}" "$LOGS/vllm_$name.log"
