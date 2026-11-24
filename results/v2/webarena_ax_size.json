@@ -1,0 +1,26 @@
+{
+ "start_root_(pre_login)": {
+  "url": "http://localhost:7780/",
+  "chars": 6976,
+  "tokens_est": 1744,
+  "lines": 191
+ },
+ "admin_login": {
+  "url": "http://localhost:7780/admin",
+  "chars": 553,
+  "tokens_est": 138,
+  "lines": 15
+ },
+ "dashboard_(post_login)": {
+  "url": "http://localhost:7780/admin/admin/dashboard/",
+  "chars": 7389,
+  "tokens_est": 1847,
+  "lines": 217
+ },
+ "reviews_grid": {
+  "url": "http://localhost:7780/admin/review/product/index/",
+  "chars": 18246,
+  "tokens_est": 4561,
+  "lines": 451
+ }
+}
