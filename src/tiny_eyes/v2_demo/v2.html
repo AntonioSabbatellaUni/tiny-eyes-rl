@@ -24,7 +24,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 @media(max-width:600px){body{padding:12px}input[name=url],input[name=goal]{width:100%}}
 </style></head><body><main>
 <h1>Tiny Eyes v2 <span style="font-weight:400">/ BrowserGym free-URL agent</span></h1>
-<p class="lead">Accessibility tree and BrowserGym bids; the model sees a screenshot only after it asks for one with <code>get_screenshot()</code>.</p>
+<p class="lead">Accessibility tree and BrowserGym bids; the model sees one screenshot with the first observation, and more only after it asks for one with <code>get_screenshot()</code>.</p>
 <form id="controls">
 <label>URL<input name="url" type="url" value="https://example.com" required></label>
 <label>Goal<input name="goal" value="open the More information link" required></label>
@@ -61,7 +61,7 @@ function update(d){
     c.append(d.thinking?details('Thinking',d.thinking):node('p','No thinking block (thinking off for this checkpoint).','badge'));
     c.append(node('pre',d.valid?'action: '+d.action:'reply rejected: '+d.reply));
     return}
-  if(d.kind==='screenshot'){const c=card(d.step);const img=node('img');img.alt=`Screenshot requested at step ${d.step}`;img.src='data:image/png;base64,'+d.image;c.append(node('p',`Screenshot requested by model (${d.bytes.toLocaleString()} bytes)`,'badge'),img);return}
+  if(d.kind==='screenshot'){const c=card(d.step);const img=node('img');img.alt=d.initial?'Initial screenshot':`Screenshot requested at step ${d.step}`;img.src='data:image/png;base64,'+d.image;c.append(node('p',`${d.initial?'Initial screenshot (automatic)':'Screenshot requested by model'} (${d.bytes.toLocaleString()} bytes)`,'badge'),img);return}
   if(d.kind==='step'){const c=card(d.step);if(d.action_error)c.append(node('p','Action error: '+d.action_error,'bad'));return}
   if(d.kind==='error'){notice.textContent='Error: '+d.error;return}
   if(d.kind==='outcome'){

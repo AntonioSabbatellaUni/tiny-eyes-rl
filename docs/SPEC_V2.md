@@ -7,6 +7,7 @@
 3. **Mac 2019 come host degli ambienti:** si possono fermare gli altri carichi (container harness-rsi, llama-server dell'utente) per i benchmark e le run. Prima di fermarli: elencarli e annotare come riavviarli. Dopo: riavviarli per i test umani.
 4. **Testare la visione presto:** è un gate da fare subito, non rimandarlo. Verificare che i pesi HF abbiano il vision encoder, che vLLM serva l'immagine, che il modello legga uno screenshot reale e che veRL gestisca un turno multi-step con immagine nella risposta del tool.
 5. **La v1 è chiusa** con il tag `v1` (commit 347666c). Il bench sui siti reali v1→v5b è in `results/2026-11-24_realsite_bench_v2.md`.
+6. **Screenshot (decisione serale 24/11/2026): initial screenshot + on demand.** Override di §0 e §4.3 per la variante mm: la policy riceve UNO screenshot automaticamente insieme alla PRIMA osservazione di ogni episodio, poi altri solo dopo `get_screenshot()`. Il budget `max_screenshots` (4 per episodio) conta anche quello iniziale. Config `screenshot_policy: initial+on_demand`; restano `on_demand` e `none` (variante AXTree). Evidenza: `results/v2/2026-11-24_image_action_probe.md` (screenshot+AXTree 12/15 contro AXTree-only 10/15). Resta vietato inviare pixel a ogni step o dopo reset/errori senza richiesta; l'immagine iniziale non entra mai nella loss mask.
 
 ---
 

@@ -299,19 +299,143 @@ def test_policy_gets_the_variant_system_prompt(loop_mod, monkeypatch):
     seen = []
     real = loop_mod.system_prompt
 
-    def spy(screenshots):
-        seen.append(screenshots)
-        return real(screenshots)
+    def spy(policy):
+        seen.append(policy)
+        return real(policy)
 
     monkeypatch.setattr(loop_mod, "system_prompt", spy)
     _run(loop_mod, monkeypatch, ["click('12')"], policy="off", max_screenshots=0)
     _run(loop_mod, monkeypatch, ["click('12')"], policy="optional")
-    assert seen == [False, True]
+    _run(loop_mod, monkeypatch, ["click('12')"], policy="initial+on_demand")
+    assert seen == ["none", "on_demand", "initial+on_demand"]
 
 
 def test_unknown_screenshot_policy_is_refused(loop_mod):
     with pytest.raises(ValueError, match="unknown screenshot policy"):
         loop_mod.TinyEyesV2AgentLoop(screenshot_policy="always")
+
+
+def test_policy_names_and_legacy_aliases_resolve(loop_mod):
+    assert loop_mod.resolve_policy("none") == loop_mod.resolve_policy("off") == "none"
+    assert loop_mod.resolve_policy("on_demand") == loop_mod.resolve_policy("optional") == "on_demand"
+    assert loop_mod.resolve_policy("initial+on_demand") == "initial+on_demand"
+    with pytest.raises(ValueError, match="unknown screenshot policy"):
+        loop_mod.resolve_policy("initial")
+
+
+def test_initial_policy_needs_budget_for_its_own_screenshot(loop_mod, monkeypatch):
+    with pytest.raises(ValueError, match="max_screenshots"):
+        loop_mod.TinyEyesV2AgentLoop(screenshot_policy="initial+on_demand", max_screenshots=0)
+    # an episode can override the policy, but not the zero budget of this loop
+    loop = loop_mod.TinyEyesV2AgentLoop(max_screenshots=0, screenshot_policy="none")
+    loop.server_manager = ScriptedServer(["click('12')"])
+    monkeypatch.setattr(loop_mod, "open_env", _async_returning(ScriptedEnv()))
+    with pytest.raises(ValueError, match="max_screenshots"):
+        _drive_with_info(loop, {"screenshot_policy": "initial+on_demand"})
+
+
+def _async_returning(value):
+    async def fake(**kwargs):
+        return value
+    return fake
+
+
+def _drive_with_info(loop, extra):
+    import asyncio
+
+    return asyncio.run(loop.run({}, extra_info={"task": "browsergym/miniwob.click-button",
+                                                "seed": 42, **extra}))
+
+
+def test_initial_screenshot_is_in_the_first_prompt_and_never_trained(loop_mod, monkeypatch):
+    out, server, env = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"],
+                            policy="initial+on_demand", max_screenshots=4)
+    # the screenshot is requested right after reset, before any model call
+    assert env.payloads[0]["kind"] == "reset" and env.payloads[1] == {"kind": "screenshot"}
+    assert len(env.screenshots) == 1
+    # image tokens are in the first prompt (what the policy saw first), not in the response
+    assert out.prompt_ids.count(IMAGE_TOKEN) == PER_IMAGE
+    assert IMAGE_TOKEN not in out.response_ids
+    assert IMAGE_TOKEN not in _trained(out)
+    assert _trained(out) == server.generated
+    # every generate call gets the image, because the prompt that vLLM sees contains its pads
+    assert [c["images"] for c in server.calls] == [1, 1]
+    assert len(out.multi_modal_data["images"]) == 1
+    assert out.extra_fields["initial_screenshot"] is True
+    assert out.extra_fields["screenshots_delivered"] == 1
+    assert out.extra_fields["screenshot_requests"] == 1
+    assert out.reward_score == 1.0
+
+
+def test_no_initial_screenshot_without_the_initial_policy(loop_mod, monkeypatch):
+    out, _, env = _run(loop_mod, monkeypatch, ["click('12')"], policy="optional")
+    assert env.screenshots == []
+    assert out.extra_fields["initial_screenshot"] is False
+    assert IMAGE_TOKEN not in out.prompt_ids
+
+
+def test_axtree_variant_takes_no_initial_screenshot(loop_mod, monkeypatch):
+    out, _, env = _run(loop_mod, monkeypatch, ["click('12')"], policy="none", max_screenshots=0)
+    assert env.screenshots == [] and out.multi_modal_data == {}
+
+
+def test_initial_screenshot_counts_against_the_budget(loop_mod, monkeypatch):
+    out, _, env = _run(loop_mod, monkeypatch, ["get_screenshot()", "click('12')"],
+                       policy="initial+on_demand", max_screenshots=1)
+    assert len(env.screenshots) == 1                      # only the initial one was taken
+    assert out.extra_fields["screenshot_requests"] == 1
+    assert out.extra_fields["invalid_actions"] == 1       # the on-demand request was over budget
+    assert out.reward_score == 1.0
+
+
+def test_on_demand_screenshots_follow_the_initial_one_within_budget(loop_mod, monkeypatch):
+    out, _, env = _run(loop_mod, monkeypatch,
+                            ["get_screenshot()", "get_screenshot()", "click('12')"],
+                            policy="initial+on_demand", max_screenshots=3)
+    assert len(env.screenshots) == 3                      # 1 initial + 2 requested
+    assert out.extra_fields["screenshots_delivered"] == 3
+    assert out.extra_fields["invalid_actions"] == 0
+    assert len(out.multi_modal_data["images"]) == 3
+    assert IMAGE_TOKEN not in _trained(out)
+
+
+def test_failed_initial_screenshot_is_an_infra_error_not_a_zero(loop_mod, monkeypatch):
+    class NoPixels(ScriptedEnv):
+        async def request(self, payload):
+            if payload["kind"] == "screenshot":
+                return [{"type": "screenshot", "error": "browser busy"}, OBS]
+            return await super().request(payload)
+
+    env = NoPixels()
+
+    async def fake_open_env(**kwargs):
+        return env
+
+    monkeypatch.setattr(loop_mod, "open_env", fake_open_env)
+    loop = loop_mod.TinyEyesV2AgentLoop(response_length=4096, max_turns=2, max_new_tokens=128,
+                                        max_screenshots=4, screenshot_policy="initial+on_demand")
+    loop.server_manager = ScriptedServer(["click('12')"])
+    with pytest.raises(EnvError, match="initial screenshot unavailable: browser busy"):
+        _drive(loop)
+    assert env.closed
+
+
+def test_initial_policy_end_to_end_against_the_real_env_pool(loop_mod, monkeypatch):
+    """Initial + on-demand over HTTP: the image is requested right after reset, then once more."""
+    with pool_server(token="s3cret") as (url, browser, _):
+        monkeypatch.setenv("TINY_EYES_V2_ENV_URL", url)
+        monkeypatch.setenv("TINY_EYES_V2_ENV_TOKEN", "s3cret")
+        loop = loop_mod.TinyEyesV2AgentLoop(response_length=4096, max_turns=8, max_new_tokens=128,
+                                            max_screenshots=4, screenshot_policy="initial+on_demand")
+        server = ScriptedServer(["click('99')", "get_screenshot()", "click('12')"])
+        loop.server_manager = server
+        out = _drive(loop)
+    assert out.reward_score == 1.0
+    # the requested image stays in the context, so the third call carries both
+    assert [c["images"] for c in server.calls] == [1, 1, 2]
+    assert _trained(out) == server.generated
+    assert out.extra_fields["screenshots_delivered"] == 2
+    assert browser.slots == {}
 
 
 def test_loop_runs_end_to_end_against_the_real_env_pool(loop_mod, monkeypatch):

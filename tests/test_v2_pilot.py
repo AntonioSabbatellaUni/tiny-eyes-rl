@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import py_compile
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import pytest
 import yaml
 
 from tiny_eyes.v2_policy import SYSTEM
-from tiny_eyes.v2_prompt_variants import SYSTEM_AXTREE, system_prompt
+from tiny_eyes.v2_prompt_variants import SYSTEM_AXTREE, SYSTEM_INITIAL, system_prompt
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts/v2"
@@ -36,8 +37,9 @@ def test_agent_loop_variants_declare_the_intended_screenshot_contract():
         assert cfg["name"] == "tiny_eyes_v2"
         assert cfg["_target_"] == "tiny_eyes.train.v2_agent_loop.TinyEyesV2AgentLoop"
         assert cfg["max_new_tokens"] == 128 and cfg["max_turns"] == 12
-    assert axtree["screenshot_policy"] == "off" and axtree["max_screenshots"] == 0
-    assert mm["screenshot_policy"] == "optional" and mm["max_screenshots"] == 4  # SPEC §4.3
+    assert axtree["screenshot_policy"] == "none" and axtree["max_screenshots"] == 0
+    # owner decision 24/11 evening: one initial screenshot, then on demand; 4 in total (SPEC §4.3)
+    assert mm["screenshot_policy"] == "initial+on_demand" and mm["max_screenshots"] == 4
 
 
 def test_pilot_settings_match_the_owner_spec():
@@ -58,9 +60,18 @@ def test_axtree_prompt_never_advertises_the_screenshot_tool():
     assert "exactly ONE" in SYSTEM_AXTREE
     for form in ("click('BID')", "fill('BID', 'text')", "press('BID', 'Enter')", "done()"):
         assert form in SYSTEM_AXTREE
-    assert system_prompt(False) == SYSTEM_AXTREE
-    assert system_prompt(True) == SYSTEM
+    assert system_prompt("none") == SYSTEM_AXTREE
+    assert system_prompt("on_demand") == SYSTEM
+    assert system_prompt("initial+on_demand") == SYSTEM_INITIAL
     assert "get_screenshot()" in SYSTEM  # the frozen prompt itself is unchanged
+
+
+def test_initial_prompt_tells_the_policy_about_the_first_screenshot():
+    assert "first message of each episode includes one real screenshot" in SYSTEM_INITIAL
+    assert "get_screenshot()" in SYSTEM_INITIAL and "exactly ONE" in SYSTEM_INITIAL
+    assert SYSTEM_INITIAL != SYSTEM != SYSTEM_AXTREE
+    with pytest.raises(ValueError):
+        system_prompt("always")
 
 
 def test_run_grpo_pilot_prints_the_intended_overrides_for_both_variants():
@@ -213,3 +224,56 @@ def test_memory_model_matches_the_known_failure_modes():
     assert peak(8192, False, False) > 24 * mod.HEADROOM
     assert mod.kv_tokens_available(48) > mod.kv_tokens_available(24) > 0
     assert any("ESTIMATE" in line for line in mod.table())
+
+
+def _pull_stubs(tmp_path: Path, *, push_ok: bool) -> tuple[dict, Path]:
+    """ssh and rsync stubs for pull_pilot.sh: one finished step (10), the HF push fails or works."""
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    calls = tmp_path / "calls.log"
+    (stubs / "ssh").write_text(
+        "#!/bin/sh\n"
+        'for cmd in "$@"; do :; done\n'  # POSIX: the last argument is the remote command
+        f'printf "%s\\n" "$cmd" >> "{calls}"\n'
+        'case "$cmd" in\n'
+        '  *latest_checkpointed_iteration*) echo 10 ;;\n'
+        '  *"ls -d /workspace/ckpt"*) echo 10 ;;\n'
+        f'  *"hf_checkpoint.py push"*) {"exit 0" if push_ok else "echo push-failed >&2; exit 1"} ;;\n'
+        "esac\nexit 0\n")
+    (stubs / "rsync").write_text(
+        "#!/bin/sh\n"
+        f'echo rsync "$@" >> "{calls}"\n'
+        'dest=""; for a in "$@"; do dest=$a; done\n'
+        'mkdir -p "$dest" && cd "$dest" && echo "{}" > config.json && '
+        'shasum -a 256 config.json | sed "s# config.json# ./config.json#" > SHA256SUMS\n')
+    for tool in (stubs / "ssh", stubs / "rsync"):
+        tool.chmod(0o755)
+    return {"PATH": f"{stubs}:{os.environ['PATH']}"}, calls
+
+
+def _run_pull(tmp_path: Path, env_extra: dict, push_ok: bool):
+    path_env, calls = _pull_stubs(tmp_path, push_ok=push_ok)
+    dest = tmp_path / "weights"
+    proc = subprocess.run(
+        ["bash", str(SCRIPTS / "pull_pilot.sh"), "203.0.113.9", "2222", "t-pull", str(dest)],
+        env={**os.environ, **path_env, **env_extra}, capture_output=True, text=True, check=False)
+    return proc, dest, (calls.read_text() if calls.exists() else "")
+
+
+@pytest.mark.skipif(shutil.which("shasum") is None, reason="needs shasum")
+def test_pull_falls_back_to_rsync_when_the_hf_push_fails(tmp_path):
+    proc, dest, calls = _run_pull(tmp_path, {"PILOT_CHECKPOINT_TRANSFER": "hf",
+                                             "PILOT_HF_REPO": "me/tiny-eyes-v2-{run}"}, push_ok=False)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "HF transfer FAILED; falling back to rsync" in proc.stdout
+    assert "hf_checkpoint.py push" in calls and "rsync" in calls      # HF tried first, then rsync
+    assert (dest / "hf_t-pull_step10" / ".ok").exists()
+    assert (dest / "native_t-pull_step10" / ".ok").exists()
+    assert "--repo-id me/tiny-eyes-v2-t-pull" in calls                  # {run} substituted
+
+
+def test_pull_with_rsync_transfer_never_touches_hf(tmp_path):
+    proc, dest, calls = _run_pull(tmp_path, {"PILOT_CHECKPOINT_TRANSFER": "rsync"}, push_ok=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "hf_checkpoint.py" not in calls
+    assert (dest / "hf_t-pull_step10" / ".ok").exists()

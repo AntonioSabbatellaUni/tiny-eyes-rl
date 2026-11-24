@@ -1,4 +1,4 @@
-"""One free-URL episode: frozen v2 prompt, native BID actions, screenshots only on request.
+"""One free-URL episode: v2 prompt, native BID actions, screenshots per screenshot_policy.
 
 The loop is pure logic over three collaborators, so the unit tests can drive it with fakes:
 ``generator.generate(messages, max_new_tokens=, seed=) -> str``,
@@ -8,7 +8,10 @@ The loop is pure logic over three collaborators, so the unit tests can drive it 
 Prompt rules (v2 training contract):
 * the system prompt and user message come from tiny_eyes.v2_policy, unchanged;
 * the accessibility tree is sent every turn; past turns keep only their text, not the tree;
-* a screenshot is attached to exactly one model call: the one right after get_screenshot().
+* screenshot_policy initial+on_demand (default, owner decision 24/11 evening): one screenshot
+  is attached to the first model call, the initial observation; on_demand: a screenshot is
+  attached to exactly one model call, the one right after get_screenshot().
+  Every screenshot counts against MAX_SCREENSHOTS, the initial one included.
 """
 from __future__ import annotations
 
@@ -21,9 +24,11 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from tiny_eyes.v2_demo.generate import split_thinking
-from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, parse_reply, user_message
+from tiny_eyes.v2_policy import PROMPT_VERSION, parse_reply, user_message
+from tiny_eyes.v2_prompt_variants import system_prompt
 
-MAX_SCREENSHOTS = 4       # per episode; further requests are answered with text only
+MAX_SCREENSHOTS = 4       # per episode, initial one included; further requests get text only
+SCREENSHOT_POLICIES = ("on_demand", "initial+on_demand")
 HISTORY_TURNS = 4         # past (user, assistant) pairs kept in the prompt
 REPEAT_LIMIT = 3          # the same action this many times in a row ends the episode
 OMITTED_TREE = "[accessibility tree omitted; see the current observation]"
@@ -40,8 +45,11 @@ class EpisodeConfig:
     max_steps: int = 12
     max_new_tokens: int = 256
     seed: int = 0
+    screenshot_policy: str = "initial+on_demand"
 
     def __post_init__(self):
+        if self.screenshot_policy not in SCREENSHOT_POLICIES:
+            raise ValueError(f"screenshot_policy must be one of {SCREENSHOT_POLICIES}")
         if urlsplit(self.url).scheme not in ("http", "https") or not urlsplit(self.url).hostname:
             raise ValueError("Enter an HTTP(S) URL")
         if not self.goal.strip() or len(self.goal) > 4000:
@@ -69,21 +77,32 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                                "screenshots": 0}
     obs = browser.observe()
     emit("observation", step=0, **_observed(obs))
+    system = system_prompt(cfg.screenshot_policy)
     history: list[dict[str, Any]] = []
     pending_png: bytes | None = None
+    pending_initial = False
     prompt_error: str | None = None
     last_action, repeats = None, 0
+    if cfg.screenshot_policy == "initial+on_demand":
+        pending_png = browser.screenshot_png()
+        pending_initial = True
+        summary["screenshots"] += 1
+        path = trajectory.save_png(0, pending_png)
+        trajectory.write({"type": "initial_screenshot", "step": 0, "screenshot": path})
+        emit("screenshot", step=0, initial=True, bytes=len(pending_png),
+             image=base64.b64encode(pending_png).decode())
 
     for step in range(1, cfg.max_steps + 1):
         if stop.is_set():
             summary["outcome"] = "stopped"
             break
-        content: list[dict[str, Any]] = [
-            {"type": "text", "text": user_message(cfg.goal, obs.tree, obs.url, prompt_error)}]
-        if pending_png is not None:
-            content.append({"type": "image", "png": pending_png})
-            pending_png = None
-        messages = [{"role": "system", "content": SYSTEM}, *history[-2 * HISTORY_TURNS:],
+        text = {"type": "text", "text": user_message(cfg.goal, obs.tree, obs.url, prompt_error)}
+        content: list[dict[str, Any]] = [text]
+        if pending_png is not None:  # training order: the initial image comes before the text
+            image = {"type": "image", "png": pending_png}
+            content = [image, text] if pending_initial else [text, image]
+            pending_png, pending_initial = None, False
+        messages = [{"role": "system", "content": system}, *history[-2 * HISTORY_TURNS:],
                     {"role": "user", "content": content}]
         emit("status", step=step, text="thinking…")
         began = time.perf_counter()

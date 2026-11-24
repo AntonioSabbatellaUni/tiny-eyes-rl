@@ -1,4 +1,4 @@
-"""veRL agent loop for the BrowserGym BID pilot: AXTree-only or AXTree + on-demand screenshot.
+"""veRL agent loop for the BrowserGym BID pilot: AXTree-only, or AXTree + screenshots.
 
 verl glue only. Token and mask bookkeeping goes through the pinned veRL CT helpers
 (ct_build_initial_tokens / ct_merge_assistant_token / ct_merge_context_msg), so image
@@ -6,9 +6,13 @@ placeholders and observation tokens are context (mask 0) and only sampled tokens
 Environment I/O lives in tiny_eyes.train.v2_env (local worker, or remote URL behind
 TINY_EYES_V2_ENV_URL).
 
-Screenshot rules (SPEC_V2 §4.3): pixels reach the model only after the policy's own
-`get_screenshot()` reply, at most `max_screenshots` per episode, and never in screenshot_policy
-`off`, where the request is rejected as an invalid action with feedback.
+Screenshot policies (SPEC_V2 §4.3, owner decision 24/11 evening):
+  none               no pixels ever; a get_screenshot() request is rejected as an invalid action.
+  on_demand          pixels only after the policy's own get_screenshot() reply.
+  initial+on_demand  one screenshot with the FIRST observation of every episode, then on_demand.
+Every screenshot, the initial one included, counts against `max_screenshots` per episode.
+Legacy names stay accepted: off = none, optional = on_demand, required = on_demand that must
+deliver exactly one image.
 """
 from __future__ import annotations
 
@@ -29,6 +33,32 @@ DEFAULT_TASK = "browsergym/miniwob.click-button"
 SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
 SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose a native action"
 BID_ERROR = "Rejected invalid/stale BID action."
+POLICY_ALIASES = {"none": "none", "off": "none", "on_demand": "on_demand",
+                  "optional": "on_demand", "required": "on_demand",
+                  "initial+on_demand": "initial+on_demand"}
+
+
+def resolve_policy(name: str) -> str:
+    if name not in POLICY_ALIASES:
+        raise ValueError(f"unknown screenshot policy: {name}")
+    return POLICY_ALIASES[name]
+
+
+def _decode_png(shot: dict, what: str):
+    from PIL import Image
+
+    if "png" not in shot:
+        raise EnvError(f"{what} unavailable: {shot.get('error', 'no image in the reply')}")
+    raw = base64.b64decode(shot["png"], validate=True)
+    return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+def _user_content(obs: dict, image=None, error: str | None = None):
+    """Text, or (for the first message of an initial+on_demand episode) image then text."""
+    text = _user_prompt(obs, error)
+    if image is None:
+        return text
+    return [{"type": "image", "image": image}, {"type": "text", "text": text}]
 
 
 @dataclass
@@ -59,9 +89,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         self.max_turns = int(kwargs.get("max_turns", os.getenv("TINY_EYES_V2_MAX_TURNS", "12")))
         self.max_new_tokens = int(kwargs.get("max_new_tokens", 128))
         self.max_screenshots = int(kwargs.get("max_screenshots", 1))
-        self.screenshot_policy = kwargs.get("screenshot_policy", "optional")
-        if self.screenshot_policy not in {"off", "optional", "required"}:
-            raise ValueError(f"unknown screenshot policy: {self.screenshot_policy}")
+        self.screenshot_policy = kwargs.get("screenshot_policy", "on_demand")
+        if resolve_policy(self.screenshot_policy) == "initial+on_demand" and self.max_screenshots < 1:
+            raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         self.task = kwargs.get("task", DEFAULT_TASK)
 
     async def _merge_assistant(self, st: _Traj, generated) -> None:
@@ -97,8 +127,12 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         info = kwargs.get("extra_info") or {}
         task = info.get("task", self.task)
         seed = int(info["seed"])
-        policy = info.get("screenshot_policy", self.screenshot_policy)
-        screenshots = policy != "off"
+        raw_policy = info.get("screenshot_policy", self.screenshot_policy)
+        policy = resolve_policy(raw_policy)
+        screenshots = policy != "none"
+        initial = policy == "initial+on_demand"
+        if initial and self.max_screenshots < 1:  # an episode may override the policy, not the budget
+            raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         request_id = uuid4().hex
         env = await open_env()
         st: _Traj | None = None
@@ -111,10 +145,17 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         extra: dict = {}
         try:
             obs = _observation(await env.reset(task, seed))
+            first_image = None
+            if initial:  # the automatic screenshot: counted as a request and as a delivered image
+                shot_msgs = await env.request({"kind": "screenshot"})
+                obs = _observation(shot_msgs)
+                first_image = _decode_png(shot_msgs[0], "initial screenshot")
+                screenshot_requests += 1
+                screenshots_delivered += 1
             st = _Traj(prompt_ids=[], messages=[
-                {"role": "system", "content": system_prompt(screenshots)},
-                {"role": "user", "content": _user_prompt(obs)},
-            ])
+                {"role": "system", "content": system_prompt(policy)},
+                {"role": "user", "content": _user_content(obs, first_image)},
+            ], image_data=[first_image] if first_image is not None else [])
             st.prompt_ids = await self.ct_build_initial_tokens(st.messages)
             im_end_id = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
 
@@ -220,7 +261,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             if result.get("error"):
                 raise EnvError(f"BrowserGym worker error: {result['error']}")
             reward = float(result.get("reward", reward))
-            if policy == "required" and screenshots_delivered != 1:
+            if raw_policy == "required" and screenshots_delivered != 1:
                 raise RuntimeError("expected one policy-requested image to reach the model, "
                                    f"got {screenshots_delivered}")
 
@@ -241,6 +282,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 extra_fields={**extra, "task": task, "seed": seed, "actions": actions,
                               "invalid_actions": invalid_actions,
                               "screenshot_policy": policy,
+                              "initial_screenshot": first_image is not None,
                               "screenshot_requests": screenshot_requests,
                               "screenshots_delivered": screenshots_delivered,
                               "env_transport": env.transport,

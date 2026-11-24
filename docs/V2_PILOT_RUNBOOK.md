@@ -14,7 +14,7 @@ Inputs: `docs/SPEC_V2.md` (owner decisions on top), `docs/V2_TRAINER_PREFLIGHT.m
 | Gate | State | Evidence |
 |---|---|---|
 | Pilot config, both variants | **ready** | §1, `configs/v2/pilot.env`, `configs/agent_loop_v2_{axtree,mm}.yaml` |
-| Env transport: local worker or remote pool | **ready** (remote tested against the real `tiny_eyes.v2_env_server`, fake browser) | §2, 172 tests |
+| Env transport: local worker or remote pool | **ready** (remote tested against the real `tiny_eyes.v2_env_server`, fake browser) | §2, 207 tests |
 | One-command launcher | **ready, dry-run verified**; real mode untested against a live instance (by design) | §3 |
 | Local correctness checks (no CUDA) | **passing** | §4 |
 | Memory estimate | **estimate only** (analytic, to be measured on the first update) | §5 |
@@ -26,7 +26,7 @@ Test command, as specified:
 ```sh
 docker run --rm -v "$PWD":/w -w /w tiny-eyes-env sh -c 'pip install -q pytest; PYTHONPATH=src python -m pytest -q tests'
 ```
-Result: **172 passed, 1 skipped** (the skip is the torch-only optimizer test, as before). Baseline before this work was 76 passed, 1 skipped.
+Result: **207 passed, 1 skipped** (the skip is the torch-only optimizer test, as before). Baseline before this work was 76 passed, 1 skipped.
 `ruff check` is clean on every file added or changed here. The remaining ruff findings are in files from other workstreams and were not touched.
 
 ---
@@ -57,10 +57,12 @@ Variants (`configs/agent_loop_v2_{axtree,mm}.yaml`):
 
 | Variant | `screenshot_policy` | `max_screenshots` | Prompt | Behaviour |
 |---|---|---|---|---|
-| **(a) axtree** (fallback) | `"off"` | 0 | the frozen v2 prompt **minus** the `get_screenshot()` sentence | a screenshot request is rejected as an invalid action with feedback; no image can reach the model |
-| **(b) mm** (multimodal) | `optional` | 4 | the frozen v2 prompt, unchanged | pixels only after the policy's own `get_screenshot()`; ≤ 4 per episode |
+| **(a) axtree** (fallback) | `none` | 0 | the frozen v2 prompt **minus** the `get_screenshot()` sentence | a screenshot request is rejected as an invalid action with feedback; no image can reach the model |
+| **(b) mm** (multimodal, default) | `initial+on_demand` | 4, initial included | the frozen v2 prompt, with one sentence saying that the first message carries a screenshot (`SYSTEM_INITIAL`) | **one screenshot is attached to the first observation of every episode** (automatic); later pixels only after the policy's own `get_screenshot()`; ≤ 4 per episode in total |
 
-The `"off"` must be quoted in YAML: a bare `off` parses as boolean `false`. A test now guards this.
+Owner decision 24/11 evening (SPEC_V2, top, item 6): *initial screenshot + on demand*. The evidence is `results/v2/2026-11-24_image_action_probe.md` (screenshot + AXTree 12/15, AXTree only 10/15). The policy `on_demand` (the earlier mm default, `optional` is still accepted) and `none` stay available. Legacy names still work: `off` = `none`, `optional` = `on_demand`. The `none` value needs no quotes in YAML; a bare `off` would parse as boolean `false`, which is why the legacy name is aliased and not used.
+
+Mechanics of the initial screenshot (`src/tiny_eyes/train/v2_agent_loop.py`): the loop asks the env for one screenshot right after `reset`, before any model call. The image is the first user message (image, then text), is kept in the context for the whole episode, is counted in `screenshots_delivered` and `screenshot_requests`, and is reported as `initial_screenshot: true`. It is part of the prompt tokens, never of the response mask. If the env cannot return the image, the episode fails as an infra error, not as a zero reward.
 
 The two variants differ only in the screenshot contract. Same tasks, seeds, budget, sampling and verifier (SPEC §8).
 
@@ -96,6 +98,8 @@ Verified: the remote client against the real pool server with a fake browser (co
 
 ### 3.1 Usage
 
+The HF write token is read from the environment at launch (section 3.5). It is never in a file of this repo.
+
 ```sh
 # read-only offer search (no instance touched; key read from ~/.config/vastai/vast_api_key, never printed)
 python3 scripts/v2/vast_offers.py --top 5
@@ -113,22 +117,56 @@ The launcher **never rents or creates** an instance. It starts a stopped instanc
 
 ### 3.2 Steps (as printed by `--dry-run`)
 
-1. **Preflight, local, read-only.** Tools present, key file present (contents never read), configs present, local checkpoint sha256 equals the pin. Writes `runs/<run>/manifest.json`: git HEAD, count of uncommitted paths, sha256 of the configs and launcher, variant, instance, budget.
+1. **Preflight, local, read-only.** Tools present, key file present (contents never read), configs present, local checkpoint sha256 equals the pin. With HF transfer: `huggingface_hub` importable on this Mac, the repo name is not a placeholder, and `TINY_EYES_HF_WRITE_TOKEN` is set (presence only). Writes `runs/<run>/manifest.json`: git HEAD, count of uncommitted paths, sha256 of the configs, the transfer helper and the launcher, variant, instance, budget, transfer mode and HF repo name.
 2. **Instance.** Reads status. Starts it only if stopped (`PUT state=running`), then waits up to 20 min.
 3. **Keep-alive and watchdog.** `touch /workspace/KEEP_ALIVE` on the box, then the idle watchdog with `HARD_STOP_HOURS=8`. The keep-alive keeps the box up for the whole run and pull. The hard stop is the cost guard even if the launcher dies. The trap removes the keep-alive on any exit, so an idle box can still be stopped.
 4. **Sync** the repo to `/workspace/tiny-eyes-rl` (no `runs/`, `results/`, venvs or weights).
-5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks `vllm` is **0.32.x** (the v1 template version) and that veRL imports.
+5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks `vllm` is **0.32.x** (the v1 template version) and that veRL imports. With HF transfer it also installs `hf_transfer` on the box (optional; without it the HF copies still work, only slower).
 6. **Stage** Qwen3.5-0.8B at the pinned revision. The box's sha256 must equal the pin.
 7. **Dataset** (`make_dataset.py`).
-8. **Start** the pilot under `nohup` on the box. The exit code goes to `/workspace/logs/<run>.exit`. The env file has the env-worker python, the env URL (if any), the token (if any) and any `PILOT_*` overrides.
-9. **Monitor** every 2 min. Each round runs `pull_pilot.sh`: each finished `global_step_N` gets a native copy (weights + AdamW state) and an HF export, sha256-verified on the Mac before `.ok`. Copies land in `runs/weights/native_<run>_stepN/` and `runs/weights/hf_<run>_stepN/`.
-10. **Final pull and reload check** of the last export: `check_hf_export.py` loads the export, checks vision tensors and processor files, and runs text and image forward passes with finite logits.
+8. **Start** the pilot under `nohup` on the box. The exit code goes to `/workspace/logs/<run>.exit`. The env file has the env-worker python, the env URL (if any), the token (if any) and any `PILOT_*` overrides. The HF write token goes to its own file, `/workspace/secrets/hf_write_token` (mode 600), over ssh stdin, not into the env file, so the training process does not see it.
+9. **Monitor** every 2 min. Each round runs `pull_pilot.sh`: each finished `global_step_N` gets an HF export (and a native copy: weights + AdamW state), each pushed by the box to a private HF repo, branch `step<N>`, downloaded here and sha256-verified before `.ok`. Any HF failure falls back to rsync for that copy. Copies land in `runs/weights/native_<run>_stepN/` and `runs/weights/hf_<run>_stepN/`.
+10. **Final pull and reload check** of the last export: `check_hf_export.py` loads the export, checks vision tensors and processor files, and runs text and image forward passes with finite logits. The box's write token is removed right after the final pull (and on any launcher exit).
 11. **Pause** only if training exited 0, every copy verified and the reload check passed. Otherwise the box stays up for inspection, and the hard stop bounds the cost.
+
+### 3.5 Checkpoint transfer through the Hugging Face Hub (owner decision 24/11 evening)
+
+Why: the v1 pulls ran at 0.7–1 MB/s over rsync, so the tail after training took hours (§6.2). The box now uploads each finished copy to a private HF model repo, and this Mac downloads it. rsync stays as the fallback.
+
+**A WRITE token is required.** The local Hugging Face token in this workspace is **read-only**: it can download, but it cannot create a repo or upload. Create a fine-grained token for the account that owns the pilot repos, with write access only to `<hf-user>/tiny-eyes-v2-*`, and export it only for the launch:
+
+```sh
+export TINY_EYES_HF_WRITE_TOKEN="$(cat ~/.config/tiny-eyes/hf_write_token)"   # kept outside the repo
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2pilot-mm-1 --env-url <URL>
+```
+
+- The token is never in git, never on a command line, never printed. The launcher copies it to `/workspace/secrets/hf_write_token` on the box (mode 600, over ssh stdin). The box reads it only in the push step (`scripts/v2/hf_checkpoint.py push --token-file`), never in the training environment. It is removed after the final pull and on any launcher exit.
+- **Revoke the token** in the HF settings after the run. The launcher cannot do that for you.
+- The dry-run and the preflight report only whether the variable is set, never its value.
+
+**Repos and branches.** `PILOT_HF_REPO` in `configs/v2/pilot.env` (default `<hf-user>/tiny-eyes-v2-{run}`, `{run}` = run name; the placeholder is refused by a real launch, so set it to your namespace first). Each repo is **private**: created private on the first push, and an existing repo that is not private is refused before any upload. Each saved step is one branch: `step10`, `step20`. The branch holds the folder exactly as the box hashed it (`SHA256SUMS` included).
+
+**Verification.** The box hashes its files (`SHA256SUMS`) before the push, and `hf_checkpoint.py push` checks them again before uploading. This Mac downloads the branch with `snapshot_download` using the local **read** token (it can read the private repos of the same account), then checks every listed file by sha256. The `.ok` marker is written only after a match.
+
+**Native checkpoints (off by default).** `PILOT_HF_NATIVE=1` also pushes the native copy (weights + AdamW state) to `<PILOT_HF_REPO>-native`, branch `step<N>`.
+
+**Sizes** (estimates from §6.2 and §8.7, not measured on HF):
+
+| Copy | Size | 20-update pilot, saves at 10 and 20 |
+|---|---|---|
+| HF export (`hf_<run>_stepN`) | ≈ 1.7 GB | ≈ 3.4 GB |
+| Native (`native_<run>_stepN`, weights + AdamW) | ≈ 11 GB | ≈ 22 GB, only with `PILOT_HF_NATIVE=1` |
+
+Check the private storage limit of the HF account before you set `PILOT_HF_NATIVE=1`. This repo does not know that limit.
+
+**Fallback.** `PILOT_CHECKPOINT_TRANSFER=rsync` moves every copy over rsync (the previous path). Without it, any HF failure of one copy is printed and that copy is retried over rsync at once.
+
+**Mac prerequisites.** `python3 -c "import huggingface_hub"` must work (`pip install huggingface_hub hf_transfer`). The launcher's preflight checks it in a real run. `hf_transfer` is optional and only speeds up transfers.
 
 ### 3.3 What it does not do
 
 - It never restarts a run. Re-running with the same name would start a second training on it.
-- It cannot survive a SIGKILL of the Mac. Then the keep-alive stays, the hard stop still fires after 8 h, and an idle box is stopped by the watchdog.
+- It cannot survive a SIGKILL of the Mac. Then the keep-alive stays, the hard stop still fires after 8 h, and an idle box is stopped by the watchdog. The write token is then still on the box: revoke it.
 - The 16k sequence assumes the rollout engine's memory behaves as in v1. §5 says what to measure first.
 
 ### 3.4 Reload and export check
@@ -151,6 +189,8 @@ Tests: `tests/test_v2_loop.py`, `tests/test_v2_env.py`, `tests/test_v2_pilot.py`
 | AXTree prompt never names the tool | `test_axtree_prompt_never_advertises_the_screenshot_tool`, `test_policy_gets_the_variant_system_prompt` | no `get_screenshot` in variant (a) |
 | Reserved test tasks refused | `test_guard_refuses_reserved_test_tasks`, `test_remote_refuses_reserved_test_task_before_any_request` | refused before any request |
 | Launcher safety | `test_launcher_dry_run_prints_every_step_and_touches_nothing` | 11 steps printed; no API key or token in output; stubs for curl/ssh/rsync never called |
+| Initial screenshot (owner decision 24/11 evening) | `test_initial_screenshot_is_in_the_first_prompt_and_never_trained`, `test_initial_screenshot_counts_against_the_budget`, `test_failed_initial_screenshot_is_an_infra_error_not_a_zero`, `test_initial_policy_end_to_end_against_the_real_env_pool` | image tokens in the first prompt only; never in the mask; budget includes the initial one; a failed screenshot is an infra error |
+| HF checkpoint transfer | `tests/test_v2_hf_checkpoint.py`, `test_pull_falls_back_to_rsync_when_the_hf_push_fails`, `test_pull_with_rsync_transfer_never_touches_hf` | sha256 checked before upload and after download; private repo only; token only from its file; the rsync fallback runs when HF fails |
 
 Mutation check: breaking the context-mask rule (observations marked trainable) or adding screenshot pixels to the trainable tokens makes **4 tests fail**. The file was restored afterwards.
 
@@ -265,6 +305,9 @@ Report per checkpoint: train and validation score per environment, screenshot re
 8. **Launcher real mode** is untested against a live instance. Its only offline checks are the dry-run, the instance-parser snippet and the manifest snippet. The first live run should be the 1-update smoke, and the operator should watch the first 10 minutes.
 9. **Uncommitted work.** The launcher syncs the working tree, not git HEAD. The manifest records `git_uncommitted_paths` so the run can be traced. Commit before the approval.
 10. **Reload check** (`check_hf_export.py`) has not run. If it fails, the box stays up (§3.2 step 11).
+11. **Initial screenshot in the first prompt.** Its image tokens count toward `PILOT_MAX_PROMPT_LEN` (4096; `filter_overlong_prompts=False`), so the prompt budget must include them. The number is unmeasured (§4). The pinned veRL `build_initial_tokens` with an image-bearing first message is **not** checked yet: `runs/v2-smoke/review_ct.py` covers the on-demand tool image only, and `/tmp/verl-v2-src` is not present on this Mac. Extend that check before the G7 smoke.
+12. **Screenshot policy changed on 24/11 (evening).** The earlier screen results in `results/v2/miniwob_screen_*.jsonl` were made with on-demand screenshots only. They are not comparable with `initial+on_demand` runs.
+13. **HF transfer, unmeasured.** Upload and download speed, the HF private storage limit, and the write token's scope are not tested against the real Hub. The stubs cover the fallback and the checks, not the network.
 
 ---
 
@@ -289,6 +332,10 @@ scripts/v2/run_grpo_pilot.sh mm v2pilot-mm-1                           # the tra
 
 # pulls (Mac side; the launcher calls it every round)
 scripts/v2/pull_pilot.sh <host> <port> <run> runs/weights
+
+# checksum check of a folder (SHA256SUMS in it), and the HF copy helper (push runs on the box)
+python3 scripts/v2/hf_checkpoint.py verify --folder runs/weights/hf_<run>_step20
+python3 scripts/v2/hf_checkpoint.py pull --repo-id <hf-user>/tiny-eyes-v2-<run> --revision step20 --dest runs/weights/hf_<run>_step20
 ```
 
 Files added or changed for this work:
@@ -301,7 +348,8 @@ Files added or changed for this work:
 | `configs/agent_loop_v2_{axtree,mm}.yaml`, `configs/v2/pilot.env` | the two variants and shared settings |
 | `scripts/v2/run_grpo_pilot.sh` | box-side veRL command (`PRINT_ONLY=1` prints it) |
 | `scripts/v2/vast_pilot.sh` | one-command launcher (Mac), dry-run mode |
-| `scripts/v2/pull_pilot.sh` | native + HF checkpoint pulls, sha256 on both ends |
+| `scripts/v2/pull_pilot.sh` | native + HF checkpoint copies: HF Hub private repo by default, rsync fallback, sha256 on both ends |
+| `scripts/v2/hf_checkpoint.py` | HF push (box, WRITE token from a file, private repos only) and pull + sha256 verify (Mac) |
 | `scripts/v2/check_hf_export.py` | export reload check (box, GPU) |
 | `scripts/v2/vast_offers.py` | read-only offer search and budget model |
 | `scripts/v2/memory_estimate.py` | analytic memory model |

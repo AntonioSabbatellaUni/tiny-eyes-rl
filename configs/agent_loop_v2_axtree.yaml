@@ -5,5 +5,5 @@
   max_turns: 12
   max_new_tokens: 128
   max_screenshots: 0
-  screenshot_policy: "off"   # quoted: bare off is YAML boolean false
+  screenshot_policy: none
   task: browsergym/miniwob.click-button
