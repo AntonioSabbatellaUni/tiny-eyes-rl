@@ -403,5 +403,52 @@
         "reason": "needs map site (not served here)"
       }
     ]
+  },
+  "env": {
+    "zim": "wikipedia_en_top_maxi_2026-09.zim",
+    "zim_source": "https://download.kiwix.org/zim/wikipedia/wikipedia_en_top_maxi_2026-09.zim",
+    "zim_bytes": 6991081681,
+    "zim_sha256": "7c08d2a7557ef7e3da751bb429d081e1c7c8971e50fee4fef097021a03ea6b0a",
+    "zim_sha256_verified_against": "https://download.kiwix.org/zim/wikipedia/wikipedia_en_top_maxi_2026-09.zim.sha256",
+    "why_this_zim": "largest full-text English variant under 15 GB (all_nopic/maxi are 49-119 GB; all_mini 13 GB is lead-section only); top = most-viewed articles",
+    "server": "kiwix-serve ghcr.io/kiwix/kiwix-serve:latest on the 2019 Mac",
+    "container": "tey-wiki-kiwix",
+    "host_port": 8895,
+    "base_url": "http://100.82.143.17:8895/content/wikipedia_en_top_maxi_2026-09/<Article_Title>",
+    "search_url": "http://100.82.143.17:8895/search?books.name=wikipedia_en_top_maxi_2026-09&pattern=<q>",
+    "tasks_served_here": 0
+  },
+  "article_presence": {
+    "checked_via": "HTTP 200 on base_url for the title (candidate titles taken from the native intents)",
+    "present": [
+      "Christopher_Nolan",
+      "Stephen_King",
+      "Philadelphia_76ers",
+      "New_York_Yankees",
+      "Yankee_Stadium",
+      "Portland,_Maine",
+      "Mackinac_Bridge",
+      "Madison_Square_Garden",
+      "Boston",
+      "Maine",
+      "Massachusetts_Institute_of_Technology",
+      "Stanford_University",
+      "Pittsburgh"
+    ],
+    "absent": [
+      "Carnegie_Mellon_University",
+      "A_Beautiful_Day_in_the_Neighborhood",
+      "The_Chair_(TV_series)",
+      "John_Nash",
+      "Acadia_National_Park",
+      "Durham,_Maine",
+      "Vinalhaven,_Maine",
+      "Shanksville,_Pennsylvania",
+      "SCImago_Institutions_Rankings"
+    ]
+  },
+  "smoke": {
+    "results": "results/v2/wikipedia_env_smoke.json",
+    "scope": "AXTree of 3 articles; native AgentResponseEvaluator reward for tasks 97, 265, 267"
   }
 }
