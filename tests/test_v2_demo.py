@@ -1,0 +1,233 @@
+"""v2 demo wiring: parser, prompt rules, screenshot-on-request, stop/stuck guards, trajectories.
+
+Uses fakes for the model and the browser, so these run in the tiny-eyes-env image without
+torch, transformers or Playwright.
+"""
+import base64
+import io
+import json
+import threading
+
+import pytest
+
+from tiny_eyes.v2_demo import generate as gen
+from tiny_eyes.v2_demo.browser import Observation, find_chromium
+from tiny_eyes.v2_demo.episode import (MAX_SCREENSHOTS, OMITTED_TREE, EpisodeConfig,
+                                       run_episode)
+from tiny_eyes.v2_demo.server import ModelRegistry, episode_config, parse_model_specs
+from tiny_eyes.v2_demo.trajectory import TrajectoryWriter
+from tiny_eyes.v2_policy import SYSTEM
+
+TREE = "RootWebArea 'Example'\n\t[12] link 'More information'\n\t[13] button 'Search'"
+PNG = b"\x89PNG\r\n\x1a\nfake-png-bytes"
+
+
+class FakeGenerator:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def generate(self, messages, *, max_new_tokens, seed):
+        self.calls.append([dict(m, content=list(m["content"]) if isinstance(m["content"], list)
+                                else m["content"]) for m in messages])
+        return self.replies.pop(0)
+
+
+class FakeBrowser:
+    def __init__(self, tree=TREE, errors=()):
+        self.tree, self.errors = tree, list(errors)
+        self.actions, self.screenshots = [], 0
+        self.url = "https://example.com/"
+
+    def _obs(self, error=""):
+        return Observation(url=self.url, title="Example", tree=self.tree, error=error)
+
+    def observe(self):
+        return self._obs()
+
+    def step(self, action):
+        self.actions.append(action)
+        return self._obs(self.errors.pop(0) if self.errors else "")
+
+    def screenshot_png(self):
+        self.screenshots += 1
+        return PNG
+
+    def probe(self):
+        return {"url": self.url, "title": "Example", "wob_reward": None}
+
+
+def _config(**overrides):
+    base = dict(url="https://example.com", goal="open the More information link",
+                run_id="t1", max_steps=12, max_new_tokens=64, seed=3)
+    base.update(overrides)
+    return EpisodeConfig(**base)
+
+
+def _run(tmp_path, replies, browser=None, stop=None, **overrides):
+    events = []
+    generator = FakeGenerator(replies)
+    browser = browser or FakeBrowser()
+    trajectory = TrajectoryWriter(tmp_path, "t1")
+    summary = run_episode(_config(**overrides), generator, browser,
+                          emit=lambda kind, **d: events.append((kind, d)),
+                          stop=stop or threading.Event(), trajectory=trajectory)
+    return summary, generator, browser, trajectory, events
+
+
+def _images(messages):
+    return [part for m in messages if isinstance(m["content"], list)
+            for part in m["content"] if part["type"] == "image"]
+
+
+def _records(trajectory):
+    return [json.loads(line) for line in trajectory.path.read_text().splitlines()]
+
+
+def test_split_thinking_strips_think_block_and_stop_tokens():
+    assert gen.split_thinking("<think>\nlook\n</think>\nclick('12')<|im_end|>junk") == (
+        "look", "click('12')")
+    assert gen.split_thinking("click('12')<|endoftext|>") == ("", "click('12')")
+
+
+def test_config_rejects_bad_url_goal_and_limits():
+    for bad in [dict(url="file:///etc/passwd"), dict(url="https://"), dict(goal="  "),
+                dict(max_steps=0), dict(max_new_tokens=5000)]:
+        with pytest.raises(ValueError):
+            _config(**bad)
+
+
+def test_valid_bid_action_is_executed_and_system_prompt_is_frozen(tmp_path):
+    summary, generator, browser, _, events = _run(tmp_path, ["click('12')", "done()"])
+    assert browser.actions == ["click('12')"]
+    assert summary["outcome"] == "agent finished" and summary["actions"] == 1
+    assert generator.calls[0][0] == {"role": "system", "content": SYSTEM}
+    assert any(kind == "decision" and d["valid"] for kind, d in events)
+
+
+def test_unknown_bid_or_prose_is_rejected_without_touching_the_browser(tmp_path):
+    summary, generator, browser, _, _ = _run(
+        tmp_path, ["click('999')", "I think you should click the link", "done()"])
+    assert browser.actions == []
+    assert summary["invalid"] == 2 and summary["outcome"] == "agent finished"
+    second_prompt = generator.calls[1][-1]["content"][0]["text"]
+    assert "is not one permitted call with a BID" in second_prompt
+
+
+def test_screenshot_is_taken_and_attached_only_to_the_turn_after_the_request(tmp_path):
+    summary, generator, browser, trajectory, _ = _run(
+        tmp_path, ["click('12')", "get_screenshot()", "click('13')", "done()"])
+    assert browser.screenshots == 1 and summary["screenshots"] == 1
+    attached = [len(_images(messages)) for messages in generator.calls]
+    assert attached == [0, 0, 1, 0]
+    shot = [r for r in _records(trajectory) if r.get("screenshot")]
+    assert shot and (trajectory.dir / shot[0]["screenshot"]).read_bytes() == PNG
+    assert _images(generator.calls[2])[0]["png"] == PNG
+
+
+def test_no_screenshot_without_request_across_a_full_episode(tmp_path):
+    _, _, browser, _, _ = _run(tmp_path, ["click('12')", "click('13')", "done()"],
+                               browser=FakeBrowser(errors=["", ""]))
+    assert browser.screenshots == 0
+
+
+def test_screenshot_requests_are_capped(tmp_path):
+    replies = ["get_screenshot()"] * (MAX_SCREENSHOTS + 2) + ["done()"]
+    summary, generator, browser, _, _ = _run(tmp_path, replies, max_steps=len(replies))
+    assert browser.screenshots == MAX_SCREENSHOTS
+    assert summary["screenshots"] == MAX_SCREENSHOTS
+    assert "screenshot limit" in generator.calls[-1][-1]["content"][0]["text"]
+
+
+def test_past_turns_keep_text_but_not_the_tree(tmp_path):
+    _, generator, _, _, _ = _run(tmp_path, ["click('12')", "done()"])
+    second = generator.calls[1]
+    history_user = [m for m in second if m["role"] == "user"][0]["content"]
+    assert OMITTED_TREE in history_user
+    assert "[12] link" not in history_user
+    assert "[12] link" in second[-1]["content"][0]["text"]
+
+
+def test_same_action_three_times_is_stuck_not_executed(tmp_path):
+    summary, _, browser, _, _ = _run(tmp_path, ["click('12')"] * 5, max_steps=5)
+    assert browser.actions == ["click('12')", "click('12')"]
+    assert summary["outcome"].startswith("stuck:")
+
+
+def test_stop_before_first_call_makes_no_model_or_browser_calls(tmp_path):
+    stop = threading.Event()
+    stop.set()
+    summary, generator, browser, _, _ = _run(tmp_path, [], stop=stop)
+    assert summary["outcome"] == "stopped"
+    assert generator.calls == [] and browser.actions == []
+
+
+def test_step_limit_when_model_never_finishes(tmp_path):
+    summary, _, _, _, _ = _run(tmp_path, ["click('13')"] * 2, max_steps=2)
+    assert summary["outcome"] == "step limit"
+
+
+def test_trajectory_jsonl_records_tree_thinking_action_and_outcome(tmp_path):
+    replies = ["<think>find the link</think>click('12')", "done()"]
+    _, _, _, trajectory, _ = _run(tmp_path, replies)
+    records = _records(trajectory)
+    steps = [r for r in records if r["type"] == "step"]
+    assert steps[0]["thinking"] == "find the link" and steps[0]["action"] == "click('12')"
+    assert steps[0]["tree"] == TREE and steps[0]["ax_lines"] == 3
+    assert records[-1]["type"] == "outcome" and records[-1]["outcome"] == "agent finished"
+
+
+def test_openai_generator_sends_image_only_when_given_and_returns_content(monkeypatch):
+    sent = {}
+
+    class Response(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout):
+        sent["url"] = request.full_url
+        sent["body"] = json.loads(request.data)
+        body = {"choices": [{"message": {"content": "click('12')"}}]}
+        return Response(json.dumps(body).encode())
+
+    monkeypatch.setattr(gen.urllib.request, "urlopen", fake_urlopen)
+    generator = gen.OpenAIGenerator("http://127.0.0.1:8091/v1/", "qwen")
+    messages = [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": [{"type": "text", "text": "tree"},
+                                             {"type": "image", "png": PNG}]}]
+    assert generator.generate(messages, max_new_tokens=32, seed=1) == "click('12')"
+    assert sent["url"] == "http://127.0.0.1:8091/v1/chat/completions"
+    body = sent["body"]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["messages"][0] == {"role": "system", "content": SYSTEM}
+    image_url = body["messages"][1]["content"][1]["image_url"]["url"]
+    assert base64.b64decode(image_url.split(",", 1)[1]) == PNG
+    generator.generate(messages[:1], max_new_tokens=32, seed=1)
+    assert sent["body"]["messages"] == [{"role": "system", "content": SYSTEM}]
+
+
+def test_model_specs_and_registry_kinds():
+    specs = parse_model_specs(["base=runs/v2-smoke/hf", "vllm=http://h:8000/v1"])
+    assert specs == {"base": "runs/v2-smoke/hf", "vllm": "http://h:8000/v1"}
+    kinds = {m["name"]: m["kind"] for m in ModelRegistry(specs).kinds()}
+    assert kinds == {"base": "local", "vllm": "endpoint"}
+    with pytest.raises(ValueError):
+        parse_model_specs(["no-equals-sign"])
+
+
+def test_episode_config_from_query_uses_first_model_by_default():
+    registry = ModelRegistry({"base": "runs/v2-smoke/hf"})
+    cfg = episode_config({"url": "https://example.com", "goal": " find it ", "id": "r-1"},
+                         registry)
+    assert cfg.model == "base" and cfg.goal == "find it" and cfg.max_steps == 12
+    with pytest.raises(ValueError):
+        episode_config({"url": "https://example.com", "goal": "x", "id": "r", "model": "nope"},
+                       registry)
+
+
+def test_find_chromium_respects_override(monkeypatch):
+    monkeypatch.setenv("V2_CHROMIUM_PATH", "/opt/chromium/bin/chrome")
+    assert find_chromium() == "/opt/chromium/bin/chrome"
