@@ -16,8 +16,11 @@ import argparse, json, re, time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-BASE = "http://localhost:7780"
-SHELL = "/Users/antoniosb/Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+import os
+# Env overrides let the same driver run on the 2019 Mac (container: WA_BASE=http://host.internal:7780,
+# WA_CHROME= empty = Playwright's bundled Chromium). Defaults are the M5 smoke setup.
+BASE = os.environ.get("WA_BASE", "http://localhost:7780")
+SHELL = os.environ.get("WA_CHROME", "/Users/antoniosb/Library/Caches/ms-playwright/chromium_headless_shell-1217/chrome-headless-shell-mac-arm64/chrome-headless-shell") or None
 ADMIN_USER, ADMIN_PASS = "admin", "admin1234"
 REVIEWS = BASE + "/admin/review/product/index/"
 

@@ -185,7 +185,7 @@ def run_episode(browser, task: dict, sample: int, sample_seed: int, sampler,
 
 def evaluate(sample_dir: Path, task_ids: list[int]) -> None:
     """Native evaluator: eval_result.json per task dir (score in each file)."""
-    subprocess.run([str(ROOT / "runs/v2-wa/venv/bin/webarena-verified"), "eval-tasks",
+    subprocess.run([os.environ.get("WA_EVALUATOR") or str(ROOT / "runs/v2-wa/venv/bin/webarena-verified"), "eval-tasks",
                     "--task-ids", ",".join(map(str, task_ids)),
                     "--output-dir", str(sample_dir)],
                    cwd=str(ROOT / "runs" / "v2-wa"), check=False)

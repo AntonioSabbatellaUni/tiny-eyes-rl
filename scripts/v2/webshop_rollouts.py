@@ -16,6 +16,7 @@ import argparse
 import json
 import sys
 import time
+import urllib.error
 import urllib.parse
 from pathlib import Path
 
@@ -76,8 +77,11 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
                 item["kind"] = "search" if req["search"] else "click"
                 data = {"search_query": req["search"]} if req["search"] else None
                 target = urllib.parse.urljoin(base + "/", req["target"] or url)
-                page, url, _ = http(req["method"], target, data)
-                result = "Action executed."
+                try:
+                    page, url, _ = http(req["method"], target, data)
+                    result = "Action executed."
+                except urllib.error.HTTPError as exc:  # a link the server does not serve: rejected
+                    item["kind"], result = "invalid", f"action_error: HTTP {exc.code}"
         episode["decisions"].append(item)
         if item["kind"] == "invalid":
             episode["invalid"] += 1

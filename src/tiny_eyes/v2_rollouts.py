@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import json
 import re
+import html
 from html.parser import HTMLParser
 
 _CALL = re.compile(r"(\w+)\('([^']*)'(?:,\s*'([^']*)')?\)")
-_FINAL = re.compile(r"\s*send_msg_to_user\('(.*)'\)\s*")
+# The quoted answer, with or without parentheses: send_msg_to_user('6') and send_msg_to_user "6"
+# (the 0.8B model writes the second form; the answer text is taken as written, no other change).
+_FINAL = re.compile(r"\s*send_msg_to_user\s*\(?\s*(['\"])(.*)\1\s*\)?\s*")
 
 
 class _WebShopTree(HTMLParser):
@@ -106,6 +109,16 @@ def render_webshop(page: str) -> tuple[str, dict[str, dict]]:
     return parser.finish()
 
 
+def webshop_instruction(page: str) -> str:
+    match = re.search(r'id="instruction-text".*?<h4>.*?<br>\s*(.*?)</h4>', page, re.S)
+    return html.unescape(re.sub(r"\s+", " ", match.group(1))).strip() if match else ""
+
+
+def webshop_reward(page: str) -> float | None:
+    match = re.search(r'id="reward">.*?<pre>\s*([-0-9.eE]+)\s*</pre>', page, re.S)
+    return float(match.group(1)) if match else None
+
+
 def webshop_request(action: str, elements: dict[str, dict]) -> dict | None:
     """Map a permitted v2 action onto a WebShop request.
 
@@ -137,7 +150,7 @@ def final_answer(reply: str) -> str | None:
     for line in reply.splitlines():
         m = _FINAL.fullmatch(line)
         if m:
-            return m.group(1)
+            return m.group(2)
     return None
 
 

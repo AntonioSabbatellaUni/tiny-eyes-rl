@@ -432,7 +432,7 @@ if want screen; then
   run mkdir -p "$RES/screen"
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
       --model-url "$VLLM_M5" --model-name base --base http://127.0.0.1:3311 \
-      --indices "$ws_train" --samples "$PILOT_SCREEN_WEBSHOP_SAMPLES" --temperature 0.8 \
+      --split train --indices "$ws_train" --samples "$PILOT_SCREEN_WEBSHOP_SAMPLES" --temperature 0.8 \
       --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/screen/webshop.jsonl"
   rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
   run "$M5_PY" scripts/v2/curriculum_manifest.py --run "$RUN" \
@@ -445,8 +445,23 @@ if want screen; then
 fi
 
 if want pilot; then
-  step "stage pilot: GRPO on the curriculum mixture (MiniWoB 50%/WebShop 35%/WebArena 15% target, reallocated when not trainable), $PILOT_UPDATES updates"
-  show "# curriculum: $CURRICULUM   (train tasks and weights are printed by make_dataset on the box)"
+  step "stage pilot: GRPO on MiniWoB + WebShop (targets 50%/35%; WebArena 15% remains eval-only), $PILOT_UPDATES updates"
+  if [ -f "$CURRICULUM" ]; then
+    python3 - "$CURRICULUM" <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1]))
+tasks = [t for t in manifest.get("tasks", []) if t.get("status") == "train"]
+counts, weights = {}, {}
+for task in tasks:
+    env = task.get("env") or task.get("task", "").split("/", 1)[0]
+    counts[env] = counts.get(env, 0) + 1
+    weights[env] = weights.get(env, 0.0) + float(task.get("weight", 0.0))
+shares = ", ".join(f"{env} {100 * weights[env]:.1f}% ({counts[env]} tasks)" for env in sorted(counts))
+print(f"   curriculum: {shares}; eval-only: WebArena")
+PY
+  else
+    show "# curriculum: $CURRICULUM (not found locally; real run refuses until it exists)"
+  fi
   if [ "$DRY" = 0 ]; then
     [ -f "$CURRICULUM" ] || die "curriculum $CURRICULUM not found"
     rsync -a -e "ssh -i $SSH_KEY -o IdentitiesOnly=yes -p $PORT" "$CURRICULUM" "root@$HOST:$BOX/manifests/"

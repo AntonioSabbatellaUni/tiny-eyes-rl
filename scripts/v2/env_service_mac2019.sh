@@ -55,9 +55,9 @@ check_live_workloads() {
 }
 
 sync_server() {
-  ssh -o BatchMode=yes "$MAC" 'mkdir -p ~/tey-env-server/src/tiny_eyes'
-  rsync -a "$REPO/src/tiny_eyes/__init__.py" "$REPO/src/tiny_eyes/v2_env_server.py" \
-    "$MAC":tey-env-server/src/tiny_eyes/
+  ssh -o BatchMode=yes "$MAC" 'mkdir -p ~/tey-env-server/src/tiny_eyes ~/tey-env-server/manifests'
+  rsync -a "$REPO/src/tiny_eyes/" "$MAC":tey-env-server/src/tiny_eyes/
+  rsync -a "$REPO/manifests/v2_webshop_tasks.json" "$MAC":tey-env-server/manifests/
   echo "synced v2_env_server.py (sha256 $(shasum -a 256 "$REPO/src/tiny_eyes/v2_env_server.py" | cut -c1-16)…)"
 }
 
@@ -72,7 +72,9 @@ start_env() {
     $DOCKER run -d --name $ENV_NAME --init --restart unless-stopped \
       --cpus $ENV_CPUS --memory $ENV_MEM --memory-swap $ENV_MEM --pids-limit 512 --shm-size 1g \
       -p 127.0.0.1:$ENV_PORT:9000 --env-file \$HOME/tey-env-server/env \
-      -v \$HOME/tey-env-server/src:/pool/src:ro -w /pool --entrypoint sh tiny-eyes-env \
+      -e TINY_EYES_V2_WEBSHOP_URL=http://host.docker.internal:3301 \
+      -v \$HOME/tey-env-server/src:/pool/src:ro -v \$HOME/tey-env-server/manifests:/pool/manifests:ro \
+      -w /pool --entrypoint sh tiny-eyes-env \
       -c 'PYTHONPATH=/pool/src exec python -m tiny_eyes.v2_env_server --host 0.0.0.0 --port 9000 --workers $ENV_WORKERS --contexts-per-worker $ENV_CONTEXTS' >/dev/null"
   echo "$ENV_NAME: started (${ENV_WORKERS} workers x ${ENV_CONTEXTS} contexts, cpus $ENV_CPUS, mem $ENV_MEM)"
 }
