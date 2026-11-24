@@ -76,6 +76,16 @@ order on the same observation and stopped at the first error.
 Everything becomes mouse/keyboard events at coordinates (`src/tiny_eyes/actions.py`); the DOM is
 never used to act. Invalid actions cost a step but do not crash the episode.
 
+## Results (v1, tag `v1`)
+Qwen3.5-0.8B, GRPO only (no SFT), 40 updates on click-button / click-link / enter-text.
+Held-out, greedy, 300 paired episodes: **125/300 → 210/300** (step 0 → step 40, merged obs);
+details in `results/2026-11-23_paired_eval_pilot1.md` and `docs/DIARY.md`.
+
+![Held-out accuracy on 300 paired episodes](results/figures/pilot1_eval300.png)
+![Training reward per step](results/figures/pilot1_train_reward.png)
+
+Next: v2, see [`docs/SPEC_V2.md`](docs/SPEC_V2.md).
+
 ## Findings so far
 - **Thread cap matters:** Mirage auto-detects all host cores. Under a 1 vCPU limit that thrashes
   (10–16 s/screenshot). With `cactus.set_threads(1)` (`MIRAGE_THREADS=1`) it takes ~0.3 s.
