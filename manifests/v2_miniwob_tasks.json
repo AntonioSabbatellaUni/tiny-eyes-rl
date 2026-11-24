@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "source": "BrowserGym MiniWoB++ 0.14.3 registry in tiny-eyes-env image sha256:2b6f29a93830",
+  "split_unit": "task family; no family appears in more than one split",
+  "train": [
+    {"task_id": "browsergym/miniwob.click-button", "family": "click-button", "skills": ["grounding", "single-step"]},
+    {"task_id": "browsergym/miniwob.enter-text", "family": "enter-text", "skills": ["grounding", "form"]},
+    {"task_id": "browsergym/miniwob.login-user", "family": "login-user", "skills": ["multistep", "form"]}
+  ],
+  "validation": [
+    {"task_id": "browsergym/miniwob.form-sequence", "family": "form-sequence", "skills": ["multistep", "form"]},
+    {"task_id": "browsergym/miniwob.click-dialog", "family": "click-dialog", "skills": ["multistep", "dialog"]}
+  ],
+  "test": [
+    {"task_id": "browsergym/miniwob.click-tab", "family": "click-tab", "skills": ["multistep", "tabs"]},
+    {"task_id": "browsergym/miniwob.choose-list", "family": "choose-list", "skills": ["selection", "disambiguation"]},
+    {"task_id": "browsergym/miniwob.search-engine", "family": "search-engine", "skills": ["multistep", "search"]},
+    {"task_id": "browsergym/miniwob.click-link", "family": "click-link", "skills": ["navigation", "grounding"]},
+    {"task_id": "browsergym/miniwob.click-checkboxes", "family": "click-checkboxes", "skills": ["selection", "multistep"]},
+    {"task_id": "browsergym/miniwob.choose-date", "family": "choose-date", "skills": ["date", "form"]},
+    {"task_id": "browsergym/miniwob.use-autocomplete", "family": "use-autocomplete", "skills": ["multistep", "autocomplete"]},
+    {"task_id": "browsergym/miniwob.navigate-tree", "family": "navigate-tree", "skills": ["navigation", "multistep"]},
+    {"task_id": "browsergym/miniwob.email-inbox", "family": "email-inbox", "skills": ["scroll", "multistep"]},
+    {"task_id": "browsergym/miniwob.click-menu", "family": "click-menu", "skills": ["multistep", "menus"]},
+    {"task_id": "browsergym/miniwob.scroll-text", "family": "scroll-text", "skills": ["scroll", "reading"]},
+    {"task_id": "browsergym/miniwob.order-food", "family": "order-food", "skills": ["multistep", "form"]},
+    {"task_id": "browsergym/miniwob.drag-items", "family": "drag-items", "skills": ["drag", "grounding"]}
+  ],
+  "screen_seeds": [42, 43],
+  "group_size": 8,
+  "test_policy": "Do not sample the test tasks during prompt/curriculum screening. Reserve them for frozen evaluation."
+}
