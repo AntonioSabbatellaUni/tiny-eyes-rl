@@ -1,11 +1,12 @@
-from tiny_eyes.v2_policy import CHAT_STOP_TOKENS, PROMPT_VERSION, SYSTEM, parse_reply, user_message
+from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, SYSTEM, parse_reply,
+                                 select_action, user_message)
 
 
 TREE = "RootWebArea\n\t[12] button 'Submit'\n\t[13] textbox ''"
 
 
 def test_frozen_prompt_has_safe_single_action_contract():
-    assert PROMPT_VERSION == "browsergym-bid-v2"
+    assert PROMPT_VERSION == "browsergym-bid-v4"
     assert "exactly ONE" in SYSTEM
     assert "get_screenshot()" in SYSTEM
 
@@ -50,3 +51,33 @@ def test_echoed_tree_line_or_turn_continuation_is_rejected():
         "click('12')\nuser\n[13] textbox ''",
     ):
         assert parse_reply(reply, TREE) is None
+
+
+def test_select_first_valid_call_and_report_remaining_lines_as_dropped():
+    reply = "focus('13')\nfill('13', 'Ada')\nclick('12')"
+    assert select_action(reply, TREE) == ("focus('13')", ["fill('13', 'Ada')", "click('12')"])
+
+
+def test_invalid_leading_lines_are_skipped_before_first_valid_call():
+    assert select_action("click('99')\nclick('12')", TREE) == ("click('12')", ["click('99')"])
+
+
+def test_turn_continuation_lines_are_dropped_not_executed():
+    action, dropped = select_action("click('12')\nuser\n[13] textbox ''", TREE)
+    assert action == "click('12')"
+    assert dropped == ["user", "[13] textbox ''"]
+
+
+def test_screenshot_request_wins_when_it_is_the_first_valid_line():
+    assert select_action("get_screenshot()\nclick('12')", TREE) == (
+        "get_screenshot()", ["click('12')"])
+
+
+def test_no_valid_line_returns_none_and_keeps_every_line():
+    assert select_action("Here: click('12')\neval('x')", TREE) == (
+        None, ["Here: click('12')", "eval('x')"])
+
+
+def test_single_line_multiaction_is_still_rejected():
+    assert select_action("click('12'); click('13')", TREE) == (
+        None, ["click('12'); click('13')"])

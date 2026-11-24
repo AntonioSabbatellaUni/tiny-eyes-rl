@@ -1,15 +1,72 @@
 {
-  "version": 1,
-  "source": "BrowserGym MiniWoB++ 0.14.3 registry in tiny-eyes-env image sha256:2b6f29a93830; proposed split from browsergym-bid-v2 screen 2026-11-24 (results/v2/miniwob_screen_v2.jsonl)",
+  "version": 2,
+  "source": "BrowserGym MiniWoB++ 0.14.3 registry in tiny-eyes-env image sha256:2b6f29a93830; proposed split from browsergym-bid-v2 screen 2026-11-24 (results/v2/miniwob_screen_v2.jsonl); round 2 (browsergym-bid-v3, first-valid-call parser) partial: see results/v2/2026-11-24_miniwob_screen_v2.md",
   "split_unit": "task family; no family appears in more than one split",
   "train": [
+    {
+      "task_id": "browsergym/miniwob.click-widget",
+      "family": "click-widget",
+      "skills": [
+        "grounding",
+        "selection"
+      ]
+    },
+    {
+      "task_id": "browsergym/miniwob.enter-text-2",
+      "family": "enter-text-2",
+      "skills": [
+        "form",
+        "grounding"
+      ]
+    },
+    {
+      "task_id": "browsergym/miniwob.enter-text-dynamic",
+      "family": "enter-text-dynamic",
+      "skills": [
+        "form",
+        "grounding"
+      ]
+    },
+    {
+      "task_id": "browsergym/miniwob.guess-number",
+      "family": "guess-number",
+      "skills": [
+        "arithmetic",
+        "multistep"
+      ]
+    },
+    {
+      "task_id": "browsergym/miniwob.phone-book",
+      "family": "phone-book",
+      "skills": [
+        "search",
+        "reading"
+      ]
+    },
+    {
+      "task_id": "browsergym/miniwob.read-table",
+      "family": "read-table",
+      "skills": [
+        "reading",
+        "selection"
+      ]
+    },
+    {
+      "task_id": "browsergym/miniwob.simple-algebra",
+      "family": "simple-algebra",
+      "skills": [
+        "arithmetic",
+        "form"
+      ]
+    },
     {
       "task_id": "browsergym/miniwob.enter-text",
       "family": "enter-text",
       "skills": [
         "grounding",
         "form"
-      ]
+      ],
+      "status": "pending_v3_rescreen"
     },
     {
       "task_id": "browsergym/miniwob.login-user",
@@ -17,7 +74,8 @@
       "skills": [
         "multistep",
         "form"
-      ]
+      ],
+      "status": "pending_v3_rescreen"
     },
     {
       "task_id": "browsergym/miniwob.simple-arithmetic",
@@ -25,7 +83,8 @@
       "skills": [
         "arithmetic",
         "form"
-      ]
+      ],
+      "status": "pending_v3_rescreen"
     }
   ],
   "validation": [
@@ -184,14 +243,6 @@
       "reason": "saturated 8/8 both seeds"
     },
     {
-      "family": "ascending-numbers",
-      "reason": "0/8 with invalid_replies; needs policy or format work before screening again"
-    },
-    {
-      "family": "text-transform",
-      "reason": "0/8, mostly timeouts at 12 decisions"
-    },
-    {
       "family": "click-option",
       "reason": "0/8 both seeds, ended_zero_reward; check target selection"
     },
@@ -218,6 +269,47 @@
     {
       "family": "odd-or-even",
       "reason": "0/8 both seeds"
+    },
+    {
+      "family": "ascending-numbers",
+      "reason": "round 2: numbers are unlabeled StaticText inside an SVG with no BID (only [13] SvgRoot); not solvable with BID actions"
+    },
+    {
+      "family": "text-transform",
+      "reason": "round 1: 0/8, timeouts with a valid textbox BID; format re-screen (v3, seeds 42-43) pending"
+    },
+    {
+      "family": "login-user-popup",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both, timeouts at 12 decisions"
+    },
+    {
+      "family": "multi-layouts",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both, timeouts at 12 decisions"
+    },
+    {
+      "family": "number-checkboxes",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both; pass@32 (seeds 44-47) pending"
+    },
+    {
+      "family": "click-color",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both, 16 invalid replies; pass@32 pending"
+    },
+    {
+      "family": "social-media",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both; pass@32 pending"
+    },
+    {
+      "family": "social-media-all",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both"
+    },
+    {
+      "family": "social-media-some",
+      "reason": "round 2 v3 seeds 42-43: 0/8 both; pass@32 pending"
+    },
+    {
+      "family": "multi-orderings",
+      "reason": "not run in round 2 (queue stopped at owner directive)"
     }
-  ]
+  ],
+  "screen_status": "round 2 partial: batches C (baselines), F (format re-screen) and P32 (seeds 44-47) not run; model server :8100 unavailable"
 }

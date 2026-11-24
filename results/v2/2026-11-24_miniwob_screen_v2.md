@@ -77,3 +77,48 @@ inspect the invalid-reply cases before concluding those families are unlearnable
 `docker run --rm -v "$PWD":/w -w /w tiny-eyes-env sh -c 'pip install -q pytest; PYTHONPATH=src python -m pytest -q tests'`
 → **127 passed, 1 skipped** (final run after all edits). An earlier run right after the policy
 edits reported 76 passed, 1 skipped; the file set under `tests/` is the same, so the count difference is unexplained and was not investigated.
+
+## Round 2 (2026-11-24, browsergym-bid-v3, PARTIAL)
+
+**Status:** stopped at 19:06 by owner directive (stop local MPS runs, move browsers to the 2019 Mac, use the shared model server on :8100). :8100 refused connections at every check, so the remaining batches did not run. Partial results are below.
+
+**Changes made**
+- **Parser policy (generic).** `select_action()` in `src/tiny_eyes/v2_policy.py` takes the first permitted call on its own line and reports every other non-empty line as `dropped` (recorded per decision). `parse_reply` is unchanged, so single-line multiaction (`click('12'); click('13')`) is still rejected. `PROMPT_VERSION` is now `browsergym-bid-v3`; the system text is unchanged from v2.
+- Motivation: enter-password replies were multi-line (`focus`, `fill`, `fill`, `click`) and were rejected. Login-user is affected the same way.
+- **ascending-numbers is not a parser problem.** The numbers are unlabeled `StaticText` in an SVG and the only BID is `[13]` SvgRoot, so no BID-only policy can target them. Excluded.
+- **text-transform is not a format problem.** It has only 2 invalid replies. Its failures are timeouts with a valid textbox BID `[19]`. Still needs a v3 re-screen.
+- Tests: `tests/test_v2_policy.py` gained six `select_action` cases. The full suite passed: 323 passed, 1 skipped, after other agents added test files.
+
+**Round 2 v3 results (seeds 42 and 43, 8 samples each)**
+
+| family | seed 42 | seed 43 | mixed? | status |
+|---|---|---|---|---|
+| click-widget | 8/8 | 7/8 | yes | candidate |
+| enter-text-2 | 1/8 | 3/8 | yes | candidate |
+| enter-text-dynamic | 3/8 | 5/8 | yes | candidate |
+| guess-number | 0/8 | 3/8 | yes | candidate |
+| phone-book | 5/8 | 8/8 | yes | candidate |
+| read-table | 3/8 | 7/8 | yes | candidate |
+| simple-algebra | 1/8 | 0/8 | yes | candidate |
+| login-user-popup | 0/8 | 0/8 | no | timeouts at 12 decisions |
+| multi-layouts | 0/8 | 0/8 | no | timeouts at 12 decisions |
+| number-checkboxes | 0/8 | 0/8 | no | excluded (pass@32 pending) |
+| click-color | 0/8 | 0/8 | no | 16 invalid replies; excluded (pass@32 pending) |
+| social-media | 0/8 | 0/8 | no | excluded (pass@32 pending) |
+| social-media-all | 0/8 | 0/8 | no | excluded |
+| social-media-some | 0/8 | 0/8 | no | excluded (pass@32 pending) |
+| multi-orderings | not run | not run | — | queue stopped |
+
+Baselines (enter-text, login-user, simple-arithmetic, click-dialog, click-button-sequence, sign-agreement) were **not re-run under v3**. Their round 1 verdicts stand on v2 only.
+
+**Not run (blocked):** baseline re-run under v3; format re-screen of enter-password, text-transform and ascending-numbers (seeds 42–43); pass@32 for the 0/8 families (seeds 44–47): click-option, click-collapsible, click-scroll-list, enter-date, enter-time, odd-or-even, number-checkboxes, click-color, social-media, social-media-some.
+
+**Shortfall:** 7 families are mixed under v3. The 3 baseline train families are mixed under v2 only. That gives 10 candidates, short of the ≥8 target until the baselines are verified under v3.
+
+**Proposed split (`manifests/v2_miniwob_tasks.proposed.json`, updated)**
+- train: click-widget, enter-text-2, enter-text-dynamic, guess-number, phone-book, read-table, simple-algebra (v3-confirmed); enter-text, login-user, simple-arithmetic (v2-only, marked `pending_v3_rescreen`).
+- validation: click-dialog, click-button-sequence (both saturated, v2 evidence).
+- test: unchanged, 13 families, never sampled.
+- Test-sibling caution: all round 2 train candidates avoid test-split families and their siblings (no click-tab-*, choose-date-*, email-inbox-*, scroll-text-2, drag-items-grid, click-test-2).
+
+**Next step:** once :8100 answers, run in order: baselines (v3, 42–43); format re-screen (42–43); pass@32 (44–47) for the 0/8 list; multi-orderings (42–43). Then re-check the train split.
