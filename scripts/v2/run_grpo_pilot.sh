@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# v2 GRPO pilot on the GPU box (run by scripts/v2/vast_pilot.sh, or by hand on the box).
+#   run_grpo_pilot.sh <axtree|mm> <run_name> [extra hydra overrides...]
+# Env: REPO, MODEL, DATA, CKPT, LOGS (box paths), TINY_EYES_V2_ENV_URL (remote env server, optional),
+#      TINY_EYES_V2_ENV_PYTHON (local env worker python, default /venv/env/bin/python on the box).
+#   PRINT_ONLY=1  print the exact command (with shell quoting) and exit; nothing is started.
+set -euo pipefail
+VARIANT=${1:?usage: run_grpo_pilot.sh <axtree|mm> <run_name> [overrides...]}
+NAME=${2:?run name}
+shift 2
+REPO=${REPO:-/workspace/tiny-eyes-rl}
+# setup.sh puts MINIWOB_URL in /etc/environment; a non-login nohup shell does not load it.
+[ -f /etc/environment ] && { set -a; . /etc/environment; set +a; }
+OVERRIDES=$(env | grep '^PILOT_' || true)   # e.g. PILOT_UPDATES=1 for the 1-update smoke
+. "$REPO/configs/v2/pilot.env"
+while IFS= read -r kv; do [ -n "$kv" ] && export "$kv"; done <<< "$OVERRIDES"
+case "$VARIANT" in
+  axtree) AGENT_CFG="$REPO/configs/agent_loop_v2_axtree.yaml" ;;
+  mm)     AGENT_CFG="$REPO/configs/agent_loop_v2_mm.yaml" ;;
+  *) echo "unknown variant: $VARIANT (axtree|mm)" >&2; exit 2 ;;
+esac
+MODEL=${MODEL:-/workspace/models/qwen3.5-0.8b-original}
+DATA=${DATA:-/workspace/data/v2}
+CKPT=${CKPT:-/workspace/ckpt}
+LOGS=${LOGS:-/workspace/logs}
+NCPU=${NCPU:-$(nproc --all 2>/dev/null || getconf _NPROCESSORS_ONLN)}
+
+export TINY_EYES_V2_MAX_LOCAL_ENVS=$PILOT_MAX_LOCAL_ENVS TINY_EYES_V2_MAX_TURNS=$PILOT_MAX_TURNS
+export TINY_EYES_V2_ENV_PYTHON=${TINY_EYES_V2_ENV_PYTHON:-/venv/env/bin/python}
+export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export RAY_ADDRESS=local OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
+export VERL_TRAINING_WORKER_OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
+
+ARGS=(
+  algorithm.adv_estimator=grpo
+  data.train_files="$DATA/train.parquet" data.val_files="$DATA/val.parquet"
+  data.train_batch_size="$PILOT_PROMPTS_PER_UPDATE"
+  data.max_prompt_length="$PILOT_MAX_PROMPT_LEN" data.max_response_length="$PILOT_MAX_RESPONSE_LEN"
+  +data.apply_chat_template_kwargs.enable_thinking=False
+  data.return_raw_chat=True data.filter_overlong_prompts=False
+  data.dataloader_num_workers=1 reward.num_workers=1
+  actor_rollout_ref.model.path="$MODEL"
+  actor_rollout_ref.model.enable_gradient_checkpointing=True
+  +actor_rollout_ref.model.override_config.attn_implementation=sdpa
+  actor_rollout_ref.model.use_remove_padding=False
+  actor_rollout_ref.actor.optim.lr="$PILOT_LR"
+  actor_rollout_ref.actor.ppo_mini_batch_size="$PILOT_MINI_BATCH_PROMPTS"
+  actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=1
+  actor_rollout_ref.actor.entropy_from_logits_with_chunking=True
+  actor_rollout_ref.actor.entropy_checkpointing=True
+  actor_rollout_ref.actor.use_kl_loss=False algorithm.use_kl_in_reward=False
+  actor_rollout_ref.actor.fsdp_config.optimizer_offload="$PILOT_OPTIMIZER_OFFLOAD"
+  actor_rollout_ref.rollout.name=vllm actor_rollout_ref.rollout.mode=async
+  actor_rollout_ref.rollout.n="$PILOT_ROLLOUTS_PER_PROMPT"
+  actor_rollout_ref.rollout.temperature="$PILOT_TEMPERATURE"
+  actor_rollout_ref.rollout.top_p="$PILOT_TOP_P"
+  actor_rollout_ref.rollout.val_kwargs.do_sample=False actor_rollout_ref.rollout.val_kwargs.n=1
+  actor_rollout_ref.rollout.tensor_model_parallel_size=1
+  actor_rollout_ref.rollout.calculate_log_probs="$PILOT_ROLLOUT_LOGPROBS"
+  actor_rollout_ref.rollout.gpu_memory_utilization="$PILOT_GPU_MEM_UTIL"
+  actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1
+  actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=1
+  actor_rollout_ref.rollout.agent.default_agent_loop=tiny_eyes_v2
+  actor_rollout_ref.rollout.agent.agent_loop_config_path="$AGENT_CFG"
+  actor_rollout_ref.rollout.agent.num_workers="$PILOT_AGENT_WORKERS"
+  actor_rollout_ref.rollout.multi_turn.enable=True
+  actor_rollout_ref.rollout.multi_turn.tokenization_sanity_check_mode=strict
+  transfer_queue.backend.SimpleStorage.num_data_storage_units=1
+  +ray_kwargs.ray_init.object_store_memory=2000000000
+  ray_kwargs.ray_init.num_cpus=$(( NCPU - 3 ))
+  trainer.n_gpus_per_node=1 trainer.nnodes=1
+  trainer.project_name=tiny-eyes-rl trainer.experiment_name="$NAME"
+  trainer.logger='["console"]'
+  trainer.val_before_train=True
+  trainer.test_freq="$PILOT_EVAL_EVERY" trainer.save_freq="$PILOT_SAVE_EVERY"
+  trainer.default_local_dir="$CKPT/$NAME"
+  trainer.total_training_steps="$PILOT_UPDATES"
+  "$@"
+)
+
+if [ "${PRINT_ONLY:-0}" = 1 ]; then
+  printf 'env TINY_EYES_V2_MAX_LOCAL_ENVS=%s TINY_EYES_V2_MAX_TURNS=%s TINY_EYES_V2_ENV_PYTHON=%s' \
+    "$TINY_EYES_V2_MAX_LOCAL_ENVS" "$TINY_EYES_V2_MAX_TURNS" "$TINY_EYES_V2_ENV_PYTHON"
+  [ -n "${TINY_EYES_V2_ENV_URL:-}" ] && printf ' TINY_EYES_V2_ENV_URL=<set>'
+  printf ' agent_loop=%s\n' "$AGENT_CFG"
+  printf '/venv/main/bin/python -m verl.trainer.main_ppo'
+  printf ' %q' "${ARGS[@]}"
+  printf ' | tee %q\n' "$LOGS/train_$NAME.log"
+  exit 0
+fi
+
+mkdir -p "$DATA" "$CKPT" "$LOGS"
+/venv/main/bin/python -m verl.trainer.main_ppo "${ARGS[@]}" 2>&1 | tee "$LOGS/train_$NAME.log"

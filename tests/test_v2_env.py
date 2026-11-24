@@ -1,0 +1,219 @@
+"""Environment transports for the v2 loop: local worker protocol, remote lease client, split guard.
+
+The remote tests run the real env pool server (tiny_eyes.v2_env_server) with a fake browser.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import sys
+
+import pytest
+
+from tiny_eyes.train import v2_env
+from tiny_eyes.train.episode import EnvError
+from v2_fakes import FakeBrowser, pool_server
+
+# A stand-in worker speaking the same JSON-lines contract as miniwob_screen.py --browser-worker.
+FAKE_WORKER = r'''
+import json, sys
+OBS = {"type": "observation", "goal": "g", "tree": "[12] button 'Submit'", "url": "u", "step": 0, "terminal": False}
+for line in sys.stdin:
+    cmd = json.loads(line)
+    if "task" in cmd:
+        print(json.dumps(OBS), flush=True)
+    elif cmd["kind"] == "screenshot":
+        print(json.dumps({"type": "screenshot", "png": "AAAA", "width": 1, "height": 1}), flush=True)
+        print(json.dumps(OBS), flush=True)
+    elif cmd["kind"] == "action":
+        print(json.dumps({"type": "result", "reward": 1.0, "terminated": True}), flush=True)
+    elif cmd["kind"] == "stop":
+        print(json.dumps({"type": "result", "reward": 0.0, "truncated": True}), flush=True)
+'''
+TASK = "browsergym/miniwob.click-button"
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+def test_guard_refuses_reserved_test_tasks():
+    with pytest.raises(EnvError, match="reserved test-split"):
+        v2_env.guard_task("browsergym/miniwob.click-tab")
+    v2_env.guard_task(TASK)  # train split passes
+
+
+def test_local_worker_reads_multi_line_responses(tmp_path, monkeypatch):
+    script = tmp_path / "fake_worker.py"
+    script.write_text(FAKE_WORKER)
+    monkeypatch.setenv("TINY_EYES_V2_WORKER_CMD", f"{sys.executable} {script}")
+    monkeypatch.setattr(v2_env, "_local_sem", None)
+
+    async def go():
+        env = await v2_env.open_env()
+        first = await env.reset(TASK, 42)
+        shot = await env.request({"kind": "screenshot"})
+        act = await env.request({"kind": "action", "action": "click('12')"})
+        await env.close()
+        await env.close()  # idempotent
+        return first, shot, act, env.transport
+
+    first, shot, act, transport = _run(go())
+    assert [m["type"] for m in first] == ["observation"]
+    assert [m["type"] for m in shot] == ["screenshot", "observation"]
+    assert [m["type"] for m in act] == ["result"] and act[0]["reward"] == 1.0
+    assert transport == "local"
+
+
+def test_local_slots_are_bounded(tmp_path, monkeypatch):
+    script = tmp_path / "fake_worker.py"
+    script.write_text(FAKE_WORKER)
+    monkeypatch.setenv("TINY_EYES_V2_WORKER_CMD", f"{sys.executable} {script}")
+    monkeypatch.setenv("TINY_EYES_V2_MAX_LOCAL_ENVS", "1")
+    monkeypatch.setattr(v2_env, "_local_sem", None)
+
+    async def go():
+        first = await v2_env.open_env()
+        waiter = asyncio.create_task(v2_env.open_env())
+        await asyncio.sleep(0.2)
+        blocked = not waiter.done()
+        await first.close()  # frees the slot
+        second = await asyncio.wait_for(waiter, timeout=20)
+        await second.close()
+        return blocked
+
+    assert _run(go()) is True
+
+
+def test_remote_episode_matches_the_loop_contract(monkeypatch):
+    with pool_server(token="s3cret") as (url, browser, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            first = await env.reset(TASK, 7)
+            act = await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+            await env.close()  # idempotent
+            return first, act, env.transport
+
+        first, act, transport = _run(go())
+    assert first[0]["type"] == "observation" and "[12] button" in first[0]["tree"]
+    assert first[0]["goal"].startswith("Click Submit")
+    assert [m["type"] for m in act] == ["result"] and act[0]["reward"] == 1.0
+    assert act[0]["terminated"] is True
+    assert transport == "remote"
+    assert browser.slots == {}                 # released: the slot is back in the pool
+
+
+def test_remote_action_error_keeps_the_episode_going():
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            bad = await env.request({"kind": "action", "action": "click('99')"})
+            good = await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+            return bad, good
+
+        bad, good = _run(go())
+    assert [m["type"] for m in bad] == ["action_error", "observation"]
+    assert good[-1]["type"] == "result" and good[-1]["reward"] == 1.0
+
+
+def test_remote_screenshot_returns_png_and_the_current_observation():
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            shot = await env.request({"kind": "screenshot"})
+            await env.close()
+            return shot
+
+        shot = _run(go())
+    assert [m["type"] for m in shot] == ["screenshot", "observation"]
+    raw = base64.b64decode(shot[0]["png"], validate=True)
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n" and (shot[0]["width"], shot[0]["height"]) == (8, 8)
+
+
+def test_remote_step_budget_ends_with_one_terminal_result():
+    with pool_server(token="s3cret", max_steps=1) as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            out = await env.request({"kind": "action", "action": "click('99')"})
+            await env.close()
+            return out
+
+        out = _run(go())
+    assert out[-1]["type"] == "result" and out[-1]["truncated"] is True
+
+
+def test_remote_infra_error_is_never_a_zero_reward():
+    browser = FakeBrowser()
+    browser.fail.add("act")
+    with pool_server(token="s3cret", browser=browser) as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            with pytest.raises(EnvError, match="HTTP 503"):
+                await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+
+        _run(go())
+
+
+def test_remote_wrong_token_is_refused():
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="wrong")
+            with pytest.raises(EnvError, match="HTTP 401"):
+                await env.open()
+
+        _run(go())
+
+
+def test_remote_stop_and_done_release_the_lease_with_native_reward():
+    with pool_server(token="s3cret") as (url, browser, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            stopped = await env.request({"kind": "stop"})
+            await env.close()
+            return stopped
+
+        stopped = _run(go())
+    assert stopped == [{"type": "result", "reward": 0.0, "terminated": False, "truncated": True}]
+    assert browser.slots == {}
+
+
+def test_open_env_selects_remote_from_the_flag(monkeypatch):
+    with pool_server(token="s3cret") as (url, _, _):
+        monkeypatch.setenv("TINY_EYES_V2_ENV_URL", url)
+        monkeypatch.setenv("TINY_EYES_V2_ENV_TOKEN", "s3cret")
+
+        async def go():
+            env = await v2_env.open_env()
+            await env.reset(TASK, 3)
+            await env.close()
+            return env
+
+        env = _run(go())
+    assert isinstance(env, v2_env.RemoteEnv) and env.transport == "remote"
+
+
+def test_remote_refuses_reserved_test_task_before_any_request():
+    with pool_server(token="s3cret") as (url, browser, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            with pytest.raises(EnvError, match="reserved test-split"):
+                await env.reset("browsergym/miniwob.click-tab", 1)
+            await env.close()
+
+        _run(go())
+    assert browser.slots == {}

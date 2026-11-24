@@ -1,0 +1,9 @@
+# Pilot variant (b): AXTree + on-demand screenshot. The policy may reply get_screenshot(); at most
+# 4 images per episode (SPEC_V2 §4.3), each only after that explicit request.
+- name: tiny_eyes_v2
+  _target_: tiny_eyes.train.v2_agent_loop.TinyEyesV2AgentLoop
+  max_turns: 12
+  max_new_tokens: 128
+  max_screenshots: 4
+  screenshot_policy: optional
+  task: browsergym/miniwob.click-button

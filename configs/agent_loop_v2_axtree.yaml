@@ -1,0 +1,9 @@
+# Pilot variant (a): AXTree-only fallback. The get_screenshot() sentence is removed from the
+# prompt and any screenshot request is rejected as an invalid action (no image reaches the model).
+- name: tiny_eyes_v2
+  _target_: tiny_eyes.train.v2_agent_loop.TinyEyesV2AgentLoop
+  max_turns: 12
+  max_new_tokens: 128
+  max_screenshots: 0
+  screenshot_policy: "off"   # quoted: bare off is YAML boolean false
+  task: browsergym/miniwob.click-button

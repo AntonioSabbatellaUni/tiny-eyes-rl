@@ -9,6 +9,10 @@
 # Exits when the instance is no longer running.
 ID=${1:?instance id}
 IDLE_MIN=${IDLE_MIN:-15} EVERY=${EVERY:-120} GPU_MAX=${GPU_MAX:-5} CPU_MAX=${CPU_MAX:-50}
+# Optional budget guard (vast_pilot.sh sets it): stop after HARD_STOP_HOURS even if KEEP_ALIVE
+# is present, so a crashed launcher cannot leave a rented box running. Unset = no hard stop.
+HARD_STOP_HOURS=${HARD_STOP_HOURS:-}
+START=$(date +%s)
 K=$(cat ~/.config/vastai/vast_api_key)
 api() { curl -s -m 20 -H "Authorization: Bearer $K" "$@"; }
 
@@ -32,6 +36,11 @@ idle=0
 while true; do
   read -r status host port <<< "$(info)"
   if [ "$status" != "running" ]; then echo "$(date +%T) status=$status, watchdog exits"; exit 0; fi
+  if [ -n "$HARD_STOP_HOURS" ] && [ $(( $(date +%s) - START )) -ge $(( HARD_STOP_HOURS * 3600 )) ]; then
+    echo "$(date +%T) hard stop after ${HARD_STOP_HOURS} h budget -> stopping $ID"
+    api -X PUT -H "Content-Type: application/json" -d '{"state":"stopped"}' \
+        "https://console.vast.ai/api/v0/instances/$ID/"; echo; exit 0
+  fi
   read -r gpu cpu keep <<< "$(ssh -i ~/.ssh/vast_ai_ed25519 -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o BatchMode=yes \
       -p "$port" "root@$host" "$PROBE" 2>/dev/null < /dev/null)"
   if [ -z "$gpu" ]; then
