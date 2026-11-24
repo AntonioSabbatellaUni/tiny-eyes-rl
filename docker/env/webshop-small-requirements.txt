@@ -1,0 +1,22 @@
+# WebShop server (Flask + text env + native reward) — pinned to the versions
+# upstream uses (requirements.txt / requirements_arm.txt at 64fa2a5), minus packages
+# the server path never imports (pandas, scikit-learn, transformers, selenium-runtime).
+# Upstream commit: princeton-nlp/WebShop@64fa2a5c15c7daa698b9ac93f5bb5437b634c9bd
+beautifulsoup4==4.11.1
+cleantext==1.1.4
+Flask==2.1.2
+Werkzeug==2.2.3
+gym==0.24.0
+numpy==1.24.4
+faiss-cpu==1.7.2
+pyserini==0.17.0
+PyYAML==6.0.1
+rank_bm25==0.2.2
+requests==2.27.1
+rich==12.4.4
+selenium==4.2.0
+spacy==3.3.0
+# pydantic is installed in a separate Dockerfile step (see note there): spaCy 3.3 caps it <1.9 and the resolver refuses.
+thefuzz==0.19.0
+torch==1.11.0
+tqdm==4.64.0
