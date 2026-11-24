@@ -42,12 +42,12 @@ async def main(args):
             root = args.output / f'{stamp}_{number:02d}_{task}'
             root.mkdir(parents=True)
             cfg = config(dict(mode='url', agent='both', seed=str(args.seed),
-                              url=url, goal=goal, helpers='1'), [])
+                              url=url, goal=goal, helpers='1', scaffold_v2=str(args.scaffold_v2)), [])
             manifest = dict(task=task, number=number, config=cfg, max_decisions=6,
-                            started=stamp, sources={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
+                            started=stamp, scaffold_v2=bool(args.scaffold_v2), sources={str(p): hashlib.sha256(p.read_bytes()).hexdigest()
                                 for p in [Path('src/tiny_eyes')/f for f in
                                 ('policy.py', 'prompt.py', 'fastenv.py', 'demo/server.py',
-                                 'demo/helpers.py', 'demo/playback.py')]}, protocol='Demo.agent; helpers ON; 1280x800; greedy; think512',
+                                 'demo/helpers.py', 'demo/playback.py', 'demo/scaffold.py')]}, protocol='Demo.agent; helpers ON; 1280x800; greedy; think512',
                             scope_guard='Stop after a decision navigates outside task sites; evaluator DOM never enters prompts')
             (root/'manifest.json').write_text(json.dumps(manifest, indent=2))
             # Sequential agents allow pausing immediately between every episode.
@@ -68,6 +68,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--task', nargs='+', type=int, choices=range(1,7), default=[1])
     parser.add_argument('--output', type=Path, default=Path('/playback'))
+    parser.add_argument('--scaffold-v2', type=int, choices=(0,1), default=1)
     parser.add_argument('--seed', type=int, default=42)
     parser.add_argument('--live-url', default='http://host.docker.internal:8090')
     parser.add_argument('--render', type=Path)

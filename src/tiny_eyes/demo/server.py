@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import base64
+from dataclasses import replace
 import io
 import json
 import os
@@ -14,6 +15,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from tiny_eyes.actions import ActionError, parse, to_browsergym
 from tiny_eyes.demo.helpers import (NO_CHANGE, filter_observation, focused_field,
                                     labelled_action, pixel_hash, policy_text, typed)
+from tiny_eyes.demo.scaffold import PageStatus, RepeatGuard, reply_plan, role_observation
 from tiny_eyes.policy import LLMPolicy
 from tiny_eyes.prompt import chat_prompt, sample_variant
 
@@ -40,7 +42,8 @@ def config(params, tasks):
         raise ValueError('Enter an HTTP(S) URL and a goal (up to 4000 characters)')
     helpers = mode == 'url' and params.get('helpers', '1') == '1'
     return dict(mode=mode, agent=agent, seed=seed, task=task, url=url,
-                goal=goal if mode == 'url' else '', helpers=helpers)
+                goal=goal if mode == 'url' else '', helpers=helpers,
+                scaffold_v2=helpers and params.get('scaffold_v2', '1') == '1')
 
 
 def click_point(action, elements):
@@ -111,6 +114,9 @@ class Demo:
         started, steps, reward = time.perf_counter(), 0, 0
         free = cfg['mode'] == 'url'
         enabled = free and cfg['helpers']
+        v2 = enabled and cfg.get('scaffold_v2', False)
+        guard, page_status, blocked, captured_url = RepeatGuard(), None, '', None
+        awaiting_confirm = False
         limit = 15 if free else 8
         if max_decisions is not None:
             limit = min(limit, max_decisions)
@@ -123,59 +129,136 @@ class Demo:
                 if enabled:
                     options['dsf'] = 1.5
             slot = await self.browser.slot(**options)
-            slot.on_screenshot = lambda hi: emit('preview', step=steps,
-                **progressive_observation(hi, slot.page.viewport_size, slot._goal, point))
+            def on_screenshot(hi):
+                nonlocal captured_url
+                captured_url = slot.page.url
+                emit('preview', step=steps,
+                     **progressive_observation(hi, slot.page.viewport_size, slot._goal, point))
+            slot.on_screenshot = on_screenshot
+            if v2:
+                page_status = PageStatus(slot.page)
+
+            async def prepare(obs):
+                if v2:
+                    obs, metadata = await role_observation(obs, slot.page)
+                    emit('roles', step=steps, **metadata)
+                elif enabled:
+                    obs = filter_observation(obs)
+                slot._obs = obs
+                return obs
+
             emit('status', text='perceiving…', step=0)
             obs = (await slot.reset('miniwob.' + cfg['task'], cfg['seed'])
                    if cfg['mode'] == 'miniwob' else await slot.open(cfg['url'], cfg['goal']))
             if enabled:
-                slot._obs = obs = filter_observation(obs)
+                obs = await prepare(obs)
             emit('observation', step=0, **observation(obs))
+            if recorder is not None:
+                await recorder.initial(obs, slot.page)
+            if v2:
+                blocked = await page_status.blocked()
+                if blocked:
+                    emit('blocked', step=0, reason=blocked, http_status=page_status.status)
+
             port = 8091 if name == 'original' else 8092
             policy_type = recorder.policy if recorder is not None else LLMPolicy
             policy = policy_type(os.environ.get(name.upper() + '_LLM_URL',
                 f'http://host.docker.internal:{port}/v1'), 'qwen3.5-0.8b', 512, 0)
             variant, fmt = sample_variant(cfg['seed'], True)
-            history, done, point, field_note = [], False, None, ''
+            history, done, point, field_note, skip_note = [], False, None, '', ''
             for step in range(1, limit + 1):
-                if stopped.is_set():
+                if stopped.is_set() or blocked:
                     break
                 steps, begin = step, time.perf_counter()
                 emit('status', text='thinking…', step=step)
-                prompt = chat_prompt(obs.goal, policy_text(obs, enabled, field_note),
+                reply_url = slot.page.url if v2 else None
+                prompt = chat_prompt(obs.goal, policy_text(obs, enabled, '\n'.join(filter(None, [field_note, skip_note]))),
                                      history, variant, fmt, cfg['seed'])
                 if recorder is not None:
                     await recorder.begin(step, obs, slot.page, prompt, field_note, history)
                 decision = await asyncio.to_thread(policy.act, prompt)
+                terminal, raw_browser = False, []
+                if v2:
+                    raw_browser, terminal, planned = reply_plan(decision.raw)
+                    decision = replace(decision, actions=planned)
+                actions_to_run = [a for a in decision.actions if not (v2 and a == 'done()')]
+                # The model rewrites its whole plan each turn; a done() in the reply that answers a
+                # confirmation request is the confirmation: end without re-running the plan.
+                confirmed = v2 and terminal and awaiting_confirm
+                if confirmed:
+                    actions_to_run = []
                 if recorder is not None:
                     recorder.decision(decision)
                 emit('decision', step=step, thinking=decision.thinking,
                      think_tokens=decision.think_tokens, actions=decision.actions,
-                     raw=decision.raw, llm_s=decision.seconds,
+                     raw=decision.raw, llm_s=decision.seconds, scaffold_v2=v2,
+                     terminal_intent=terminal,
                      labelled_actions=[labelled_action(a, obs.elements) for a in decision.actions]
                                       if enabled else decision.actions)
                 if stopped.is_set():
                     break
                 before = pixel_hash(obs.screenshot) if enabled else None
                 mirage_s, results = 0, []
-                field_note = ''
+                field_note, skip_note = '', ''
+                prefix = f'[decision {step}] ' if v2 else ''
+                navigation_seen = False
                 if not decision.actions:
-                    history.append(f'(unparsable reply: {decision.raw[:40]!r})')
-                for j, action in enumerate(decision.actions):
+                    history.append(prefix + f'(unparsable reply: {decision.raw[:40]!r})')
+                for j, action in enumerate(actions_to_run):
                     if stopped.is_set():
+                        break
+                    if v2 and slot.page.url != reply_url:
+                        navigation_seen = True
+                        obs = await slot._perceive()
+                        mirage_s += obs.mirage_s
+                        obs = await prepare(obs)
+                        blocked = await page_status.blocked()
+                        if blocked:
+                            emit('blocked', step=step, reason=blocked, http_status=page_status.status)
+                        skip_note = f'({len(raw_browser)-j} actions skipped: page changed)'
+                        emit('observation', step=step, **observation(obs, point))
                         break
                     target_elements = slot._ref if j else obs.elements
                     labelled = labelled_action(action, target_elements) if enabled else action
                     resolved_point = click_point(action, target_elements)
+                    key = guard.key(obs, action, resolved_point) if v2 else None
+                    repeated = guard.error(key) if v2 else None
+                    if repeated:
+                        history.append(prefix + labelled + ' -> error: ' + repeated)
+                        results.append(dict(action=action, labelled_action=labelled,
+                                            error=repeated, reward=None, done=False, executed=False))
+                        emit('guard', step=step, action=action, error=repeated)
+                        skip_note = f'({len(raw_browser)-j} actions skipped: repeat guard)'
+                        break
+                    previous, previous_url = obs, slot.page.url if v2 else None
                     point = resolved_point or point
                     emit('status', text='perceiving…', step=step)
                     result = await slot.step(action, same_reply=j > 0)
                     obs, done = result.obs, result.done
-                    if enabled:
-                        slot._obs = obs = filter_observation(obs)
                     mirage_s += obs.mirage_s
+                    navigated = v2 and slot.page.url != previous_url
+                    if navigated and captured_url != slot.page.url:
+                        obs = await slot._perceive()
+                        mirage_s += obs.mirage_s
+                    if enabled:
+                        obs = await prepare(obs)
+                    if v2:
+                        guard.remember(key, previous, obs, result.error)
+                        blocked = await page_status.blocked()
+                        if blocked:
+                            emit('blocked', step=step, reason=blocked, http_status=page_status.status)
+                    # Role/status awaits may observe navigation later than Slot.step did.
+                    navigated = v2 and slot.page.url != reply_url
+                    navigation_seen |= navigated
+                    if navigated and captured_url != slot.page.url:
+                        obs = await slot._perceive()
+                        mirage_s += obs.mirage_s
+                        obs = await prepare(obs)
+                        blocked = await page_status.blocked()
+                        if blocked:
+                            emit('blocked', step=step, reason=blocked, http_status=page_status.status)
                     reward = max(reward, result.reward)
-                    history.append(labelled + (f' -> error: {result.error}' if result.error else ''))
+                    history.append(prefix + labelled + (f' -> error: {result.error}' if result.error else ''))
                     action_count += 1
                     results.append(dict(action=action, labelled_action=labelled, error=result.error,
                         reward=result.reward if cfg['mode'] == 'miniwob' else None, done=done))
@@ -184,17 +267,57 @@ class Demo:
                                               result.error)
                     emit('observation', step=step, action=action, error=result.error,
                          **observation(obs, point))
-                    if done or result.error:
+                    if navigated or blocked:
+                        skipped = len(raw_browser)-j-1
+                        if skipped:
+                            skip_note = f'({skipped} actions skipped: '+('page blocked)' if blocked else 'page changed)')
                         break
+                    if done or result.error:
+                        if v2 and result.error and len(raw_browser)>j+1:
+                            skip_note = f'({len(raw_browser)-j-1} actions skipped: action error)'
+                        break
+                if v2:
+                    # A done-only reply can also be invalidated by navigation during thinking.
+                    if not actions_to_run and slot.page.url != reply_url:
+                        obs = await slot._perceive()
+                        mirage_s += obs.mirage_s
+                        obs = await prepare(obs)
+                        blocked = await page_status.blocked()
+                        if blocked:
+                            emit('blocked', step=step, reason=blocked, http_status=page_status.status)
+                        navigation_seen = True
+                        emit('observation', step=step, **observation(obs, point))
+                    # done() is a claim about a page the model has seen: honour it only when it
+                    # is the whole reply. After other actions, show the result and ask again.
+                    deferred = terminal and not confirmed and (navigation_seen or bool(raw_browser))
+                    awaiting_confirm = deferred
+                    done = terminal and not deferred
+                    if deferred:
+                        try:
+                            title = await slot.page.title()
+                        except Exception:
+                            title = '(title unavailable)'
+                        where = (f'page changed to {title} ({slot.page.url})' if navigation_seen
+                                 else f'page is still {title} ({slot.page.url})')
+                        confirmation = (f'({where}; you wrote done() before seeing the result '
+                                        '— call done() again if the goal is reached)')
+                        skip_note = '\n'.join(filter(None, [skip_note, confirmation]))
+                    if not skip_note and len(raw_browser) > len(actions_to_run):
+                        skip_note = f'({len(raw_browser)-len(actions_to_run)} actions skipped: action limit)'
+                    if skip_note:
+                        history.extend(prefix + line for line in skip_note.splitlines())
+                    emit('reply_result', step=step, terminal_intent=terminal, done_honored=done,
+                         done_deferred=deferred, skipped_note=skip_note)
                 if enabled and results:
                     unchanged = before == pixel_hash(obs.screenshot)
                     if unchanged:
-                        history.append(NO_CHANGE)
+                        history.append(prefix + NO_CHANGE)
                     if typed([r['action'] for r in results]):
                         field_note = await focused_field(slot.page)
                     emit('feedback', step=step, no_change=unchanged, focused_field=field_note,
                          helper_lines=([NO_CHANGE] if unchanged else []) +
-                                      ([field_note] if field_note else []))
+                                      ([field_note] if field_note else []) +
+                                      ([skip_note] if skip_note else []))
                 if recorder is not None:
                     await recorder.end(obs, slot.page, field_note, results,
                                        time.perf_counter()-begin, decision.seconds, mirage_s)
@@ -204,12 +327,13 @@ class Demo:
                      mirage_s=mirage_s, seconds=time.perf_counter()-begin,
                      page_url=slot.page.url if free else None,
                      error=None if decision.actions else 'No parsable action')
-                if done:
+                if done or blocked:
                     break
-            outcome = ('stopped' if stopped.is_set() else
+            outcome = ('blocked' if blocked else 'stopped' if stopped.is_set() else
                        ('success' if reward > 0 else 'fail') if cfg['mode'] == 'miniwob' else
                        'agent finished (unscored)' if done else 'step limit (unscored)')
             emit('outcome', outcome=outcome, steps=steps, action_count=action_count,
+                 scaffold_v2=v2, blocked_reason=blocked,
                  page_url=slot.page.url if free else None,
                  reward=reward if cfg['mode'] == 'miniwob' else None,
                  seconds=time.perf_counter()-started)

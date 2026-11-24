@@ -75,7 +75,7 @@ def test_demo_loop_recorder_and_decision_cap(tmp_path, monkeypatch):
             return Slot()
     monkeypatch.setattr(RecordingPolicy, 'act', lambda self, prompt:
                         Decision(['scroll(0, 10)'], 'scroll(0, 10)', 'reason', 2, True, .01))
-    cfg = config(dict(mode='url', url=Page.url, goal='goal', seed='42'), [])
+    cfg = config(dict(mode='url', url=Page.url, goal='goal', seed='42', scaffold_v2='0'), [])
     rec = Recorder(tmp_path, 'trained', 'example', cfg)
     asyncio.run(Demo(Browser(), []).agent('trained', cfg, asyncio.Queue(),
                 asyncio.Event(), recorder=rec, max_decisions=2))

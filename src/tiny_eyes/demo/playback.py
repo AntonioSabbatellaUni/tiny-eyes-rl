@@ -139,6 +139,7 @@ class Recorder:
         self.directory.mkdir(parents=True, exist_ok=True)
         self.steps, self.current, self.outcome, self.final = [], None, None, {}
         self.out_of_scope = False
+        self.initial_state = {}
         self.before_image = self.before_elements = None
 
     def policy(self, *args):
@@ -149,6 +150,8 @@ class Recorder:
         row['timestamp'] = datetime.now(timezone.utc).isoformat()
         with (self.directory / 'events.jsonl').open('a') as out:
             out.write(json.dumps(row, ensure_ascii=False) + '\n')
+        if self.current and data['kind'] in ('guard', 'roles', 'blocked', 'reply_result'):
+            self.current.setdefault('scaffold_events', []).append(row)
         if data['kind'] == 'feedback' and self.current:
             self.current['helper_lines'] = data['helper_lines']
             self.current['no_change'] = data['no_change']
@@ -160,7 +163,7 @@ class Recorder:
         for step in self.steps:
             action_audit(step)
         data = {'agent': self.agent, 'task': self.task, 'config': self.cfg,
-                'steps': self.steps, 'outcome': self.outcome, 'final': self.final,
+                'steps': self.steps, 'initial': self.initial_state, 'outcome': self.outcome, 'final': self.final,
                 'success': success(self.task, self.final), 'scope_stop': self.out_of_scope}
         temporary = self.directory / 'record.tmp'
         temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False))
@@ -173,6 +176,13 @@ class Recorder:
         return {'raw': str(raw.relative_to(self.root)), 'boxed': str(annotated.relative_to(self.root)),
                 'element_count': len(obs.elements), 'elements': [asdict(e) for e in obs.elements],
                 'observation': obs.text, 'mirage_s': obs.mirage_s}
+
+    async def initial(self, obs, page):
+        self.step_dir = self.directory / 'initial'
+        self.step_dir.mkdir(exist_ok=True)
+        self.initial_state = self.frame('initial', obs)
+        self.initial_state.update(await page_state(page, text=True))
+        self.save()
 
     async def begin(self, step, obs, page, prompt, field_note, history):
         self.step_dir = self.directory / f'step-{step:02d}'
@@ -216,7 +226,7 @@ class Recorder:
 
     async def finish(self, slot):
         self.final = await page_state(slot.page, text=True)
-        if not self.steps:
+        if not self.steps and not self.initial_state:
             self.step_dir = self.directory
             try:
                 from tiny_eyes.env import Obs
@@ -275,6 +285,11 @@ def render(root):
         rec['success'] = success(rec['task'], rec['final'])
         path.write_text(json.dumps(rec, indent=2, ensure_ascii=False))
         content.append(f'<h2 id="{name}">{name} · success={rec["success"]}</h2>')
+        if rec.get('initial'):
+            frame = rec['initial']
+            content.append('<details><summary>Initial observation (including zero-decision blocked runs)</summary><div class="images">')
+            content.extend([image_tag(root, frame['raw'], 'initial raw'),image_tag(root, frame['boxed'], 'initial boxed')])
+            content.append('</div><pre>'+escape(frame['observation'])+'</pre></details>')
         content.append('<details><summary>Final outcome and evaluator page text</summary><pre>'+escape(json.dumps({'outcome':rec['outcome'],'final':rec['final']},indent=2,ensure_ascii=False))+'</pre></details>')
         for step in rec['steps']:
             ident = f'{name}-step-{step["step"]:02d}'
@@ -298,7 +313,8 @@ def render(root):
                 content.append('</div></details>')
             sections = [('EXACT policy prompt', (root/step['prompt_file']).read_text()),
                         ('Thinking / answer / actions',json.dumps(step.get('decision'),indent=2,ensure_ascii=False)),
-                        ('Resolved actions and intermediate frames',json.dumps(step['actions'],indent=2,ensure_ascii=False))]
+                        ('Resolved actions and intermediate frames',json.dumps(step['actions'],indent=2,ensure_ascii=False)),
+                        ('Scaffolding events / guards',json.dumps(step.get('scaffold_events',[]),indent=2,ensure_ascii=False))]
             for request in step['requests']:
                 sections.append(('EXACT completion request · '+request['prompt_file'],(root/request['prompt_file']).read_text()+'\n\n'+json.dumps(request,indent=2,ensure_ascii=False)))
             for title, text in sections:

@@ -390,3 +390,55 @@ without rerunning inference. The production parser and navigation behavior are u
 The 2026-11-24 diagnostic and ranked proposals are in
 [the real-site bench report](../../results/2026-11-24_realsite_bench.md). Playback artifacts
 remain gitignored; the report's local links work after syncing `runs/demo/playback/`.
+
+### Free-URL scaffolding v2 (Phase E)
+
+With URL mode + Helpers ON, `scaffold_v2=1` is now the default. `scaffold_v2=0` explicitly
+replays the previous scaffolding; Helpers OFF also disables v2. MiniWoB always forces this
+flag OFF, even if the client requests it. Tests pin the pre-v2 byte hashes of `prompt.py`,
+`policy.py`, `actions.py`, `fastenv.py`, `observation.py`, and `env.py`, and retain the exact
+MiniWoB prompt/action-budget regression test. Their contents are unchanged.
+
+- **Reply handling:** the demo parses the entire returned answer, keeps up to three browser
+  actions, and treats `done()` anywhere as separate terminal intent. A URL change stops
+  remaining browser actions; the new document is perceived before terminal intent ends the
+  episode. If the URL changed after screenshot capture, it captures/perceives again.
+  Skipped-action counts/reasons appear in the next observation and feedback. The underlying
+  policy's 512-token thinking budget, sentence extension, and 48-token answer limit stay the
+  same. A terminal call beyond the returned text cannot be recovered.
+- **Repeat guard:** a failed or pixel-identical action is remembered by frame hash, kind,
+  resolved point and typed text (or unresolved call). Repeating it on the same frame emits
+  an error without calling `Slot.step`. Zoom is exempt. Changed pixels are not proof of goal
+  progress; this guard does not detect every navigation/selection cycle.
+- **Blocked outcome:** main-document HTTP errors (including 403/418), the DDG 418 URL,
+  recognizable support/error text and CAPTCHA challenges end with `blocked`, including before
+  the first model call. UI and persistent logs include the reason/status. This recognizes
+  failure; it does not bypass a challenge. Text detection is heuristic and may misclassify a
+  page discussing the same error text.
+- **DOM role annotations (DEMO ONLY):** inspect visible input/textarea/contenteditable,
+  button and link geometry; tag overlapping **existing Mirage boxes**, adding an input's
+  placeholder. No DOM target, text, href or locator is added to the action set. Actions still
+  use Mirage coordinates through the unchanged environment. Order inputs first, then buttons,
+  then links, then other elements. Renumber to 1..N; retain detector-confidence order within
+  each group. Drop lowest-ranked plain text to approach 30 entries; controls and non-text
+  objects are retained, so the list can exceed 30. Complete Mirage misses and large grouped
+  text remain possible, and dynamic layout between capture and annotation can misalign roles.
+- **History:** each line is prefixed with its decision number. Historical ids are not given
+  a new version syntax. Existing semantic action labels and the renumbering warning remain.
+
+V2 playback also saves an initial raw/boxed frame for zero-decision blocked episodes. Guard,
+role, skipped-action and terminal-intent events are recorded separately from actions actually
+executed. The production event journal carries `scaffold_v2` and blocked reasons.
+
+Repeat the matched bench in a dedicated `tey-demo-*` worker, mounting
+`~/tiny-eyes-demo/playback-v2` as `/playback`:
+
+```sh
+python scripts/demo/playback.py --task 1 2 3 4 5 6 --scaffold-v2 1 --output /playback
+rsync -a 100.82.143.17:tiny-eyes-demo/playback-v2/ runs/demo/playback-v2/
+```
+
+The v1 playbacks stay untouched. The matched protocol uses the original Phase D goals
+(including `tiny eyes reinforcement learning` for both DuckDuckGo tasks), seed 42 and six
+maximum decisions. Site contents and server blocks can vary with time; this is a diagnostic
+comparison of single trials, not a controlled success-rate estimate.

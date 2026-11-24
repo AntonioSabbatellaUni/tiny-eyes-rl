@@ -122,7 +122,7 @@ def test_run_log_removes_images_inherits_metadata_and_reloads(tmp_path, capsys):
     log = RunLog(tmp_path)
     log.append('r1', {'kind': 'start', 'agent': 'both', 'mode': 'url',
                      'url': 'https://example.com', 'goal': 'click', 'seed': 42, 'task': '',
-                     'helpers': True})
+                     'helpers': True, 'scaffold_v2': True})
     log.append('r1', {'kind': 'observation', 'agent': 'original', 'step': 0,
                      'image': 'SECRET_BASE64', 'elements': 'line\nnext',
                      'action': 'click(1)', 'error': 'bad target'})
@@ -132,7 +132,7 @@ def test_run_log_removes_images_inherits_metadata_and_reloads(tmp_path, capsys):
     rows = [json.loads(s) for s in log.path.read_text().splitlines()]
     assert len(rows) == 4 and 'SECRET_BASE64' not in log.path.read_text()
     assert rows[1]['goal'] == 'click' and rows[1]['url'] == 'https://example.com'
-    assert rows[1]['helpers'] is True
+    assert rows[1]['helpers'] is True and rows[1]['scaffold_v2'] is True
     assert rows[1]['timestamp'] and rows[1]['step'] == 0
     assert rows[1]['actions'] == ['click(1)'] and rows[1]['errors'] == ['bad target']
     assert RunLog(tmp_path).recent()[0]['agents']['original']['outcome'] == 'stopped'
@@ -250,7 +250,7 @@ def test_free_helpers_count_decisions_and_feed_next_prompt(monkeypatch, enabled)
     async def run():
         q = asyncio.Queue()
         cfg = config({'mode': 'url', 'url': Page.url, 'goal': 'goal', 'seed': '42',
-                      'helpers': '1' if enabled else '0'}, TRAINED)
+                      'helpers': '1' if enabled else '0', 'scaffold_v2': '0'}, TRAINED)
         await Demo(Browser(), TRAINED).agent('trained', cfg, q, asyncio.Event())
         rows = []
         while not q.empty():
