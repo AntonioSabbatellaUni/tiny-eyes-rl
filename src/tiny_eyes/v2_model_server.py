@@ -427,14 +427,20 @@ class MLXEngine:
                 eos_tokens: list[int]):
         from mlx_vlm import stream_generate
 
-        kwargs: dict[str, Any] = {"max_tokens": max_tokens, "eos_tokens": eos_tokens,
+        kwargs: dict[str, Any] = {"max_tokens": max_tokens,
                                   "enable_thinking": req.enable_thinking,
                                   "temperature": req.temperature}
         if req.temperature > 0:
             kwargs["top_p"] = req.top_p
         last = None
-        for result in stream_generate(self.model, self.processor, prompt, image=images, **kwargs):
-            last = result
+        criteria = self.tokenizer.stopping_criteria
+        previous = list(criteria.eos_token_ids)
+        criteria.reset(eos_tokens)
+        try:
+            for result in stream_generate(self.model, self.processor, prompt, image=images, **kwargs):
+                last = result
+        finally:
+            criteria.reset(previous)
         if last is None:
             raise RuntimeError("mlx-vlm returned no generation result")
         return last
