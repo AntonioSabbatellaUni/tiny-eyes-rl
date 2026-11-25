@@ -121,6 +121,28 @@ def test_remote_episode_matches_the_loop_contract(monkeypatch):
     assert browser.slots == {}                 # released: the slot is back in the pool
 
 
+def test_remote_waits_when_the_only_slot_is_busy():
+    with pool_server() as (url, _browser, pool):
+        async def go():
+            first = v2_env.RemoteEnv(url, token="s3cret")
+            second = v2_env.RemoteEnv(url, token="s3cret")
+            await first.open()
+            waiter = asyncio.create_task(second.open())
+            try:
+                async with asyncio.timeout(3):
+                    while not pool.counts["pool_exhausted"]:
+                        await asyncio.sleep(0.01)
+                assert not waiter.done()
+                await first.close()
+                await asyncio.wait_for(waiter, timeout=3)
+                assert second.lease_id
+            finally:
+                await first.close()
+                await second.close()
+
+        _run(go())
+
+
 def test_remote_webshop_episode_preserves_fractional_native_reward():
     import json
     from pathlib import Path

@@ -24,9 +24,9 @@ Remote calls use the env pool's lease protocol (see tiny_eyes/v2_env_server.py):
   POST /leases/<id>/screenshot   -> image/png bytes (X-Obs-Version)
   POST /leases/<id>/release      -> released. The final reward is kept client-side; release returns none.
 
-Mutating calls are never retried by the client: after a timeout or 5xx the trajectory fails as an
-infra error instead of repeating a click. Every mutation carries a request_id, which the server
-uses to deduplicate.
+The client waits for a slot when lease acquisition explicitly returns pool_exhausted.
+Timeouts and other 5xx errors fail the trajectory. Each mutation carries a request_id
+for server-side deduplication.
 """
 from __future__ import annotations
 
@@ -49,8 +49,13 @@ MANIFEST = REPO / "manifests/v2_miniwob_tasks.json"
 WEBSHOP_MANIFEST = REPO / "manifests/v2_webshop_tasks.json"
 TERMINAL_TYPES = ("observation", "result", "tool_result")
 READ_TIMEOUT_S = float(os.environ.get("TINY_EYES_V2_ENV_TIMEOUT_S", "180"))
+LEASE_RETRIES = 60
 
 _local_sem: asyncio.Semaphore | None = None
+
+
+class _PoolBusy(EnvError):
+    """Lease acquisition was rejected before a slot was allocated."""
 
 
 def guard_task(task: str, split: str = "train") -> None:
@@ -204,7 +209,10 @@ class RemoteEnv:
             except (ValueError, AttributeError):
                 detail = {}
             cls = detail.get("class", "http_error") if isinstance(detail, dict) else "http_error"
-            raise EnvError(f"env pool {method} {path} -> HTTP {err.code} {cls}") from err
+            message = f"env pool {method} {path} -> HTTP {err.code} {cls}"
+            if method == "POST" and path == "/leases" and err.code == 503 and cls == "pool_exhausted":
+                raise _PoolBusy(message) from err
+            raise EnvError(message) from err
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             raise EnvError(f"env pool {method} {path} failed: {type(err).__name__}") from err
         if raw:
@@ -222,9 +230,16 @@ class RemoteEnv:
 
     # --- episode ----------------------------------------------------------------------
     async def open(self) -> None:
-        out, _ = await self._acall("POST", "/leases",
-                                   {"rollout_id": self.rollout_id, "request_id": uuid.uuid4().hex})
-        self.lease_id = str(out["lease_id"])
+        body = {"rollout_id": self.rollout_id, "request_id": uuid.uuid4().hex}
+        for attempt in range(LEASE_RETRIES + 1):
+            try:
+                out, _ = await self._acall("POST", "/leases", body)
+                self.lease_id = str(out["lease_id"])
+                return
+            except _PoolBusy:
+                if attempt == LEASE_RETRIES:
+                    raise
+                await asyncio.sleep(1)
 
     async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
         guard_task(task, split)
