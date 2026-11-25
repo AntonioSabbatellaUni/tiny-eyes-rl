@@ -43,6 +43,7 @@ Binding a non-loopback host requires TINY_EYES_POOL_TOKEN (Authorization: Bearer
 from __future__ import annotations
 
 import argparse
+import collections
 import ast
 import hmac
 import json
@@ -425,6 +426,8 @@ class Pool:
         self._lock = threading.Lock()
         self.counts: Counter = Counter()
         self._started = time.monotonic()
+        self._inflight = self._inflight_peak = 0
+        self._lat = collections.deque(maxlen=20000)
         self._closing = threading.Event()
         self._reaper = threading.Thread(target=self._reap_loop, name="pool-reaper", daemon=True)
         self._reaper.start()
@@ -522,10 +525,43 @@ class Pool:
 
     def metrics(self) -> dict:
         health = self.health()
+        now = time.monotonic()
         with self._lock:
-            return {**health, "counts": dict(self.counts)}
+            recent = [r for r in self._lat if now - r[0] <= 60.0]
+            ops = {}
+            for op in sorted({r[1] for r in recent}):
+                ms = sorted(r[2] for r in recent if r[1] == op)
+                ops[op] = {"n": len(ms), "per_s": round(len(ms) / 60.0, 2),
+                           "p50_ms": round(ms[len(ms) // 2], 1),
+                           "p95_ms": round(ms[min(len(ms) - 1, int(len(ms) * 0.95))], 1),
+                           "errors": sum(1 for r in recent if r[1] == op and r[3] >= 500)}
+            return {**health, "counts": dict(self.counts), "inflight": self._inflight,
+                    "inflight_peak": self._inflight_peak, "window_60s": ops}
 
     def dispatch(self, method: str, path: str, req: dict):
+        """Timed wrapper: in-flight calls and per-op latency for the last 60 s go to /metrics."""
+        if method == "GET":
+            return self._dispatch(method, path, req)
+        m = _LEASE_PATH.match(path)
+        op = m.group(2) if m else ("acquire" if path == "/leases" else "other")
+        t0 = time.monotonic()
+        with self._lock:
+            self._inflight += 1
+            self._inflight_peak = max(self._inflight_peak, self._inflight)
+        status = 500
+        try:
+            out = self._dispatch(method, path, req)
+            status = out[0]
+            return out
+        except PoolError as e:
+            status = e.status
+            raise
+        finally:
+            with self._lock:
+                self._inflight -= 1
+                self._lat.append((time.monotonic(), op, (time.monotonic() - t0) * 1000, status))
+
+    def _dispatch(self, method: str, path: str, req: dict):
         if method == "GET" and path == "/health":
             return _json_out(200, self.health())
         if method == "GET" and path == "/metrics":

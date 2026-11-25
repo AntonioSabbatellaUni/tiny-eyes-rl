@@ -58,7 +58,7 @@ set -a; . "$REPO/configs/v2/pilot.env"; set +a   # exported: pull_pilot.sh reads
 set -a; . "$REPO/configs/v2/box_env.env"; set +a
 while IFS= read -r kv; do [ -n "$kv" ] && export "$kv"; done <<< "$OVERRIDES"
 ENV_HOST=${ENV_HOST_ARG:-${PILOT_ENV_HOST:-mac2019}}
-PILOT_ENV_SLOTS=${PILOT_ENV_SLOTS:-$([ "$ENV_HOST" = box ] && echo $(( ${PILOT_ENV_WORKERS:-8} * ${PILOT_ENV_CONTEXTS:-4} )) || echo 8)}
+PILOT_ENV_SLOTS=${PILOT_ENV_SLOTS:-$([ "$ENV_HOST" = box ] && echo $(( ${PILOT_ENV_WORKERS:-8} * ${PILOT_ENV_CONTEXTS:-4} )) || echo 64)}  # mac2019: 8x8 pool (results/v2/env_pool_bench/oversub)
 PILOT_EVAL_CONCURRENCY=${PILOT_EVAL_CONCURRENCY:-$PILOT_ENV_SLOTS}
 
 [ "$DRY" = 1 ] && INSTANCE=${INSTANCE:-"<instance-id>"}
@@ -379,6 +379,8 @@ if [ "$DRY" = 0 ]; then
   [ "$DRY" = 1 ] || rssh "supervisorctl stop vllm model-ui >/dev/null 2>&1; sed -i 's/^autostart=true/autostart=false/' /etc/supervisor/conf.d/vllm*.conf 2>/dev/null; pkill -9 -f 'VLLM::EngineCore' || true" || true
   # GPU log every 5 s for the whole life of the box (charts later): timestamp, util %, mem used/total MiB, power W
   [ "$DRY" = 1 ] || rssh "pgrep -f gpulog.sh >/dev/null || { printf '%s\\n' '#!/bin/sh' 'while true; do nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw --format=csv,noheader >> /workspace/logs/gpu_util.csv; sleep 5; done' > /workspace/gpulog.sh; chmod +x /workspace/gpulog.sh; setsid nohup /workspace/gpulog.sh > /dev/null 2>&1 < /dev/null & }" || true
+  # env-pool concurrency + latency every 5 s, measured from the box (includes the tunnel): /workspace/logs/pool_metrics.csv
+  [ "$DRY" = 1 ] || rssh "pgrep -f pool_metrics_log.py >/dev/null || { set -a; . /workspace/pilot/$RUN.env 2>/dev/null; set +a; setsid nohup python3 $BOX/scripts/v2/pool_metrics_log.py --url $ENV_URL --out /workspace/logs/pool_metrics.csv > /dev/null 2>&1 < /dev/null & }" || true
   if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
     TOK_FILE=$(mktemp); chmod 600 "$TOK_FILE"; printf '%s' "$TINY_EYES_HF_WRITE_TOKEN" > "$TOK_FILE"
     if ! ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -p "$PORT" "root@$HOST" \
