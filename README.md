@@ -9,7 +9,17 @@ The Mirage pixel-coordinate agent improved from **93/300 to 152/300** on 300
 paired held-out episodes after 20 GRPO updates. See the [v1 tag](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/tree/v1)
 for the code and paired evaluation.
 
+![v1: held-out accuracy on 300 paired episodes](docs/figures/pilot1_eval300.png)
+![v1: training reward per step](docs/figures/pilot1_train_reward.png)
+
 ## v2
+
+v2pilot2 (Qwen3.5-0.8B, 20 GRPO updates, MiniWoB + WebShop): training reward 0.29 (updates 1–10) → 0.51 (11–20).
+Held-out results so far are mixed (day-to-day 0/10 → 2/10, MiniWoB test below base); next run adds thinking.
+
+![v2pilot2: training reward per update](docs/figures/v2pilot2_reward.png)
+
+Charts: `scripts/plot_progress.py train_<run>.log docs/figures` (veRL log) or the v1 CSV.
 
 ```bash
 python3.12 -m venv .venv
