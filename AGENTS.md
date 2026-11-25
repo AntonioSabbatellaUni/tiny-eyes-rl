@@ -22,6 +22,7 @@ Done means: `ruff check .` and `pytest -q` pass (CI runs both on every PR).
 - Never tokens. Secrets live in `~/.config/tiny-eyes/` (700/600).
 
 ## Commits and PRs
+- PR description: follow `.github/pull_request_template.md` (2–3 sentence summary first).
 - Conventional Commits: `feat(train): …`, `fix(env): …`, `chore: …`, `docs: …`, `test: …`. PR title the same.
 - One topic per PR; refactors separate from features. ~100–1000 changed lines is normal;
   **over ~3k is a red flag** (CI fails unless the PR has the `large-ok` label): check for logs/data first.
