@@ -371,7 +371,6 @@ class MLXEngine:
                 for index in range(req.n)]
 
     def _sample(self, prompt: str, images, req: ChatRequest, seed: int | None) -> Completion:
-        from mlx_vlm import stream_generate
 
         if seed is not None:
             self.mx.random.seed(seed)
