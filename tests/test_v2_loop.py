@@ -228,7 +228,6 @@ def test_webshop_native_reward_and_action_mask_propagate_through_loop(loop_mod, 
     import json
     import asyncio
 
-    from pathlib import Path
 
     index = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())["train"][0]["task_id"]
     task = f"webshop/goal{index}"

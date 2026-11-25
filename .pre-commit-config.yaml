@@ -1,0 +1,24 @@
+# Blocks before a commit what must never reach git (see AGENTS.md). Setup: pre-commit install
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: detect-private-key
+      - id: check-merge-conflict
+  - repo: local
+    hooks:
+      - id: no-artifacts
+        name: no logs, raw results or weights in git
+        language: fail
+        entry: "artifacts stay in runs/ or ignored results/ (AGENTS.md): unstage"
+        files: '^(runs/|results/.*\.(jsonl|csv|json|log|png|jpg|webp|html)$)|\.(safetensors|gguf|pt|bin|log)$'
+      - id: no-tokens
+        name: no tokens
+        language: pygrep
+        entry: '(ghp_|gho_|github_pat_)[A-Za-z0-9_]{20,}|hf_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9]{20,}'

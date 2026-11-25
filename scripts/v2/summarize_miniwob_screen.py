@@ -44,7 +44,8 @@ def main(path: str) -> None:
     for fam, f in sorted(fams.items()):
         s = f["seeds"]
         mixed = any(0 < w < n for w, n in s.values())
-        cell = lambda sd: f"{s[sd][0]}/{s[sd][1]}" if sd in s else "-"
+        def cell(sd, s=s):
+            return f"{s[sd][0]}/{s[sd][1]}" if sd in s else "-"
         dec = sum(f["decisions"]) / max(1, len(f["decisions"]))
         tok = sum(f["tokens"]) / max(1, len(f["tokens"]))
         fail = ", ".join(f"{k} ({v})" for k, v in f["fail"].most_common(2)) or "none"

@@ -1,4 +1,0 @@
-task,policy,seeds,success,perception_miss,mirage_s_mean
-miniwob.click-button,scripted,10,1.0,0.0,0.291
-miniwob.click-link,scripted,10,0.8,0.1,0.372
-miniwob.enter-text,scripted,10,0.4,0.1,0.242

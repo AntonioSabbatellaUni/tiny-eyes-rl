@@ -43,8 +43,8 @@ for line in log.splitlines():
         steps.append({k: float(v) for k, v in kv.items()})
 
 launcher = sorted(D.glob("launcher*.log"), key=lambda p: p.stat().st_mtime)[-1].read_text(errors="ignore")
-stage = ([l for l in launcher.splitlines() if l.startswith("== [")] or ["?"])[-1][:110]
-stops = [l for l in launcher.splitlines() if "STOP" in l or "PASSED" in l][-2:]
+stage = ([ln for ln in launcher.splitlines() if ln.startswith("== [")] or ["?"])[-1][:110]
+stops = [ln for ln in launcher.splitlines() if "STOP" in ln or "PASSED" in ln][-2:]
 
 inst = json.loads(subprocess.run(
     ["curl", "-s", "-H", "Authorization: Bearer " + (Path.home() / ".config/vastai/vast_api_key").read_text().strip(),

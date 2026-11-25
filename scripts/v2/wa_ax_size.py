@@ -1,5 +1,6 @@
 """Measure approximate AXTree size (tokens ~ chars/4) of shopping_admin pages."""
-import json, sys
+import json
+import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright
@@ -14,7 +15,8 @@ PAGES = {
 out = {}
 with sync_playwright() as p:
     b = p.chromium.launch(headless=True, executable_path=SHELL)
-    ctx = b.new_context(); pg = ctx.new_page()
+    ctx = b.new_context()
+    pg = ctx.new_page()
     for name, url in PAGES.items():
         if name == "dashboard_(post_login)":
             login(pg)
