@@ -285,6 +285,26 @@ def test_comparison_configs_share_start_and_require_two_models():
         comparison_configs({"id": "pair"}, ModelRegistry({"only": "base"}))
 
 
+def test_step_preview_is_post_action_and_display_only(tmp_path):
+    class PreviewBrowser(FakeBrowser):
+        def display_screenshot(self):
+            return f"preview after {len(self.actions)}".encode()
+
+    browser = PreviewBrowser(errors=["", "element disappeared"])
+    summary, generator, _, _, events = _run(
+        tmp_path, ["click('12')", "invalid", "click('13')", "done()"], browser=browser)
+    steps = [data for kind, data in events if kind == "step"]
+    assert [step["executed"] for step in steps] == [True, False, True, False]
+    assert [step["valid"] for step in steps] == [True, False, True, True]
+    assert steps[1]["reply"] == "invalid"
+    assert steps[2]["action_error"] == "element disappeared"
+    assert [base64.b64decode(step["image"]) for step in steps if "image" in step] == [
+        b"preview after 1", b"preview after 2"]
+    assert steps[0]["mime"] == "image/jpeg"
+    assert [len(_images(call)) for call in generator.calls] == [1, 0, 0, 0]
+    assert summary["screenshots"] == 1
+
+
 def test_static_export_inlines_webp_screenshot(tmp_path):
     from PIL import Image
 
@@ -293,10 +313,13 @@ def test_static_export_inlines_webp_screenshot(tmp_path):
     out = tmp_path / "comparison.html"
     export_html([{"agents": [{"name": "Original", "events": [
         {"kind": "screenshot", "step": 0,
-         "image": base64.b64encode(png.getvalue()).decode()}]}]}], out)
+         "image": base64.b64encode(png.getvalue()).decode()},
+        {"kind": "step", "step": 1, "action": "click('12')", "executed": True,
+         "valid": True, "image": base64.b64encode(png.getvalue()).decode()}]}]}], out)
     text = out.read_text()
-    assert '"mime": "image/webp"' in text
-    assert "data:'+(e.mime||'image/webp')+';base64," in text
+    assert text.count('"mime": "image/webp"') == 2
+    assert "renderColumn(column,a.events,step,false)" in text
+    assert "if(e.executed)actions.append" in text
     assert "https://" not in text
 
 

@@ -2,7 +2,7 @@
 
 The observation is BrowserGym's own flattened AXTree; actions go through the native
 HighLevelActionSet restricted to the ``bid`` subset, exactly as in the v2 training screen.
-Screenshots are only read when the caller asks (``screenshot_png``).
+Display thumbnails use the current page pixels separately from model screenshots.
 """
 from __future__ import annotations
 
@@ -45,7 +45,28 @@ def find_chromium() -> str | None:
     return candidates[-1] if candidates else None
 
 
-class BrowserSession:
+def _display_jpeg(image) -> bytes:
+    image.thumbnail((640, 640))
+    buf = io.BytesIO()
+    image.convert("RGB").save(buf, format="JPEG", quality=70)
+    return buf.getvalue()
+
+
+class _BrowserGymScreenshots:
+    def display_screenshot(self) -> bytes:
+        from PIL import Image
+
+        return _display_jpeg(Image.fromarray(self._obs["screenshot"]))
+
+    def screenshot_png(self) -> bytes:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
+        return buf.getvalue()
+
+
+class BrowserSession(_BrowserGymScreenshots):
     """Owns one Playwright browser through BrowserGym. Use from a single thread."""
 
     def __init__(self, start_url: str, goal: str, *, seed: int = 0, chromium_path: str | None = None,
@@ -76,13 +97,6 @@ class BrowserSession:
         self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)
         return self.observe()
 
-    def screenshot_png(self) -> bytes:
-        from PIL import Image
-
-        buf = io.BytesIO()
-        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
-        return buf.getvalue()
-
     def probe(self) -> dict:
         """Post-hoc facts for the record. MiniWoB pages expose WOB_REWARD_GLOBAL when scored."""
         try:
@@ -102,7 +116,7 @@ class BrowserSession:
         self.env.close()
 
 
-class MiniWoBSession:
+class MiniWoBSession(_BrowserGymScreenshots):
     """Seeded local MiniWoB task with the same observation/action surface."""
 
     def __init__(self, task: str, seed: int, *, chromium_path: str | None = None):
@@ -134,14 +148,6 @@ class MiniWoBSession:
         self.done = bool(terminated or truncated)
         self.terminal_outcome = "task complete" if terminated else "step limit"
         return self.observe()
-
-    def screenshot_png(self) -> bytes:
-        import io
-        from PIL import Image
-
-        buf = io.BytesIO()
-        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
-        return buf.getvalue()
 
     def probe(self) -> dict:
         obs = self.observe()
@@ -206,13 +212,24 @@ class RemoteMiniWoBSession(RemoteWebShopSession):
         obs = super().observe()
         return Observation(obs.url, "MiniWoB", obs.tree, obs.error, obs.index)
 
-    def screenshot_png(self) -> bytes:
+    def _read_screenshot(self):
         import base64
 
         messages = self._asyncio.run(self.env.request({"kind": "screenshot"}))
         shot = next(m for m in messages if m["type"] == "screenshot")
+        return base64.b64decode(shot["png"]), messages
+
+    def screenshot_png(self) -> bytes:
+        png, messages = self._read_screenshot()
         self._message = next((m for m in messages if m["type"] == "observation"), self._message)
-        return base64.b64decode(shot["png"])
+        return png
+
+    def display_screenshot(self) -> bytes:
+        from PIL import Image
+
+        png, _ = self._read_screenshot()
+        with Image.open(io.BytesIO(png)) as image:
+            return _display_jpeg(image)
 
     def step(self, action: str) -> Observation:
         obs = super().step(action)

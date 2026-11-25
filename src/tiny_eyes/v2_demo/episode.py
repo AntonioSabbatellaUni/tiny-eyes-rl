@@ -87,6 +87,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     started = time.perf_counter()
     summary: dict[str, Any] = {"outcome": None, "steps": 0, "actions": 0, "invalid": 0,
                                "screenshots": 0}
+    display_screenshot = getattr(browser, "display_screenshot", None)
     obs = browser.observe()
     goal = getattr(browser, "goal", cfg.goal)
     emit("observation", step=0, **_observed(obs))
@@ -140,6 +141,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         emit("decision", step=step, thinking=thinking, reply=reply, action=action,
              valid=action is not None, llm_s=llm_s, **_observed(obs))
 
+        executed, display = False, {}
         if action is not None and parse_observation_call(action) is not None:
             call = parse_observation_call(action)
             tool_outputs.append(obs.index.run_tool(call))  # no page change, no browser step
@@ -179,6 +181,13 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 obs = browser.step(action)
                 tool_outputs = []
                 summary["actions"] += 1
+                executed = True
+                if display_screenshot:
+                    try:
+                        jpeg = display_screenshot()
+                        display = {"image": base64.b64encode(jpeg).decode(), "mime": "image/jpeg"}
+                    except Exception as exc:  # display failures must not interrupt the episode
+                        display = {"image_error": str(exc)}
                 record["action_error"] = obs.error or None
                 history.extend(_past_turn(goal, before, prompt_error, reply))
                 prompt_error = obs.error or None
@@ -187,7 +196,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
 
         trajectory.write(record)
         emit("step", step=step, action=action, valid=action is not None,
-             screenshot=record["screenshot"], action_error=record["action_error"])
+             reply=reply, executed=executed, screenshot=record["screenshot"],
+             action_error=record["action_error"], **display)
         if getattr(browser, "done", False):
             summary["outcome"] = getattr(browser, "terminal_outcome", "task complete")
             break

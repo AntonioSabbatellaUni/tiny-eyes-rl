@@ -30,8 +30,10 @@ releases the first checkpoint and clears MPS cache before loading the second.
 
 MiniWoB mode uses `browsergym/miniwob.<task>` and resets both runs with the same seed. URL mode
 opens the same URL and goal in two fresh BrowserGym sessions. Both runs use the same decision
-limit and greedy decoding. Use the step slider to scrub the two columns together, then **Export
-HTML** to write a self-contained file under `runs/v2-demo/compare/` (screenshots are inline WebP).
+limit and greedy decoding. Each column follows live decisions and lists the page actions below.
+Use the step slider to scrub both columns together. **Export HTML** saves the decisions, action
+lists, and inline WebP screenshots under `runs/v2-demo/compare/`. Post-action thumbnails are for
+display only. The model receives its initial screenshot and any permitted on-demand screenshots.
 
 Single episode from the shell (no server):
 
