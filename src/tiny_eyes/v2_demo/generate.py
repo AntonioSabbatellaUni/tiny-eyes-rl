@@ -20,14 +20,18 @@ from typing import Any
 
 from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
 
+ACTION_TOKENS = 48
 
-def split_thinking(text: str) -> tuple[str, str]:
-    """Return (thinking, reply) from raw model output, cutting at the chat stop tokens."""
+
+def split_thinking(text: str, enabled: bool = False) -> tuple[str, str]:
+    """Return (thinking, reply), never treating an unfinished thought as an action."""
     for token in CHAT_STOP_TOKENS:
         text = text.split(token, 1)[0]
     if "</think>" in text:
         thinking, reply = text.split("</think>", 1)
         return thinking.replace("<think>", "").strip(), reply.strip()
+    if enabled:
+        return text.replace("<think>", "").strip(), ""
     return "", text.strip()
 
 
@@ -62,9 +66,49 @@ class HFGenerator:
         self.torch.manual_seed(seed)
         if self.device == "mps":
             self.torch.mps.manual_seed(seed)
+        if self.enable_thinking:
+            tokenizer = self.processor.tokenizer
+            think_end = tokenizer.encode("</think>", add_special_tokens=False)
+            newline = tokenizer.encode("\n\n", add_special_tokens=False)
+            if len(think_end) != 1:
+                raise RuntimeError("Qwen3.5 </think> must be a single token for budget forcing")
+            with self.torch.inference_mode():
+                thought_out = self.model.generate(
+                    **batch, do_sample=True, temperature=0.8, top_p=0.95,
+                    max_new_tokens=max_new_tokens,
+                    eos_token_id=sorted(set(self.stop_ids + think_end)))
+            thought_ids = thought_out[0, batch.input_ids.shape[1]:].tolist()
+            natural = thought_ids[-len(think_end):] == think_end
+            if not natural and 0 < len(thought_ids) < max_new_tokens \
+                    and thought_ids[-1] not in self.stop_ids:
+                thought_ids += think_end  # some backends consume the matched stop token
+                natural = True
+            elif not natural:
+                while thought_ids and thought_ids[-1] in self.stop_ids:
+                    thought_ids.pop()
+            self.last_thinking_tokens = max(
+                0, len(thought_ids) - (len(think_end) if natural else 0))
+            self.last_forced_close = not natural
+            if self.last_forced_close:
+                thought_ids += think_end
+            continuation = self.torch.tensor(
+                [thought_ids + newline], device=batch.input_ids.device,
+                dtype=batch.input_ids.dtype)
+            action_batch = dict(batch)
+            action_batch["input_ids"] = self.torch.cat((batch.input_ids, continuation), dim=1)
+            action_batch["attention_mask"] = self.torch.ones_like(action_batch["input_ids"])
+            with self.torch.inference_mode():
+                action_out = self.model.generate(
+                    **action_batch, do_sample=True, temperature=0.8, top_p=0.95,
+                    max_new_tokens=ACTION_TOKENS, eos_token_id=self.stop_ids)
+            action_ids = action_out[0, action_batch["input_ids"].shape[1]:].tolist()
+            return self.processor.decode(thought_ids + newline + action_ids,
+                                         skip_special_tokens=False)
         with self.torch.inference_mode():
             out = self.model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
                                       max_new_tokens=max_new_tokens, eos_token_id=self.stop_ids)
+        self.last_thinking_tokens = 0
+        self.last_forced_close = False
         # Keep special tokens: <think> tags and the stop token are needed by split_thinking.
         return self.processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=False)
 

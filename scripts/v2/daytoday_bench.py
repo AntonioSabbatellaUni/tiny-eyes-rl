@@ -108,7 +108,12 @@ class GreedyHFGenerator(HFGenerator):
             p.get("text", "") for p in user if p["type"] == "text")
         self.last_user_tokens = len(self.processor.tokenizer(text, add_special_tokens=False)
                                     .input_ids)
-        return self.processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=False)
+        raw = self.processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=False)
+        thought = raw.split("</think>", 1)[0].replace("<think>", "")
+        self.last_thinking_tokens = (len(self.processor.tokenizer(
+            thought, add_special_tokens=False).input_ids) if self.enable_thinking else 0)
+        self.last_forced_close = self.enable_thinking and "</think>" not in raw
+        return raw
 
 
 def busy_processes() -> list[str]:
@@ -148,7 +153,7 @@ def mean(values) -> float | None:
 
 
 def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
-    capture = AnswerCapture(generator)
+    capture = AnswerCapture(generator, enable_thinking=args.enable_thinking)
     seen = {"invalid": 0, "action_errors": 0, "urls": [], "actions": [], "llm_s": 0.0}
 
     def emit(kind, **data):
@@ -164,7 +169,8 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
     cfg = EpisodeConfig(url=task["start_url"], goal=goal_text(task),
                         run_id=f"daytoday-{args.run_name}-{task['id']}", model=args.model_name,
                         max_steps=args.max_decisions, max_new_tokens=args.max_new_tokens,
-                        seed=0, screenshot_policy=args.screenshot_policy)
+                        seed=0, screenshot_policy=args.screenshot_policy,
+                        enable_thinking=args.enable_thinking)
     started = time.perf_counter()
     error = None
     summary: dict = {}
@@ -187,11 +193,17 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
             "model_dir": args.model_dir, "prompt_version": PROMPT_VERSION,
             "obs_version": OBS_VERSION, "pipeline_sha": PIPELINE_SHA, "decoding": "greedy",
             "max_decisions": args.max_decisions, "max_new_tokens": args.max_new_tokens,
-            "screenshot_policy": args.screenshot_policy, "answer": capture.answer,
+            "screenshot_policy": args.screenshot_policy,
+            "enable_thinking": args.enable_thinking, "answer": capture.answer,
             "success": verdict["success"], "tag": verdict["tag"],
             "secondary": verdict["secondary"], "visited_target": verdict["visited_target"],
             "done": verdict["done"], "outcome": summary.get("outcome"),
             "decisions": summary.get("steps", len(seen["actions"])),
+            "thinking_token_counts": capture.thinking_tokens,
+            "thinking_tokens": sum(capture.thinking_tokens),
+            "forced_close_decisions": capture.forced_close_decisions,
+            "forced_close_share": (capture.forced_close_decisions / len(capture.thinking_tokens)
+                                   if capture.thinking_tokens else 0),
             "invalid": seen["invalid"], "action_errors": seen["action_errors"],
             "final_url": summary.get("final_url"), "final_title": summary.get("final_title"),
             "wall_s": round(wall, 2), "llm_s": round(seen["llm_s"], 2),
@@ -303,7 +315,10 @@ def main(argv=None) -> None:
                          "TINY_EYES_MODEL_TOKEN. Replaces --model-dir.")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--max-decisions", type=int, default=15)
-    ap.add_argument("--max-new-tokens", type=int, default=256)
+    ap.add_argument("--max-new-tokens", type=int, default=None)
+    ap.add_argument("--thinking", choices=["true", "false"],
+                    default=os.environ.get("PILOT_ENABLE_THINKING", "false").lower(),
+                    help="whether to enable Qwen thinking (default: PILOT_ENABLE_THINKING)")
     ap.add_argument("--screenshot-policy", default="initial+on_demand")
     ap.add_argument("--out-dir", default="results/v2")
     ap.add_argument("--wait-minutes", type=float, default=240)
@@ -312,6 +327,10 @@ def main(argv=None) -> None:
     ap.add_argument("--preflight-sites", action="store_true")
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args(argv)
+    args.enable_thinking = args.thinking == "true"
+    if args.max_new_tokens is None:
+        args.max_new_tokens = int(os.environ.get(
+            "PILOT_MAX_NEW_TOKENS", "512" if args.enable_thinking else "256"))
 
     manifest = load_manifest(args.manifest)
     problems = validate_manifest(manifest)
@@ -348,13 +367,15 @@ def main(argv=None) -> None:
         from tiny_eyes.v2_model_client import ModelClient, RemoteGenerator, api_key_from_env
 
         client = ModelClient(args.model_url, api_key=api_key_from_env())
-        generator = RemoteGenerator(client, temperature=0.0, top_p=1.0)  # greedy, as GreedyHFGenerator
+        generator = RemoteGenerator(client, temperature=0.0, top_p=1.0,
+                                    enable_thinking=args.enable_thinking)
         print(f"model server {client.base_url} serving {client.served_model()}; {len(tasks)} tasks",
               flush=True)
     else:
         wait_for_model_slot(args.wait_minutes)
         model_dir = args.model_dir if os.path.isabs(args.model_dir) else str(ROOT / args.model_dir)
-        generator = GreedyHFGenerator(model_dir, device=args.device)
+        generator = GreedyHFGenerator(model_dir, device=args.device,
+                                      enable_thinking=args.enable_thinking)
         print(f"model loaded: {model_dir} on {generator.device}; {len(tasks)} tasks", flush=True)
 
     started = time.time()

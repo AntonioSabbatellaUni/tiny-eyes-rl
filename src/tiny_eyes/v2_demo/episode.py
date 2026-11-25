@@ -46,6 +46,7 @@ class EpisodeConfig:
     max_new_tokens: int = 256
     seed: int = 0
     screenshot_policy: str = "initial+on_demand"
+    enable_thinking: bool = False
 
     def __post_init__(self):
         if self.screenshot_policy not in SCREENSHOT_POLICIES:
@@ -74,7 +75,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 stop: threading.Event, trajectory) -> dict[str, Any]:
     started = time.perf_counter()
     summary: dict[str, Any] = {"outcome": None, "steps": 0, "actions": 0, "invalid": 0,
-                               "screenshots": 0}
+                               "screenshots": 0, "thinking_token_counts": [],
+                               "forced_close_decisions": 0}
     obs = browser.observe()
     emit("observation", step=0, **_observed(obs))
     system = system_prompt(cfg.screenshot_policy)
@@ -109,7 +111,11 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
                                  seed=cfg.seed * 1000 + step)
         llm_s = time.perf_counter() - began
-        thinking, reply = split_thinking(raw)
+        thinking, reply = split_thinking(raw, cfg.enable_thinking)
+        thinking_tokens = int(getattr(generator, "last_thinking_tokens", 0))
+        forced_close = bool(getattr(generator, "last_forced_close", False))
+        summary["thinking_token_counts"].append(thinking_tokens)
+        summary["forced_close_decisions"] += int(forced_close)
         action = parse_reply(reply, obs.tree)
         summary["steps"] = step
         if stop.is_set():
@@ -117,10 +123,13 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             break
         record: dict[str, Any] = {"type": "step", "step": step, **_observed(obs),
                                   "tree": obs.tree, "thinking": thinking, "reply": reply,
+                                  "thinking_tokens": thinking_tokens,
+                                  "forced_close": forced_close,
                                   "action": action, "prompt_error": prompt_error,
                                   "llm_s": round(llm_s, 3), "screenshot": None,
                                   "action_error": None}
         emit("decision", step=step, thinking=thinking, reply=reply, action=action,
+             thinking_tokens=thinking_tokens, forced_close=forced_close,
              valid=action is not None, llm_s=llm_s, **_observed(obs))
 
         if action is None:
@@ -169,6 +178,10 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
 
     probe = browser.probe()
     summary.update(final_url=probe["url"], final_title=probe["title"],
+                   thinking_tokens=sum(summary["thinking_token_counts"]),
+                   thinking_tokens_per_decision=(
+                       sum(summary["thinking_token_counts"]) / len(summary["thinking_token_counts"])
+                       if summary["thinking_token_counts"] else 0),
                    wob_reward=probe["wob_reward"],
                    seconds=round(time.perf_counter() - started, 3))
     trajectory.write({"type": "outcome", "run_id": cfg.run_id, **summary})
@@ -186,7 +199,8 @@ def run_free_url(cfg: EpisodeConfig, generator, *, emit: Emit, stop: threading.E
     trajectory.write({"type": "start", "run_id": cfg.run_id, "url": cfg.url, "goal": cfg.goal,
                       "model": cfg.model, "max_steps": cfg.max_steps,
                       "max_new_tokens": cfg.max_new_tokens, "seed": cfg.seed,
-                      "prompt_version": PROMPT_VERSION})
+                      "prompt_version": PROMPT_VERSION,
+                      "enable_thinking": cfg.enable_thinking})
     browser = BrowserSession(cfg.url, cfg.goal, chromium_path=chromium_path or find_chromium())
     try:
         return run_episode(cfg, generator, browser, emit=emit, stop=stop, trajectory=trajectory)

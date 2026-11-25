@@ -50,7 +50,9 @@ class FakeEngine:
                         images.append(part["image_bytes"])
             body = f"seed={req.seed} images={len(images)} bytes_ok={images == [PNG] * len(images)}"
             return [Completion(text=f"{body} #{i} last={texts[-1][:20]!r}", finish_reason="stop",
-                               generated_tokens=3 + i, prompt_tokens=7) for i in range(req.n)]
+                               generated_tokens=3 + i, prompt_tokens=7,
+                               thinking_tokens=7 if req.enable_thinking else 0,
+                               forced_close=req.enable_thinking) for i in range(req.n)]
         finally:
             with self._lock:
                 self.active -= 1
@@ -91,7 +93,8 @@ def _chat_body(**extra):
 # --- request parsing -------------------------------------------------------------------------
 
 
-def test_defaults_match_the_local_drivers():
+def test_defaults_match_the_local_drivers(monkeypatch):
+    monkeypatch.delenv("PILOT_ENABLE_THINKING", raising=False)
     req = parse_chat_request(_chat_body(), max_tokens_cap=512)
     assert (req.temperature, req.top_p, req.n, req.seed, req.enable_thinking) == (0.8, 0.95, 1, None, False)
     assert req.stop == [] and req.max_tokens == 8
@@ -129,6 +132,16 @@ def test_thinking_flag_accepted_top_level_or_in_template_kwargs():
     assert parse_chat_request(_chat_body(enable_thinking=True), max_tokens_cap=64).enable_thinking
     body = _chat_body(chat_template_kwargs={"enable_thinking": True})
     assert parse_chat_request(body, max_tokens_cap=64).enable_thinking
+
+
+def test_server_uses_shared_thinking_default_when_request_omits_it(monkeypatch):
+    monkeypatch.delenv("PILOT_MAX_NEW_TOKENS", raising=False)
+    monkeypatch.setenv("PILOT_ENABLE_THINKING", "true")
+    assert parse_chat_request(_chat_body(), max_tokens_cap=64).enable_thinking
+    assert not parse_chat_request(_chat_body(enable_thinking=False), max_tokens_cap=64).enable_thinking
+    body = _chat_body()
+    body.pop("max_tokens")
+    assert parse_chat_request(body, max_tokens_cap=512).max_tokens == 512
 
 
 def test_model_field_is_not_enforced():
@@ -247,8 +260,15 @@ def test_chat_completion_shape_and_seed_and_images(served):
     assert choice["message"]["role"] == "assistant"
     assert "seed=1234 images=1 bytes_ok=True" in choice["message"]["content"]
     assert choice["finish_reason"] == "stop" and choice["generated_tokens"] == 3
+    assert choice["thinking_tokens"] == 0 and choice["forced_close"] is False
     assert data["usage"] == {"prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10}
     assert engine.seen[-1].seed == 1234
+
+
+def test_chat_completion_exposes_thinking_metrics(served):
+    base, _, token = served
+    choice = _post(base, _chat_body(enable_thinking=True), token)["choices"][0]
+    assert choice["thinking_tokens"] == 7 and choice["forced_close"] is True
 
 
 def test_n_samples_come_back_as_choices_in_order(served):

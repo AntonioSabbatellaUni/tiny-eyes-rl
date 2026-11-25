@@ -88,6 +88,7 @@ def test_split_thinking_strips_think_block_and_stop_tokens():
     assert gen.split_thinking("<think>\nlook\n</think>\nclick('12')<|im_end|>junk") == (
         "look", "click('12')")
     assert gen.split_thinking("click('12')<|endoftext|>") == ("", "click('12')")
+    assert gen.split_thinking("click('99')", enabled=True) == ("click('99')", "")
 
 
 def test_config_rejects_bad_url_goal_and_limits():
@@ -224,6 +225,9 @@ def test_episode_config_from_query_uses_first_model_by_default():
     cfg = episode_config({"url": "https://example.com", "goal": " find it ", "id": "r-1"},
                          registry)
     assert cfg.model == "base" and cfg.goal == "find it" and cfg.max_steps == 12
+    thinking_cfg = episode_config({"url": "https://example.com", "goal": "find it", "id": "r-2",
+                                   "enable_thinking": "true"}, registry)
+    assert thinking_cfg.enable_thinking and thinking_cfg.max_new_tokens == 512
     with pytest.raises(ValueError):
         episode_config({"url": "https://example.com", "goal": "x", "id": "r", "model": "nope"},
                        registry)

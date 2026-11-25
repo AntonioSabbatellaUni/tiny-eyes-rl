@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -26,6 +27,7 @@ TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, select_action, user_message  # noqa: E402
+from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
 from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 from webshop_smoke import http, instruction_of, reward_of  # noqa: E402
 
@@ -36,7 +38,8 @@ HISTORY_EXCHANGES = 3  # keep the last N (observation, reply, result) turns in t
 SPLITS = ("train", "validation", "generalization_test", "test")
 
 
-def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split="unassigned"):
+def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split="unassigned",
+                enable_thinking=False):
     sid = f"fixed_{uuid4().hex}_{index}"
     t0 = time.time()
     page, url, _ = http("GET", f"{base}/{sid}")
@@ -46,6 +49,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
                "sample": sample, "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
                "temperature": TEMPERATURE, "top_p": 0.95, "instruction": instruction, "decisions": [],
                "invalid": 0, "reward": 0.0, "terminal_reason": None}
+    episode["thinking_token_counts"] = []
+    episode["forced_close_decisions"] = 0
     history: list[dict] = []
     error = None
     for d in range(max_decisions):
@@ -54,8 +59,15 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
         messages = [{"role": "system", "content": SYSTEM}, *history,
                     {"role": "user", "content": [{"type": "text", "text": user}]}]
         reply, gen_tokens, prompt_tokens = sampler(messages, sample_seed + d)
-        action, dropped = select_action(reply, tree)
+        thought_tokens = int(getattr(sampler, "last_thinking_tokens", 0))
+        forced_close = bool(getattr(sampler, "last_forced_close", False))
+        episode["thinking_token_counts"].append(thought_tokens)
+        episode["forced_close_decisions"] += int(forced_close)
+        thinking, action_reply = split_thinking(reply, enable_thinking)
+        action, dropped = select_action(action_reply, tree)
         item = {"turn": d, "reply": reply, "action": action, "dropped": dropped,
+                "thinking": thinking,
+                "thinking_tokens": thought_tokens, "forced_close": forced_close,
                 "generated_tokens": gen_tokens, "prompt_tokens": prompt_tokens,
                 "obs_chars": len(tree), "obs_tokens_est": len(tree) // 4}
         if action == "done()":
@@ -100,6 +112,9 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
     else:
         episode["terminal_reason"] = "max_decisions"
     episode["final_url"] = url
+    episode["thinking_tokens"] = sum(episode["thinking_token_counts"])
+    episode["forced_close_share"] = (episode["forced_close_decisions"] /
+                                     max(1, len(episode["thinking_token_counts"])))
     episode["duration_s"] = round(time.time() - t0, 2)
     return episode
 
@@ -121,15 +136,31 @@ def main() -> None:
     ap.add_argument("--max-decisions", type=int, default=10)
     ap.add_argument("--out", default="results/v2/webshop_rollouts.jsonl")
     ap.add_argument("--temperature", type=float, default=0.8)
+    ap.add_argument("--max-new-tokens", type=int, default=None)
+    ap.add_argument("--thinking", choices=["true", "false"],
+                    default=os.environ.get("PILOT_ENABLE_THINKING", "false").lower())
     args = ap.parse_args()
+    if args.max_new_tokens is None:
+        args.max_new_tokens = int(os.environ.get(
+            "PILOT_MAX_NEW_TOKENS", "512" if args.thinking == "true" else "128"))
     global TEMPERATURE
     TEMPERATURE = args.temperature
     manifest = json.loads(Path(args.manifest).read_text())
     indices = ([int(x) for x in args.indices.split(",")] if args.indices
                else [e["task_id"] for e in manifest[args.split]])
-    from rollout_model import make_sampler
-    sampler = make_sampler(args.checkpoint, model_url=args.model_url, model_name=args.model_name,
-                           temperature=args.temperature)
+    enable_thinking = args.thinking == "true"
+    if args.model_url:
+        from tiny_eyes.v2_model_client import ModelClient, RemoteSampler, api_key_from_env
+
+        client = ModelClient(args.model_url, model=args.model_name, api_key=api_key_from_env())
+        sampler = RemoteSampler(client, max_new_tokens=args.max_new_tokens,
+                                temperature=args.temperature, enable_thinking=enable_thinking)
+    else:
+        os.environ["PILOT_ENABLE_THINKING"] = str(enable_thinking).lower()
+        from rollout_model import make_sampler
+
+        sampler = make_sampler(args.checkpoint, model_url=None, model_name=args.model_name,
+                               temperature=args.temperature)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w") as f:
@@ -137,7 +168,7 @@ def main() -> None:
             for sample in range(args.samples):
                 seed = index * 100000 + sample * 997
                 ep = run_episode(args.base, index, sample, seed, sampler, args.max_decisions,
-                                 args.split)
+                                 args.split, enable_thinking=enable_thinking)
                 f.write(json.dumps(ep, ensure_ascii=False) + "\n")
                 f.flush()
                 print(json.dumps({"idx": index, "s": sample, "reward": ep["reward"],
