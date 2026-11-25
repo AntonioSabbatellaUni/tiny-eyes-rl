@@ -313,3 +313,36 @@ def test_episode_stops_on_browsergym_task_terminal(tmp_path):
     summary, _, _, _, _ = _run(tmp_path, ["click('12')"], browser=TerminalBrowser())
     assert summary["outcome"] == "task complete"
     assert summary["actions"] == 1
+
+
+def test_remote_webshop_session_uses_test_lease_and_returns_reward(monkeypatch):
+    from tiny_eyes.train import v2_env
+    from tiny_eyes.v2_demo.browser import RemoteWebShopSession
+
+    class FakeRemote:
+        def __init__(self, base, token=None):
+            assert base == "http://env.test"
+            self.base, self.reward, self.action = base, 0.0, None
+
+        async def reset(self, task, seed, split):
+            assert (task, seed, split) == ("webshop/goal0", 7, "test")
+            return [{"type": "observation", "goal": "Buy a blue item", "tree": TREE,
+                     "url": "http://shop.test"}]
+
+        async def request(self, payload):
+            self.action = payload["action"]
+            self.reward = 1.0
+            return [{"type": "observation", "goal": "Buy a blue item", "tree": TREE,
+                     "url": "http://shop.test"}]
+
+        async def close(self):
+            return None
+
+    monkeypatch.setattr(v2_env, "RemoteEnv", FakeRemote)
+    monkeypatch.setenv("TINY_EYES_V2_ENV_URL", "http://env.test")
+    session = RemoteWebShopSession("webshop/goal0", 7)
+    assert session.observe().tree == TREE
+    session.step("click('12')")
+    assert session.env.action == "click('12')"
+    assert session.probe()["wob_reward"] == 1.0
+    session.close()
