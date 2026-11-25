@@ -199,6 +199,28 @@ class RemoteWebShopSession:
         self._asyncio.run(self.env.close())
 
 
+class RemoteMiniWoBSession(RemoteWebShopSession):
+    """Seeded MiniWoB task through the v2 env pool, including real screenshots."""
+
+    def observe(self) -> Observation:
+        obs = super().observe()
+        return Observation(obs.url, "MiniWoB", obs.tree, obs.error, obs.index)
+
+    def screenshot_png(self) -> bytes:
+        import base64
+
+        messages = self._asyncio.run(self.env.request({"kind": "screenshot"}))
+        shot = next(m for m in messages if m["type"] == "screenshot")
+        self._message = next((m for m in messages if m["type"] == "observation"), self._message)
+        return base64.b64decode(shot["png"])
+
+    def step(self, action: str) -> Observation:
+        obs = super().step(action)
+        self.done = self.env.over
+        self.terminal_outcome = "task complete" if self.env.terminated else "step limit"
+        return obs
+
+
 def ensure_playwright_alias(chromium_path: str, root: str | Path = "runs/v2-demo/pw-browsers") -> str:
     """Make BrowserGym's internal Chat browser launchable from a newer cached Chromium.
 

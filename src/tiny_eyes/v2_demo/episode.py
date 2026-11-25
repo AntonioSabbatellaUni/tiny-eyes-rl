@@ -209,7 +209,8 @@ def run_free_url(cfg: EpisodeConfig, generator, *, emit: Emit, stop: threading.E
                  trajectory_root: str | Path, chromium_path: str | None = None) -> dict[str, Any]:
     """Open the page through BrowserGym, run the episode, always close the browser."""
     from tiny_eyes.v2_demo.browser import (BrowserSession, MiniWoBSession,
-                                           RemoteWebShopSession, find_chromium)
+                                           RemoteMiniWoBSession, RemoteWebShopSession,
+                                           find_chromium)
     from tiny_eyes.v2_demo.trajectory import TrajectoryWriter
 
     trajectory = TrajectoryWriter(trajectory_root, cfg.run_id)
@@ -221,7 +222,10 @@ def run_free_url(cfg: EpisodeConfig, generator, *, emit: Emit, stop: threading.E
     if cfg.task.startswith("webshop/"):
         browser = RemoteWebShopSession(cfg.task, cfg.seed)
     elif cfg.task:
-        browser = MiniWoBSession(cfg.task, cfg.seed, chromium_path=chromium_path or find_chromium())
+        import os
+        browser = (RemoteMiniWoBSession(cfg.task, cfg.seed)
+                   if os.environ.get("TINY_EYES_V2_ENV_URL") else
+                   MiniWoBSession(cfg.task, cfg.seed, chromium_path=chromium_path or find_chromium()))
     else:
         browser = BrowserSession(cfg.url, cfg.goal, seed=cfg.seed,
                                  chromium_path=chromium_path or find_chromium())

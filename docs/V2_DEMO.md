@@ -12,6 +12,8 @@ Requirements: the smoke venv (`runs/v2-smoke/venv`) with `browsergym-core==0.14.
 `browsergym-miniwob==0.14.3`, and `playwright` installed, and a Chromium build. On the M5 the cached
 `~/Library/Caches/ms-playwright/chromium-1217` is found automatically; otherwise set
 `V2_CHROMIUM_PATH` or pass `--chromium-path`.
+For MiniWoB, set `TINY_EYES_V2_ENV_URL` to use the v2 env pool (local or tunneled); without it,
+set `MINIWOB_URL` to a local MiniWoB HTML root for direct BrowserGym use.
 
 ```sh
 cd /Users/antoniosb/projects/tiny-eyes-rl

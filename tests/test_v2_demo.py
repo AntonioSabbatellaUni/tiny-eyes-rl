@@ -346,3 +346,37 @@ def test_remote_webshop_session_uses_test_lease_and_returns_reward(monkeypatch):
     assert session.env.action == "click('12')"
     assert session.probe()["wob_reward"] == 1.0
     session.close()
+
+
+def test_remote_miniwob_session_supplies_seeded_screenshots_and_reward(monkeypatch):
+    import base64
+    from tiny_eyes.train import v2_env
+    from tiny_eyes.v2_demo.browser import RemoteMiniWoBSession
+
+    class FakeRemote:
+        def __init__(self, base, token=None):
+            self.base, self.reward, self.over, self.terminated = base, 0.0, False, False
+
+        async def reset(self, task, seed, split):
+            assert (task, seed, split) == ("browsergym/miniwob.click-button", 42, "test")
+            return [{"type": "observation", "goal": "Click Submit", "tree": TREE,
+                     "url": "http://mini.test"}]
+
+        async def request(self, payload):
+            if payload["kind"] == "screenshot":
+                return [{"type": "screenshot", "png": base64.b64encode(PNG).decode()},
+                        {"type": "observation", "goal": "Click Submit", "tree": TREE,
+                         "url": "http://mini.test"}]
+            self.reward, self.over, self.terminated = 1.0, True, True
+            return [{"type": "result", "reward": 1.0}]
+
+        async def close(self):
+            return None
+
+    monkeypatch.setattr(v2_env, "RemoteEnv", FakeRemote)
+    monkeypatch.setenv("TINY_EYES_V2_ENV_URL", "http://env.test")
+    session = RemoteMiniWoBSession("browsergym/miniwob.click-button", 42)
+    assert session.screenshot_png() == PNG
+    session.step("click('12')")
+    assert session.done and session.probe()["wob_reward"] == 1.0
+    session.close()
