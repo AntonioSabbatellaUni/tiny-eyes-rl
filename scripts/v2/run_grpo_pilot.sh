@@ -69,6 +69,9 @@ ARGS=(
   +ray_kwargs.ray_init.object_store_memory=2000000000
   ray_kwargs.ray_init.num_cpus=$(( NCPU - 3 ))
   trainer.n_gpus_per_node=1 trainer.nnodes=1
+  trainer.v1.sampler.custom_sampler.path="$REPO/src/tiny_eyes/train/v2_grpo_buffer.py"
+  trainer.v1.sampler.custom_sampler.name=CompleteGRPOReplayBuffer
+  "+trainer.v1.sampler.sampler_kwargs.expected_sessions=\${actor_rollout_ref.rollout.n}"
   trainer.project_name=tiny-eyes-rl trainer.experiment_name="$NAME"
   trainer.logger='["console"]'
   trainer.val_before_train=True
