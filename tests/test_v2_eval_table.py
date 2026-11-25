@@ -5,7 +5,6 @@ import importlib.util
 import json
 from pathlib import Path
 
-import pytest
 
 from tiny_eyes import v2_eval_table as ev
 

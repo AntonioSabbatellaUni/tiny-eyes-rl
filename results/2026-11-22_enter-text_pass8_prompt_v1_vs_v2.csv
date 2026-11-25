@@ -1,3 +1,0 @@
-task,policy,think_budget,seeds,samples_per_seed,prompt,success,pass@8,invalid_action_rate,multi_action_rate,natural_finish_rate
-miniwob.enter-text,qwen3.5-0.8b-Q8_0,512,5,8,v1 (single action),0.0,0.0,0.275,0.0,0.176
-miniwob.enter-text,qwen3.5-0.8b-Q8_0,512,5,8,v2 (rules + fill hint + up to 3 actions),0.225,0.6,0.019,0.887,0.151

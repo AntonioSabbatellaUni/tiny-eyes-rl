@@ -15,3 +15,7 @@ pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]        # pytest fixtures imported from sibling test modules
+"scripts/**" = ["E402"]     # scripts put src/ on sys.path before importing tiny_eyes

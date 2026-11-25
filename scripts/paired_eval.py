@@ -69,8 +69,10 @@ async def main(a):
                 row = {"task": task, "seed": seed, "success": None, "error": str(e)}
             finally:
                 await asyncio.to_thread(post, a.pool + "/release", {"url": url})
-            f.write(json.dumps(row) + "\n"); f.flush()
-            n[0] += 1; n[1] += bool(row.get("success"))
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            n[0] += 1
+            n[1] += bool(row.get("success"))
             if n[0] % 20 == 0:
                 print(f"{n[0]}/{len(todo)} done, {n[1]} ok, {time.time() - t0:.0f}s", flush=True)
 

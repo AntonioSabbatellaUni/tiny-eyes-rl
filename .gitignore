@@ -6,3 +6,12 @@ runs/
 data/
 *.log
 *.egg-info/
+.DS_Store
+CLAUDE.local.md
+# results/: only short .md summaries are tracked; raw results stay local (AGENTS.md)
+results/**
+!results/**/
+!results/**/*.md
+*.jsonl
+*.safetensors
+*.gguf

@@ -12,7 +12,10 @@ Usage (tunnel to the 2019 Mac must be up on localhost:7780):
 Then evaluate with the native evaluator:
   runs/v2-wa/venv/bin/webarena-verified eval-tasks --task-ids 11,77 --output-dir runs/v2-wa/out/correct
 """
-import argparse, json, re, time
+import argparse
+import json
+import re
+import time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 

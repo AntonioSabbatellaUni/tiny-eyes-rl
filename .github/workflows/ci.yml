@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
 jobs:
   test:
@@ -15,8 +16,35 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu  # optimizer tests
-      - run: pip install -e ".[dev]"
+      - run: pip install -e ".[dev]" browsergym-core==0.14.3 pillow pyyaml  # env-pool tests need browsergym
       - name: Lint
         run: ruff check .
       - name: Unit tests
-        run: pytest -v
+        run: pytest -q
+
+  hygiene:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Conventional PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          echo "$TITLE" | grep -Eq '^(feat|fix|chore|docs|test|refactor|perf|ci|build)(\([a-z0-9_-]+\))?!?: .+' \
+            || { echo "PR title must follow Conventional Commits, e.g. 'feat(train): ...'"; exit 1; }
+      - name: Hooks on the changed files
+        run: |
+          pip install pre-commit
+          pre-commit run --from-ref origin/${{ github.base_ref }} --to-ref HEAD
+      - name: Diff size (over 3000 added lines needs the large-ok label)
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'large-ok') }}
+        run: |
+          n=$(git diff --numstat origin/${{ github.base_ref }}...HEAD | awk '{s+=$1} END{print s+0}')
+          echo "added lines: $n"
+          [ "$n" -le 3000 ] || { echo "PR too large ($n lines): split it, or check for logs/data; label large-ok if intended"; exit 1; }

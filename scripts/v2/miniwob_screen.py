@@ -16,7 +16,6 @@ import concurrent.futures
 import json
 import threading
 import os
-import re
 import subprocess
 import sys
 import time
@@ -171,7 +170,6 @@ def _shown(obs: dict):
 
 def _browser_worker() -> None:
     import gymnasium as gym
-    import browsergym.miniwob  # registers IDs
     from browsergym.core.action.highlevel import HighLevelActionSet
     from PIL import Image
 
