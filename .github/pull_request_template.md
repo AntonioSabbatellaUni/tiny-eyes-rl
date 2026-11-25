@@ -1,7 +1,9 @@
-<!-- Title: Conventional Commits, e.g. "feat(train): thinking with v1 budget forcing" -->
+<!-- Title: Conventional Commits + an imperative sentence that stands alone in `git log`,
+     e.g. "feat(train): add thinking with v1 budget forcing". Not "fix bug" / "phase 1". -->
 
 ## What and why
-<!-- 2–3 plain sentences a non-expert can follow: what changes, why it is needed, what it unblocks. -->
+<!-- 2–3 plain sentences a non-expert can follow: the problem, what changes, why this approach.
+     Must make sense without opening links (links rot). Re-read before merging: it is the permanent record. -->
 
 ## Changes
 <!-- Short bullets. Point reviewers to the lines that matter most: `path/file.py:L120`. -->
@@ -11,8 +13,9 @@
 <!-- Commands run and results (e.g. `pytest -q` 380 passed; dry-run; GPU smoke). Say what was NOT tested. -->
 -
 
-## Risk and rollback
-<!-- What could break (training run, env pool, eval numbers) and how to undo it. "Low: docs only" is fine. -->
+## Limits, risk and rollback
+<!-- Known shortcomings of this approach; what could break (training run, env pool, eval numbers)
+     and how to undo it. "Low: docs only" is fine. -->
 
 ## Checklist
 - [ ] One topic; under ~3k added lines (otherwise split, or label `large-ok` with a reason)
