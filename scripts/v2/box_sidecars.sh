@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Box-side sidecars for a GRPO run, started by run_grpo_pilot_box.sh itself (so they run whenever training
+# runs, without depending on the M5 launcher's ssh session). Each is a detached session (setsid -f), with
+# a pid file under /workspace/logs/sidecars/; `start` is idempotent.
+#
+#   box_sidecars.sh start <run>    gpu logger + pool logger + checkpoint exporter
+#   box_sidecars.sh stop           all three
+#   box_sidecars.sh status
+#
+#   gpu       nvidia-smi every 5 s            -> /workspace/logs/gpu_util.csv
+#   pool      env-pool /metrics every 5 s     -> /workspace/logs/pool_metrics.csv (needs TINY_EYES_V2_ENV_URL)
+#   export    every 60 s: for each finished global_step_N (tracker >= N) not yet exported: verl model_merger
+#             -> /workspace/hf_<run>_stepN (+SHA256SUMS), push to the private HF repo branch stepN
+#             (PILOT_HF_REPO, token /workspace/secrets/hf_write_token), then touch .pushed.
+#             Runs right after each save, before max_actor_ckpt_to_keep can prune it. Skipped for smoke-* runs.
+#             Log: /workspace/logs/export.log
+set -uo pipefail
+REPO=${REPO:-/workspace/tiny-eyes-rl}
+PY=${BOX_PY:-/venv/main/bin/python}
+LOGS=/workspace/logs
+PIDS=$LOGS/sidecars
+TOKEN_FILE=${TOKEN_FILE:-/workspace/secrets/hf_write_token}
+mkdir -p "$PIDS"
+
+alive() { [ -f "$PIDS/$1.pid" ] && kill -0 "$(cat "$PIDS/$1.pid")" 2>/dev/null; }
+
+launch() {  # launch <name> <command...>: detached session, pid recorded
+  local name=$1; shift
+  alive "$name" && { echo "$name: already running (pid $(cat "$PIDS/$name.pid"))"; return 0; }
+  setsid bash -c 'echo $$ > "$0"; exec "${@}"' "$PIDS/$name.pid" "$@" > "$LOGS/sidecar_$name.out" 2>&1 < /dev/null &
+  sleep 1
+  alive "$name" && echo "$name: started (pid $(cat "$PIDS/$name.pid"))" || echo "$name: FAILED to start (see $LOGS/sidecar_$name.out)"
+}
+
+gpu_loop() {
+  while true; do
+    nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw \
+      --format=csv,noheader >> "$LOGS/gpu_util.csv" 2>/dev/null
+    sleep 5
+  done
+}
+
+export_loop() {
+  local run=$1 repo
+  # shellcheck disable=SC1091
+  set -a; . "$REPO/configs/v2/pilot.env"; set +a
+  repo=${PILOT_HF_REPO//\{run\}/$run}
+  while true; do
+    local done_n n src dst
+    done_n=$(cat "/workspace/ckpt/$run/latest_checkpointed_iteration.txt" 2>/dev/null || echo 0)
+    for src in /workspace/ckpt/"$run"/global_step_*; do
+      [ -d "$src/actor/huggingface" ] || continue
+      n=${src##*global_step_}
+      [ "$n" -le "$done_n" ] || continue
+      dst=/workspace/hf_${run}_step$n
+      [ -f "$dst/.pushed" ] && continue
+      if [ ! -f "$dst/.ok" ]; then
+        echo "$(date +%T) step $n: merge"
+        "$PY" -m verl.model_merger merge --backend fsdp --local_dir "$src/actor" --target_dir "$dst" \
+          > "$LOGS/merge_${run}_$n.log" 2>&1 \
+          && (cd "$dst" && find . -type f ! -name SHA256SUMS ! -name '.*' -print0 | xargs -0 sha256sum > SHA256SUMS) \
+          && touch "$dst/.ok" || { echo "$(date +%T) step $n: merge FAILED (see merge_${run}_$n.log)"; continue; }
+      fi
+      [ -f "$TOKEN_FILE" ] || { echo "$(date +%T) step $n: no HF token on the box; merged only"; continue; }
+      echo "$(date +%T) step $n: push to $repo@step$n"
+      "$PY" "$REPO/scripts/v2/hf_checkpoint.py" push --folder "$dst" --repo-id "$repo" --revision "step$n" \
+        --token-file "$TOKEN_FILE" --run "$run" && touch "$dst/.pushed" \
+        && echo "$(date +%T) step $n: pushed" || echo "$(date +%T) step $n: push FAILED, retry next round"
+    done
+    sleep 60
+  done
+}
+
+case "${1:-status}" in
+  start)
+    run=${2:?run name}
+    export -f gpu_loop export_loop
+    export REPO PY LOGS TOKEN_FILE
+    launch gpu bash -c gpu_loop
+    if [ -n "${TINY_EYES_V2_ENV_URL:-}" ]; then
+      launch pool "$PY" "$REPO/scripts/v2/pool_metrics_log.py" --url "$TINY_EYES_V2_ENV_URL" --out "$LOGS/pool_metrics.csv"
+    else
+      echo "pool: TINY_EYES_V2_ENV_URL unset, not started"
+    fi
+    case "$run" in
+      smoke-*) echo "export: smoke run, not started" ;;
+      *) launch "export" bash -c "export_loop $run >> $LOGS/export.log 2>&1" ;;
+    esac
+    ;;
+  stop)
+    for n in gpu pool export; do alive "$n" && kill -- -"$(cat "$PIDS/$n.pid")" 2>/dev/null; rm -f "$PIDS/$n.pid"; done
+    echo stopped
+    ;;
+  status)
+    for n in gpu pool export; do alive "$n" && echo "$n: running" || echo "$n: stopped"; done
+    ;;
+  *) echo "usage: $0 start <run>|stop|status" >&2; exit 2 ;;
+esac

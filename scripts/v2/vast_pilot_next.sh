@@ -151,8 +151,21 @@ print(i.get("actual_status"), i.get("public_ipaddr"), port, i.get("dph_total") o
 }
 
 # job_start <name> <remote command>: nohup on the box; exit code in /workspace/logs/<name>.exit
+# The job runs in its own session (setsid) with every fd redirected, and the ssh has no stdin (-n) and a
+# 90 s cap: on vast boxes the start ssh used to stay open for the whole job, so nothing after it ran
+# (v2pilot2: no checkpoint pulls). The job is tracked through its .exit file, never through this ssh.
 job_start() {
-  rssh "mkdir -p /workspace/logs /workspace/pilot && rm -f /workspace/logs/$1.exit && cd $BOX && nohup bash -c 'set -a; . /workspace/pilot/$RUN.env; set +a; $2; echo \$? > /workspace/logs/$1.exit' > /workspace/logs/$1.nohup 2>&1 < /dev/null & echo started $1"
+  local cmd="mkdir -p /workspace/logs /workspace/pilot && rm -f /workspace/logs/$1.exit && cd $BOX && setsid nohup bash -c 'set -a; . /workspace/pilot/$RUN.env; set +a; $2; echo \$? > /workspace/logs/$1.exit' > /workspace/logs/$1.nohup 2>&1 < /dev/null & echo started $1"
+  if [ "$DRY" = 1 ]; then rssh "$cmd"; return 0; fi
+  ssh -n -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+      -o StrictHostKeyChecking=no -p "$PORT" "root@$HOST" "$cmd" &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 90 ]; do sleep 1; waited=$((waited + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then  # macOS has no timeout(1)
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    say "job $1: start ssh held open past 90 s; closed it (job tracked by its .exit file)"; return 0
+  fi
+  wait "$pid"
 }
 
 # job_wait <name> [pull-hook]: poll every 2 min; prints the exit code; 1 when the box stays unreachable 30 min
@@ -377,10 +390,7 @@ if [ "$DRY" = 0 ]; then
   if [ "$ENV_HOST" = box ]; then rssh "set -a; . /workspace/pilot/$RUN.env; set +a; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh start"; fi
   # The vast vLLM template restarts its own vLLM on every boot (42 GB): stop it even with --skip-setup
   [ "$DRY" = 1 ] || rssh "supervisorctl stop vllm model-ui >/dev/null 2>&1; sed -i 's/^autostart=true/autostart=false/' /etc/supervisor/conf.d/vllm*.conf 2>/dev/null; pkill -9 -f 'VLLM::EngineCore' || true" || true
-  # GPU log every 5 s for the whole life of the box (charts later): timestamp, util %, mem used/total MiB, power W
-  [ "$DRY" = 1 ] || rssh "pgrep -f [g]pulog.sh >/dev/null || { printf '%s\\n' '#!/bin/sh' 'while true; do nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw --format=csv,noheader >> /workspace/logs/gpu_util.csv; sleep 5; done' > /workspace/gpulog.sh; chmod +x /workspace/gpulog.sh; setsid nohup /workspace/gpulog.sh > /dev/null 2>&1 < /dev/null & }" || true
-  # env-pool concurrency + latency every 5 s, measured from the box (includes the tunnel): /workspace/logs/pool_metrics.csv
-  [ "$DRY" = 1 ] || rssh "pgrep -f [p]ool_metrics_log.py >/dev/null || { set -a; . /workspace/pilot/$RUN.env 2>/dev/null; set +a; setsid nohup python3 $BOX/scripts/v2/pool_metrics_log.py --url $ENV_URL --out /workspace/logs/pool_metrics.csv > /dev/null 2>&1 < /dev/null & }" || true
+  # GPU/pool logs and checkpoint export: box_sidecars.sh, started by run_grpo_pilot_box.sh on the box
   if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
     TOK_FILE=$(mktemp); chmod 600 "$TOK_FILE"; printf '%s' "$TINY_EYES_HF_WRITE_TOKEN" > "$TOK_FILE"
     if ! ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -p "$PORT" "root@$HOST" \

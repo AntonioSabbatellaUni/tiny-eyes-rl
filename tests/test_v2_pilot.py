@@ -268,7 +268,7 @@ def test_pull_falls_back_to_rsync_when_the_hf_push_fails(tmp_path):
     assert "HF transfer FAILED; falling back to rsync" in proc.stdout
     assert "hf_checkpoint.py push" in calls and "rsync" in calls      # HF tried first, then rsync
     assert (dest / "hf_t-pull_step10" / ".ok").exists()
-    assert (dest / "native_t-pull_step10" / ".ok").exists()
+    assert not (dest / "native_t-pull_step10").exists()                 # native stays on the box by default
     assert "--repo-id me/tiny-eyes-v2-t-pull" in calls                  # {run} substituted
 
 
@@ -277,3 +277,14 @@ def test_pull_with_rsync_transfer_never_touches_hf(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "hf_checkpoint.py" not in calls
     assert (dest / "hf_t-pull_step10" / ".ok").exists()
+
+
+def test_box_sidecars_start_with_training_and_job_start_cannot_hang():
+    wrapper = (ROOT / "scripts/v2/run_grpo_pilot_box.sh").read_text()
+    assert 'box_sidecars.sh" start "${args[1]}"' in wrapper            # logs + export live with training
+    side = (ROOT / "scripts/v2/box_sidecars.sh").read_text()
+    for needle in ("gpu_util.csv", "pool_metrics.csv", "verl.model_merger", "hf_checkpoint.py\" push", ".pushed", "smoke-*"):
+        assert needle in side, needle
+    launcher = (ROOT / "scripts/v2/vast_pilot_next.sh").read_text()
+    assert "ssh -n" in launcher and "setsid nohup" in launcher and "-lt 90" in launcher
+    assert "gpulog.sh" not in launcher                                  # no launcher-side loggers any more

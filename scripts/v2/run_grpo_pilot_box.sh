@@ -45,4 +45,7 @@ extra=("actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=$micro"
 [[ "$token_cap" =~ ^[1-9][0-9]*$ ]] || { echo "invalid PPO token budget: $token_cap" >&2; exit 2; }
 [[ "$log_token_cap" =~ ^[1-9][0-9]*$ ]] || { echo "invalid log-prob token budget: $log_token_cap" >&2; exit 2; }
 extra+=("actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$token_cap")
+# Box-side GPU/pool logs and checkpoint export: started here so they live exactly as long as training,
+# independent of the launcher's ssh session (scripts/v2/box_sidecars.sh).
+bash "$(dirname "$0")/box_sidecars.sh" start "${args[1]}" || echo "sidecars failed to start (training continues)" >&2
 exec "$(dirname "$0")/run_grpo_pilot.sh" "${args[@]}" "${extra[@]}"
