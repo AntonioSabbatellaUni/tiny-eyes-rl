@@ -122,7 +122,7 @@ def test_remote_episode_matches_the_loop_contract(monkeypatch):
 
 
 def test_remote_waits_when_the_only_slot_is_busy():
-    with pool_server() as (url, _browser, pool):
+    with pool_server(browser=FakeBrowser(n_slots=1)) as (url, _browser, pool):
         async def go():
             first = v2_env.RemoteEnv(url, token="s3cret")
             second = v2_env.RemoteEnv(url, token="s3cret")
