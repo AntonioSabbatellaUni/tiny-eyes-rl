@@ -15,6 +15,7 @@ Loop messages (what `reset`, `request` return; the last one is always an observa
   action_error {"type", "error"}                       policy's action rejected, episode continues
   screenshot   {"type", "png" (base64), "width", "height"}   only after get_screenshot()
   result       {"type", "reward", "terminated", "truncated", "error"?}   episode over
+  tool_result  {"type", "tool", "text"}   read_element / find_text answer; the page is unchanged
 
 Remote calls use the env pool's lease protocol (see tiny_eyes/v2_env_server.py):
   POST /leases                   -> lease
@@ -23,9 +24,12 @@ Remote calls use the env pool's lease protocol (see tiny_eyes/v2_env_server.py):
   POST /leases/<id>/screenshot   -> image/png bytes (X-Obs-Version)
   POST /leases/<id>/release      -> released. The final reward is kept client-side; release returns none.
 
-Mutating calls are never retried by the client: after a timeout or 5xx the trajectory fails as an
-infra error instead of repeating a click. Every mutation carries a request_id, which the server
-uses to deduplicate.
+The client waits for a slot when lease acquisition explicitly returns pool_exhausted.
+Transport failures (timeout, reset) are resent with the SAME body and request_id: the pool serializes
+calls per lease and replays the first outcome, so an action never runs twice. HTTP 503 infra_error
+(browser lost) raises EnvInfraError; the agent loop then restarts the whole episode on a new lease.
+Release is idempotent: 404 lease_not_found on release counts as released. Other errors fail the
+trajectory.
 """
 from __future__ import annotations
 
@@ -45,15 +49,49 @@ from tiny_eyes.train.episode import EnvError
 REPO = Path(__file__).resolve().parents[3]
 SCREEN = REPO / "scripts/v2/miniwob_screen.py"
 MANIFEST = REPO / "manifests/v2_miniwob_tasks.json"
-TERMINAL_TYPES = ("observation", "result")
+WEBSHOP_MANIFEST = REPO / "manifests/v2_webshop_tasks.json"
+TERMINAL_TYPES = ("observation", "result", "tool_result")
 READ_TIMEOUT_S = float(os.environ.get("TINY_EYES_V2_ENV_TIMEOUT_S", "180"))
+LEASE_RETRIES = 60
 
 _local_sem: asyncio.Semaphore | None = None
 
 
-def guard_task(task: str) -> None:
+class EnvInfraError(EnvError):
+    """The pool lost this lease's browser (HTTP 503 infra_error): the episode cannot continue."""
+
+
+class _TransportError(EnvError):
+    """No HTTP answer (timeout, reset): safe to resend the same request_id, the pool replays it."""
+
+
+TRANSPORT_RETRIES = int(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_RETRIES", "3"))
+
+
+class _PoolBusy(EnvError):
+    """Lease acquisition was rejected before a slot was allocated."""
+
+
+def guard_task(task: str, split: str = "train") -> None:
     """Reserved test-split tasks are refused by the trainer, whatever the dataset says."""
+    if task.startswith("webshop/"):
+        if split not in {"train", "validation"}:
+            raise EnvError(f"refusing WebShop {split}-split task {task}")
+        if not WEBSHOP_MANIFEST.exists():
+            raise EnvError("WebShop task manifest is missing")
+        try:
+            idx = int(task.split("/", 1)[1].removeprefix("goal"))
+        except (IndexError, ValueError):
+            raise EnvError(f"invalid WebShop goal task {task!r}") from None
+        allowed = {int(item["task_id"]) for item in
+                   json.loads(WEBSHOP_MANIFEST.read_text()).get(split, [])}
+        if idx not in allowed:
+            raise EnvError(f"refusing WebShop goal {idx} outside the {split} split")
+        return
     if not MANIFEST.exists():
+        return
+    # Frozen evaluation (miniwob_screen.py --purpose eval) may run the test split; training never sets it.
+    if os.environ.get("TINY_EYES_V2_EVAL_ONLY") == "1":
         return
     test_tasks = {item["task_id"] for item in json.loads(MANIFEST.read_text()).get("test", [])}
     if task in test_tasks:
@@ -124,8 +162,10 @@ class LocalWorkerEnv:
             if message.get("type") in TERMINAL_TYPES:
                 return messages
 
-    async def reset(self, task: str, seed: int) -> list[dict]:
-        guard_task(task)
+    async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
+        guard_task(task, split)
+        if task.startswith("webshop/"):
+            raise EnvError("WebShop requires the remote lease environment")
         return await self.request({"task": task, "seed": int(seed)})
 
     async def close(self) -> None:
@@ -186,16 +226,29 @@ class RemoteEnv:
             except (ValueError, AttributeError):
                 detail = {}
             cls = detail.get("class", "http_error") if isinstance(detail, dict) else "http_error"
-            raise EnvError(f"env pool {method} {path} -> HTTP {err.code} {cls}") from err
+            message = f"env pool {method} {path} -> HTTP {err.code} {cls}"
+            if method == "POST" and path == "/leases" and err.code == 503 and cls == "pool_exhausted":
+                raise _PoolBusy(message) from err
+            if err.code == 503 and cls == "infra_error":
+                raise EnvInfraError(message) from err
+            if err.code == 404 and cls == "lease_not_found" and path.endswith("/release"):
+                return {"released": True, "already": True}, {}  # a resent release after a lost reply
+            raise EnvError(message) from err
         except (urllib.error.URLError, TimeoutError, OSError) as err:
-            raise EnvError(f"env pool {method} {path} failed: {type(err).__name__}") from err
+            raise _TransportError(f"env pool {method} {path} failed: {type(err).__name__}") from err
         if raw:
             return payload, meta
         return (json.loads(payload) if payload else {}), meta
 
     async def _acall(self, method: str, path: str, body: dict | None = None,
                      raw: bool = False) -> tuple[object, dict]:
-        return await asyncio.to_thread(self._call, method, path, body, raw)
+        for attempt in range(TRANSPORT_RETRIES + 1):
+            try:  # same body and request_id: the pool serializes per lease and replays outcomes
+                return await asyncio.to_thread(self._call, method, path, body, raw)
+            except _TransportError:
+                if attempt == TRANSPORT_RETRIES:
+                    raise
+                await asyncio.sleep(2 ** attempt)
 
     def _lease_path(self, op: str) -> str:
         if self.lease_id is None:
@@ -204,16 +257,23 @@ class RemoteEnv:
 
     # --- episode ----------------------------------------------------------------------
     async def open(self) -> None:
-        out, _ = await self._acall("POST", "/leases",
-                                   {"rollout_id": self.rollout_id, "request_id": uuid.uuid4().hex})
-        self.lease_id = str(out["lease_id"])
+        body = {"rollout_id": self.rollout_id, "request_id": uuid.uuid4().hex}
+        for attempt in range(LEASE_RETRIES + 1):
+            try:
+                out, _ = await self._acall("POST", "/leases", body)
+                self.lease_id = str(out["lease_id"])
+                return
+            except _PoolBusy:
+                if attempt == LEASE_RETRIES:
+                    raise
+                await asyncio.sleep(1)
 
-    async def reset(self, task: str, seed: int) -> list[dict]:
-        guard_task(task)
+    async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
+        guard_task(task, split)
         if self.lease_id is None:
             await self.open()
         out, _ = await self._acall("POST", self._lease_path("reset"), {
-            "request_id": uuid.uuid4().hex, "task_id": task, "seed": int(seed)})
+            "request_id": uuid.uuid4().hex, "task_id": task, "seed": int(seed), "split": split})
         self._take(out)
         self.steps = 0
         self.reward, self.terminated, self.over = 0.0, False, False
@@ -237,6 +297,8 @@ class RemoteEnv:
         out, _ = await self._acall("POST", self._lease_path("step"), {
             "request_id": uuid.uuid4().hex, "obs_version": self.obs_version,
             "action": payload["action"]})
+        if "tool_result" in out:  # observation-only tool: the page, obs_version and step count stay
+            return [{"type": "tool_result", "tool": out.get("tool", ""), "text": out["tool_result"]}]
         self._take(out)
         self.steps += 1
         self.reward = float(out.get("reward", 0.0))

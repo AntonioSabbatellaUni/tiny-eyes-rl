@@ -70,7 +70,11 @@ class _AgentLoopBase:
         self.tokenizer = FakeTokenizer()
         self.server_manager = None
 
-    async def ct_build_initial_tokens(self, messages):
+    async def ct_build_initial_tokens(self, messages, *, images=None):
+        embedded = [part["image"] for message in messages
+                    if isinstance(message["content"], list) for part in message["content"]
+                    if part["type"] == "image"]
+        assert embedded == (images or []), "Initial image must reach veRL's tokenizer"
         ids: list[int] = []
         for message in messages:
             ids += _render(self.tokenizer, message)
@@ -142,7 +146,7 @@ class ScriptedEnv:
         self.payloads: list[dict] = []
         self.closed = False
 
-    async def reset(self, task, seed):
+    async def reset(self, task, seed, split="train"):
         self.payloads.append({"kind": "reset", "task": task, "seed": seed})
         return [OBS]
 
@@ -218,6 +222,28 @@ def test_native_reward_propagates_from_terminal_result(loop_mod, monkeypatch):
     assert out.reward_score == 1.0
     assert out.extra_fields["reward_provenance"] == "native BrowserGym worker"
     assert env.closed
+
+
+def test_webshop_native_reward_and_action_mask_propagate_through_loop(loop_mod, monkeypatch):
+    import json
+    import asyncio
+
+    from pathlib import Path
+
+    index = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())["train"][0]["task_id"]
+    task = f"webshop/goal{index}"
+    with pool_server(token="s3cret") as (url, _, _):
+        monkeypatch.setenv("TINY_EYES_V2_ENV_URL", url)
+        monkeypatch.setenv("TINY_EYES_V2_ENV_TOKEN", "s3cret")
+        loop = loop_mod.TinyEyesV2AgentLoop(response_length=4096, max_turns=4, max_new_tokens=128,
+                                            max_screenshots=0, screenshot_policy="none")
+        server = ScriptedServer(["click('12')"])
+        loop.server_manager = server
+        out = asyncio.run(loop.run({}, extra_info={"task": task, "env_type": "webshop",
+                                                   "split": "train", "seed": 42}))
+    assert out.reward_score == 0.375
+    assert out.extra_fields["reward_provenance"] == "native WebShop purchase reward"
+    assert _trained(out) == server.generated
 
 
 def test_stop_without_success_is_native_zero(loop_mod, monkeypatch):
@@ -308,6 +334,14 @@ def test_policy_gets_the_variant_system_prompt(loop_mod, monkeypatch):
     _run(loop_mod, monkeypatch, ["click('12')"], policy="optional")
     _run(loop_mod, monkeypatch, ["click('12')"], policy="initial+on_demand")
     assert seen == ["none", "on_demand", "initial+on_demand"]
+
+
+def test_webshop_prompt_is_generic_and_only_lists_its_supported_action_set(loop_mod):
+    prompt = loop_mod._environment_prompt("initial+on_demand", "webshop")
+    assert "BrowserGym" not in prompt
+    assert "get_screenshot()" not in prompt
+    assert "Allowed action forms: click('BID'), fill('BID', 'text')." in prompt
+    assert "select_option" not in prompt and "hover('BID')" not in prompt
 
 
 def test_unknown_screenshot_policy_is_refused(loop_mod):

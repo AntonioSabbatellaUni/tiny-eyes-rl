@@ -18,6 +18,24 @@ TASK = "miniwob.click-button"
 PNG = b"\x89PNG\r\n\x1a\nfake"
 
 
+def test_webshop_rollouts_share_goal_but_not_session(monkeypatch):
+    worker = object.__new__(S.BrowserWorker)
+    worker._slots = {}
+
+    def respond(method, target, data=None):
+        page = '<div id="instruction-text"><h4>Instruction: <br>buy a toothbrush</h4></div>'
+        return page, "http://example.test" + target
+
+    monkeypatch.setattr(worker, "_webshop_http", respond)
+    first = worker.reset_webshop_slot(0, index=12, seed=42)
+    second = worker.reset_webshop_slot(1, index=12, seed=42)
+    assert first["goal"] == second["goal"]
+    assert first["url"] == second["url"] == "http://example.test/fixed_session"
+    first_sid, second_sid = (worker._slots[i]["sid"] for i in (0, 1))
+    assert first_sid != second_sid
+    assert first_sid.endswith("_12") and second_sid.endswith("_12")
+
+
 def _obs(task, seed, bids=("1", "2", "3")):
     lines = [f'[{b}] button "B{b}"' for b in bids]
     return {"goal": f"goal {task} {seed}", "url": "file:///x", "axtree": "\n".join(lines),
@@ -267,7 +285,8 @@ def test_ttl_expiry_releases_the_slot_and_hides_the_lease():
 def test_reaper_only_touches_expired_leases():
     clock = Clock()
     pool, _ = _pool(2, ttl=10.0, clock=clock)
-    old, fresh = _open(pool, "old"), _open(pool, "fresh")
+    _open(pool, "old")
+    fresh = _open(pool, "fresh")
     clock.t = 9.0
     _call(pool, "POST", f"/leases/{fresh}/observe", {"request_id": _rid(9)})  # touch
     clock.t = 12.0

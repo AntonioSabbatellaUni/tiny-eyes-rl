@@ -1,28 +1,36 @@
-"""Frozen-prompt stochastic BrowserGym MiniWoB screen with on-demand screenshots.
+"""Stochastic BrowserGym MiniWoB screen with screenshots (SPEC_V2 §4.3).
 
 Run with the local HF checkpoint and the existing tiny-eyes-env Docker image.
-The browser worker serializes observations and actions only; screenshot pixels are
-returned only in response to the model's explicit get_screenshot() request.
+The browser worker serializes observations and actions; screenshot pixels leave the worker only
+for a screenshot request: the automatic one at the start of each episode (policy
+initial+on_demand, the default, owner decision 24/11 evening) or the model's get_screenshot().
 """
 from __future__ import annotations
 
 import argparse
+import asyncio
 import base64
 import hashlib
 import io
+import concurrent.futures
 import json
+import threading
 import os
 import re
 import subprocess
 import sys
 import time
+from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
 _repo = Path(__file__).resolve().parents[2] if len(Path(__file__).resolve().parents) > 2 else None
 sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
-from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, SYSTEM, parse_reply,
-                                 user_message)
+from tiny_eyes.train.v2_env import RemoteEnv
+from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
+from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, parse_observation_call,
+                                 parse_reply, select_action, user_message)
+from tiny_eyes.v2_prompt_variants import system_prompt
 
 # Split membership comes from the manifest so every reserved test family is refused,
 # not just the ones listed in a local dict.
@@ -30,6 +38,13 @@ MANIFEST = _repo / "manifests" / "v2_miniwob_tasks.json" if _repo else None
 _manifest = json.loads(MANIFEST.read_text()) if MANIFEST and MANIFEST.exists() else {}
 TASK_SPLITS = {entry["task_id"]: split for split in ("train", "validation", "test")
                for entry in _manifest.get(split, [])}
+
+
+def _user_content(user: str, image=None) -> list[dict]:
+    """Image first, then text, for the first message of an initial+on_demand episode."""
+    if image is None:
+        return [{"type": "text", "text": user}]
+    return [{"type": "image", "image": image}, {"type": "text", "text": user}]
 
 
 @contextmanager
@@ -53,11 +68,111 @@ def _managed_worker(command: list[str]):
                 worker.wait()
 
 
+class _RemoteWorker:
+    """Same JSON-lines surface as the local Docker worker, served by the env pool (`--env-url`).
+
+    `_run` writes the same requests and reads the same messages in both modes; only the
+    transport differs. Each episode is one lease (tiny_eyes.train.v2_env.RemoteEnv). The
+    worker-side checks the local worker does (screenshot limit, BID validity) run here too, so
+    the policy sees identical message types.
+    """
+
+    def __init__(self, url: str, token: str | None):
+        self.url, self.token = url, token
+        self.env: RemoteEnv | None = None
+        self.screenshots = 0
+        self.pending: deque[str] = deque()
+        self.stdin = self
+        self.stdout = self
+        self.closed = False
+
+    # file-like surface used by _run
+    def write(self, text: str) -> int:
+        for line in text.splitlines():
+            if line.strip():
+                for msg in self._dispatch(json.loads(line)):
+                    self.pending.append(json.dumps(msg))
+        return len(text)
+
+    def flush(self) -> None:
+        return None
+
+    def readline(self) -> str:
+        if not self.pending:
+            raise EOFError("remote env pool returned no message")
+        return self.pending.popleft() + "\n"
+
+    def close(self) -> None:
+        self._end_episode()
+        self.closed = True
+
+    def wait(self) -> int:
+        return 0
+
+    def poll(self) -> int:
+        return 0
+
+    def kill(self) -> None:
+        self.close()
+
+    def _end_episode(self) -> None:
+        if self.env is not None:
+            env, self.env = self.env, None
+            asyncio.run(env.close())
+
+    def _observation(self) -> dict:
+        obs = self.env.obs
+        return {"type": "observation", "goal": obs.get("goal", ""), "tree": obs.get("axtree", ""),
+                "url": obs.get("url", ""), "step": self.env.steps, "terminal": False}
+
+    def _dispatch(self, req: dict) -> list[dict]:
+        try:
+            if "task" in req:
+                self._end_episode()
+                self.screenshots = 0
+                self.env = RemoteEnv(self.url, token=self.token)
+                asyncio.run(self.env.open())
+                msgs = asyncio.run(self.env.reset(req["task"], int(req["seed"])))
+            elif self.env is None:
+                msgs = [{"type": "result", "error": "no episode in progress"}]
+            elif req.get("kind") == "screenshot":
+                if self.screenshots >= 4:
+                    msgs = [{"type": "screenshot", "error": "limit"}, self._observation()]
+                else:
+                    self.screenshots += 1
+                    msgs = asyncio.run(self.env.request({"kind": "screenshot"}))
+            elif req.get("kind") == "action" and req["action"] != "done()" and \
+                    parse_observation_call(req["action"]) is None and \
+                    parse_reply(req["action"], self.env.obs.get("axtree", "")) != req["action"]:
+                msgs = [{"type": "action_error", "error": "unsafe_or_invalid"}, self._observation()]
+            else:
+                msgs = asyncio.run(self.env.request(req))
+        except Exception as e:  # noqa: BLE001 - an infra failure ends the episode, as locally
+            msgs = [{"type": "result", "error": f"{type(e).__name__}: {e}"}]
+        if any(m.get("type") == "result" for m in msgs):
+            self._end_episode()
+        return msgs
+
+
+@contextmanager
+def _remote_worker(url: str, token: str | None):
+    worker = _RemoteWorker(url, token)
+    try:
+        yield worker
+    finally:
+        worker.close()
+
+
+def _shown(obs: dict):
+    """The tree the policy sees (token budget, tiny_eyes.v2_obs) and the index its tools read."""
+    out = compress_browsergym_obs(obs)
+    return out.text, out.index
+
+
 def _browser_worker() -> None:
     import gymnasium as gym
     import browsergym.miniwob  # registers IDs
     from browsergym.core.action.highlevel import HighLevelActionSet
-    from browsergym.utils.obs import flatten_axtree_to_str
     from PIL import Image
 
     actions = HighLevelActionSet(subsets=["bid"], strict=True, multiaction=False)
@@ -70,7 +185,8 @@ def _browser_worker() -> None:
             steps = 0
             terminal = False
             reward = 0.0
-            tree = flatten_axtree_to_str(obs["axtree_object"])
+            tree, index = _shown(obs)
+            tool_context: list[str] = []
             print(json.dumps({"type": "observation", "goal": obs["goal"],
                               "tree": tree, "url": obs.get("url", ""),
                               "step": steps, "terminal": terminal}), flush=True)
@@ -111,6 +227,17 @@ def _browser_worker() -> None:
                                       "steps": steps, "screenshots_requested": screenshots}),
                           flush=True)
                     break
+                call = parse_observation_call(action)
+                if call is not None:  # read_element / find_text: no page change, no step
+                    if parse_reply(action, "\n".join([tree, *tool_context])) != action:
+                        print(json.dumps({"type": "action_error", "error": "unsafe_or_invalid"}),
+                              flush=True)
+                        continue
+                    text = index.run_tool(call)
+                    tool_context.append(text)
+                    print(json.dumps({"type": "tool_result", "tool": call["tool"], "text": text}),
+                          flush=True)
+                    continue
                 if parse_reply(action, tree) != action:
                     print(json.dumps({"type": "action_error", "error": "unsafe_or_invalid"}),
                           flush=True)
@@ -127,7 +254,8 @@ def _browser_worker() -> None:
                                       "truncated": bool(truncated), "steps": steps,
                                       "screenshots_requested": screenshots}), flush=True)
                     break
-                tree = flatten_axtree_to_str(obs["axtree_object"])
+                tree, index = _shown(obs)
+                tool_context = []
                 print(json.dumps({"type": "observation", "goal": obs["goal"],
                                   "tree": tree, "url": obs.get("url", ""),
                                   "step": steps, "terminal": terminal}), flush=True)
@@ -138,138 +266,237 @@ def _browser_worker() -> None:
             env.close()
 
 
-def _run(checkpoint: str, output: str, group_size: int, seeds: list[int], max_steps: int,
-         max_new_tokens: int, tasks: list[str]) -> None:
-    import torch
+def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
+                    temperature: float = 0.8):
+    """Sampler against the shared M5 model server (scripts/v2/model_server_up.sh), no torch here.
+
+    Thin wrapper over tiny_eyes.v2_model_client: the same decode settings and the action seed
+    sent as `seed`, roles and images passed through as the local path passes them. Returns
+    (generate, served_model_id).
+    """
+    from tiny_eyes.v2_model_client import ModelClient, api_key_from_env
+
+    client = ModelClient(base_url, model=model_name, api_key=api_key_from_env())
+
+    def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int]:
+        choice = client.chat(messages, max_tokens=max_new_tokens, temperature=temperature, top_p=0.95,
+                             seed=seed, enable_thinking=False).choices[0]
+        return choice.text.strip(), choice.generated_tokens
+
+    return generate, client.served_model()
+
+
+def _w(records, lock, text):
+    with lock:
+        records.write(text)
+        records.flush()
+
+
+def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int], max_steps: int,
+         max_new_tokens: int, tasks: list[str], env_url: str | None = None,
+         screenshot_policy: str = "initial+on_demand", model_url: str | None = None,
+         model_name: str | None = None, worker_mode: str = "docker",
+         temperature: float = 0.8, concurrency: int = 1) -> None:
     from PIL import Image
-    from transformers import AutoModelForImageTextToText, AutoProcessor
 
-    processor = AutoProcessor.from_pretrained(checkpoint, local_files_only=True)
-    model = AutoModelForImageTextToText.from_pretrained(
-        checkpoint, dtype=torch.bfloat16, local_files_only=True
-    ).to("mps").eval()
-    stop_ids = sorted({processor.tokenizer.convert_tokens_to_ids(t) for t in CHAT_STOP_TOKENS})
+    if model_url:  # the shared model server: no torch on this host
+        torch = None
+        generate, served_model = _http_generator(model_url, model_name, max_new_tokens, temperature)
+        generator_name = "model_server"
+    else:
+        import torch
+        from transformers import AutoModelForImageTextToText, AutoProcessor
 
-    def generate(messages: list[dict]) -> tuple[str, int]:
-        batch = processor.apply_chat_template(messages, tokenize=True, return_dict=True,
-                                              return_tensors="pt", add_generation_prompt=True,
-                                              enable_thinking=False).to(model.device)
-        with torch.inference_mode():
-            out = model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
-                                 max_new_tokens=max_new_tokens, eos_token_id=stop_ids)
-        text = processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=True)
-        return text.strip(), int(out.shape[1] - batch.input_ids.shape[1])
+        processor = AutoProcessor.from_pretrained(checkpoint, local_files_only=True)
+        model = AutoModelForImageTextToText.from_pretrained(
+            checkpoint, dtype=torch.bfloat16, local_files_only=True
+        ).to("mps").eval()
+        stop_ids = sorted({processor.tokenizer.convert_tokens_to_ids(t) for t in CHAT_STOP_TOKENS})
 
-    command = ["docker", "run", "--rm", "-i", "--network", "none", "-v",
-               f"{Path(__file__).resolve()}:/screen.py:ro", "-v",
-               f"{Path(__file__).resolve().parents[2] / 'src' / 'tiny_eyes'}:/tiny_eyes-src/tiny_eyes:ro",
-               "-e", "PYTHONPATH=/tiny_eyes-src", "tiny-eyes-env", "python",
-               "/screen.py", "--browser-worker"]
+        def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int]:
+            batch = processor.apply_chat_template(messages, tokenize=True, return_dict=True,
+                                                  return_tensors="pt", add_generation_prompt=True,
+                                                  enable_thinking=False).to(model.device)
+            with torch.inference_mode():
+                out = model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
+                                     max_new_tokens=max_new_tokens, eos_token_id=stop_ids)
+            text = processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=True)
+            return text.strip(), int(out.shape[1] - batch.input_ids.shape[1])
+
+        served_model, generator_name = None, "local_hf"
+
+    if worker_mode == "process":  # inside a tey-* container: the env stack is here, docker is not
+        command = [sys.executable, str(Path(__file__).resolve()), "--browser-worker"]
+    else:
+        command = ["docker", "run", "--rm", "-i", "--network", "none", "-v",
+                   f"{Path(__file__).resolve()}:/screen.py:ro", "-v",
+                   f"{Path(__file__).resolve().parents[2] / 'src' / 'tiny_eyes'}:/tiny_eyes-src/tiny_eyes:ro",
+                   "-e", "PYTHONPATH=/tiny_eyes-src", "tiny-eyes-env", "python",
+                   "/screen.py", "--browser-worker"]
     out_path = Path(output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with _managed_worker(command) as worker, out_path.open("w") as records:
-        for task in tasks:
-            for seed in seeds:
-                for group_idx in range(group_size):
-                    sample_seed = seed * 100000 + group_idx * 997
-                    episode = {"task": task, "seed": seed, "group_index": group_idx,
-                               "split": TASK_SPLITS.get(task, "unassigned"),
-                               "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
-                               "temperature": 0.8, "top_p": 0.95,
-                               "actions": [],
-                               "screenshots": [], "start_time": time.time()}
-                    worker.stdin.write(json.dumps({"task": task, "seed": seed}) + "\n")
-                    worker.stdin.flush()
-                    obs = json.loads(worker.stdout.readline())
-                    if obs.get("type") != "observation":
-                        episode["result"] = obs
-                        records.write(json.dumps(episode, ensure_ascii=False) + "\n")
-                        records.flush()
-                        print(json.dumps({"task": task, "seed": seed, "group": group_idx,
-                                          "result": obs}), flush=True)
-                        continue
-                    history: list[dict] = []
-                    last_error = None
-                    for _ in range(max_steps):
-                        user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
-                        content = [{"type": "text", "text": user}]
-                        messages = [{"role": "system", "content": SYSTEM},
-                                    *history, {"role": "user", "content": content}]
-                        action_seed = sample_seed + len(episode["actions"])
-                        torch.manual_seed(action_seed)
-                        if hasattr(torch.backends, "mps"):
-                            torch.mps.manual_seed(action_seed)
-                        reply, ntokens = generate(messages)
-                        action = parse_reply(reply, obs["tree"])
-                        if action is None:
-                            action = reply.strip()
-                        item = {"reply": reply, "action": action, "generated_tokens": ntokens}
-                        parsed_action = parse_reply(reply, obs["tree"])
-                        if parsed_action == "get_screenshot()":
-                            item["kind"] = "screenshot_request"
-                            episode["actions"].append(item)
-                            worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
-                            worker.stdin.flush()
-                            screenshot = json.loads(worker.stdout.readline())
-                            raw = None
-                            if "png" in screenshot:
-                                raw = base64.b64decode(screenshot.pop("png"))
-                                screenshot_image = Image.open(io.BytesIO(raw)).convert("RGB")
-                                screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
-                                screenshot.update(width=screenshot["width"], height=screenshot["height"])
-                                episode["screenshots"].append({**screenshot, "bytes": len(raw)})
-                            history.extend([{"role": "user", "content": user},
-                                            {"role": "assistant", "content": action}])
-                            obs = json.loads(worker.stdout.readline())
-                            if raw is not None:
-                                history.append({"role": "tool", "content": [
-                                    {"type": "text", "text": "Requested screenshot."},
-                                    {"type": "image", "image": screenshot_image}]})
-                            else:
-                                history.append({"role": "tool", "content": screenshot.get("error", "screenshot unavailable")})
-                            history.append({"role": "user", "content":
-                                            f"Current accessibility tree:\n{obs.get('tree','')}"})
-                            continue
-                        if parsed_action == "done()":
-                            item["kind"] = "done"
-                            episode["actions"].append(item)
-                            worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
-                            worker.stdin.flush()
-                            episode["result"] = json.loads(worker.stdout.readline())
-                            break
-                        if parsed_action is not None:
-                            item["kind"] = "native_bid"
-                        else:
-                            item["kind"] = "invalid"
-                        episode["actions"].append(item)
-                        worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
-                        worker.stdin.flush()
-                        response = json.loads(worker.stdout.readline())
-                        if response["type"] == "result":
-                            episode["result"] = response
-                            break
-                        if response["type"] == "action_error":
-                            history.extend([{"role": "user", "content": user},
-                                            {"role": "assistant", "content": reply},
-                                            {"role": "tool", "content": "Rejected invalid/stale BID action."}])
-                            last_error = response["error"]
-                            obs = json.loads(worker.stdout.readline())
-                        else:
-                            history.extend([{"role": "user", "content": user},
-                                            {"role": "assistant", "content": reply},
-                                            {"role": "tool", "content": "Action executed."}])
-                            last_error = None
-                            obs = response
-                    else:
-                        worker.stdin.write(json.dumps({"kind":"stop"})+"\n")
-                        worker.stdin.flush()
-                        episode["result"] = json.loads(worker.stdout.readline())
-                    episode["duration_s"] = round(time.time() - episode.pop("start_time"), 3)
-                    records.write(json.dumps(episode, ensure_ascii=False) + "\n")
-                    records.flush()
-                    print(json.dumps({"task":task, "split":episode["split"], "seed":seed,
-                                      "group":group_idx, "result":episode.get("result"),
-                                      "duration_s":episode["duration_s"]}), flush=True)
+    transport_name = "remote" if env_url else "local"
+    if env_url:
+        worker_ctx = _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None)
+    else:
+        worker_ctx = _managed_worker(command)
+    def run_one(worker, records, lock, task, seed, group_idx):
+        sample_seed = seed * 100000 + group_idx * 997
+        episode = {"task": task, "seed": seed, "group_index": group_idx,
+                   "split": TASK_SPLITS.get(task, "unassigned"),
+                   "transport": transport_name,
+                   "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
+                   "temperature": temperature if model_url else 0.8, "top_p": 0.95,
+                   "generator": generator_name, "served_model": served_model,
+                   "actions": [],
+                   "screenshots": [], "start_time": time.time()}
+        worker.stdin.write(json.dumps({"task": task, "seed": seed}) + "\n")
+        worker.stdin.flush()
+        obs = json.loads(worker.stdout.readline())
+        if obs.get("type") != "observation":
+            episode["result"] = obs
+            _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
+            records.flush()
+            print(json.dumps({"task": task, "seed": seed, "group": group_idx,
+                              "result": obs}), flush=True)
+            return
+        episode["screenshot_policy"] = screenshot_policy
+        pending_image = None  # the automatic screenshot, if the policy takes one
+        if screenshot_policy == "initial+on_demand":
+            worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
+            worker.stdin.flush()
+            shot = json.loads(worker.stdout.readline())
+            obs = json.loads(worker.stdout.readline())
+            if "png" not in shot:
+                episode["result"] = {"type": "result", "error":
+                                     f"initial screenshot unavailable: {shot.get('error')}"}
+                _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
+                records.flush()
+                return
+            raw = base64.b64decode(shot.pop("png"))
+            pending_image = Image.open(io.BytesIO(raw)).convert("RGB")
+            shot["sha256"] = hashlib.sha256(raw).hexdigest()
+            episode["screenshots"].append({**shot, "bytes": len(raw), "initial": True})
+        history: list[dict] = []
+        last_error = None
+        tool_context: list[str] = []  # read_element/find_text output since the observation
+        for _ in range(max_steps):
+            user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
+            if tool_context:
+                user += "Observation tool results:\n" + "\n".join(tool_context) + "\n"
+            content = _user_content(user, pending_image)
+            pending_image = None
+            messages = [{"role": "system", "content": system_prompt(screenshot_policy)},
+                        *cap_history(history, os.environ.get(
+                            "TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT)),
+                        {"role": "user", "content": content}]
+            action_seed = sample_seed + len(episode["actions"])
+            if torch is not None:
+                torch.manual_seed(action_seed)
+                if hasattr(torch.backends, "mps"):
+                    torch.mps.manual_seed(action_seed)
+            reply, ntokens = generate(messages, action_seed)
+            parsed_action, dropped = select_action(
+                reply, "\n".join([obs["tree"], *tool_context]))
+            action = parsed_action if parsed_action is not None else reply.strip()
+            item = {"reply": reply, "action": action, "generated_tokens": ntokens,
+                    "dropped": dropped}
+            if parsed_action == "get_screenshot()":
+                item["kind"] = "screenshot_request"
+                episode["actions"].append(item)
+                worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
+                worker.stdin.flush()
+                screenshot = json.loads(worker.stdout.readline())
+                raw = None
+                if "png" in screenshot:
+                    raw = base64.b64decode(screenshot.pop("png"))
+                    screenshot_image = Image.open(io.BytesIO(raw)).convert("RGB")
+                    screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
+                    screenshot.update(width=screenshot["width"], height=screenshot["height"])
+                    episode["screenshots"].append({**screenshot, "bytes": len(raw)})
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": action}])
+                obs = json.loads(worker.stdout.readline())
+                tool_context = []
+                if raw is not None:
+                    history.append({"role": "tool", "content": [
+                        {"type": "text", "text": "Requested screenshot."},
+                        {"type": "image", "image": screenshot_image}]})
+                else:
+                    history.append({"role": "tool", "content": screenshot.get("error", "screenshot unavailable")})
+                history.append({"role": "user", "content":
+                                f"Current accessibility tree:\n{obs.get('tree','')}"})
+                continue
+            if parsed_action is not None and parse_observation_call(parsed_action):
+                item["kind"] = "observation_tool"
+                episode["actions"].append(item)
+                worker.stdin.write(json.dumps({"kind": "action", "action": parsed_action})
+                                   + "\n")
+                worker.stdin.flush()
+                tool_result = json.loads(worker.stdout.readline())
+                tool_context.append(str(tool_result.get("text", tool_result.get("error", ""))))
+                continue
+            if parsed_action == "done()":
+                item["kind"] = "done"
+                episode["actions"].append(item)
+                worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
+                worker.stdin.flush()
+                episode["result"] = json.loads(worker.stdout.readline())
+                break
+            if parsed_action is not None:
+                item["kind"] = "native_bid"
+            else:
+                item["kind"] = "invalid"
+            episode["actions"].append(item)
+            worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
+            worker.stdin.flush()
+            response = json.loads(worker.stdout.readline())
+            if response["type"] == "result":
+                episode["result"] = response
+                break
+            if response["type"] == "action_error":
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": reply},
+                                {"role": "tool", "content": "Rejected invalid/stale BID action."}])
+                last_error = response["error"]
+                obs = json.loads(worker.stdout.readline())
+                tool_context = []
+            else:
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": reply},
+                                {"role": "tool", "content": "Action executed."}])
+                last_error = None
+                obs = response
+                tool_context = []
+        else:
+            worker.stdin.write(json.dumps({"kind":"stop"})+"\n")
+            worker.stdin.flush()
+            episode["result"] = json.loads(worker.stdout.readline())
+        episode["duration_s"] = round(time.time() - episode.pop("start_time"), 3)
+        _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
+        records.flush()
+        print(json.dumps({"task":task, "split":episode["split"], "seed":seed,
+                          "group":group_idx, "result":episode.get("result"),
+                          "duration_s":episode["duration_s"]}), flush=True)
+    jobs = [(t, s, g) for t in tasks for s in seeds for g in range(group_size)]
+    out = out_path.open("w")
+    lock = threading.Lock()
+    if env_url and concurrency > 1:
+        # one remote lease per thread; the model server batches concurrent requests
+        def worker_thread(chunk):
+            with _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None) as w:
+                for job in chunk:
+                    run_one(w, out, lock, *job)
+        chunks = [jobs[i::concurrency] for i in range(concurrency)]
+        with concurrent.futures.ThreadPoolExecutor(concurrency) as ex:
+            for f in [ex.submit(worker_thread, c) for c in chunks if c]:
+                f.result()
+        out.close()
+        return
+    with worker_ctx as worker:
+        for job in jobs:
+            run_one(worker, out, lock, *job)
+        out.close()
         worker.stdin.close()
         return_code = worker.wait()
         if return_code != 0:
@@ -289,19 +516,51 @@ def main() -> None:
         "browsergym/miniwob.login-user", "browsergym/miniwob.form-sequence",
         "browsergym/miniwob.click-dialog",
     ])
+    parser.add_argument("--env-url", default=None,
+                        help="remote env pool (e.g. http://127.0.0.1:19201 = the 2019 Mac via "
+                             "scripts/v2/tunnel_mac2019.sh). Token from TINY_EYES_V2_ENV_TOKEN. "
+                             "Default: local Docker worker per episode.")
+    parser.add_argument("--screenshot-policy", default="initial+on_demand",
+                        choices=["initial+on_demand", "on_demand"],
+                        help="initial+on_demand (default): one screenshot with the first "
+                             "observation of each episode, then get_screenshot() on demand.")
+    parser.add_argument("--model-url", default=None,
+                        help="OpenAI-compatible chat endpoint for the policy (e.g. "
+                             "http://127.0.0.1:8100/v1). Replaces the local checkpoint: no torch needed.")
+    parser.add_argument("--model-name", default=None,
+                        help="served model id for --model-url (default: the server's only model)")
+    parser.add_argument("--worker", choices=["docker", "process"], default="docker",
+                        help="docker (default): one tiny-eyes-env container per episode batch. "
+                             "process: run the browser in this interpreter (inside a tey-* "
+                             "container on the 2019 Mac, which has the env stack and no docker).")
     parser.add_argument("--browser-worker", action="store_true")
+    parser.add_argument("--purpose", choices=["screen", "eval"], default="screen",
+                        help="screen (default): training candidates, test split refused. eval: frozen "
+                             "evaluation, test split only.")
+    parser.add_argument("--concurrency", type=int, default=int(
+        os.environ.get("TINY_EYES_V2_ENV_SLOTS", "1")),
+                        help="parallel episodes (remote env pool only); one lease each")
+    parser.add_argument("--temperature", type=float, default=0.8,
+                        help="sampling temperature for --model-url (eval uses 0: greedy)")
     args = parser.parse_args()
     if args.browser_worker:
         _browser_worker()
-    elif not args.checkpoint:
-        parser.error("checkpoint path required")
+    elif not args.checkpoint and not args.model_url:
+        parser.error("checkpoint path or --model-url required")
     else:
-        if any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
-            parser.error("test-split tasks are reserved and cannot be screened")
+        if args.purpose == "screen" and any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
+            parser.error("test-split tasks are reserved and cannot be screened (use --purpose eval)")
+        if args.purpose == "eval" and any(TASK_SPLITS.get(t) != "test" for t in args.tasks):
+            parser.error("--purpose eval runs the MiniWoB test split only (manifests/v2_miniwob_tasks.json)")
+        if args.purpose == "eval":
+            os.environ["TINY_EYES_V2_EVAL_ONLY"] = "1"
         if not _manifest:
             parser.error(f"manifest not found, refusing to screen without split guard: {MANIFEST}")
         _run(args.checkpoint, args.output, args.group_size, args.seeds,
-             args.max_steps, args.max_new_tokens, args.tasks)
+             args.max_steps, args.max_new_tokens, args.tasks, env_url=args.env_url,
+             model_url=args.model_url, model_name=args.model_name,
+             screenshot_policy=args.screenshot_policy, worker_mode=args.worker,
+             temperature=args.temperature, concurrency=args.concurrency)
 
 
 if __name__ == "__main__":

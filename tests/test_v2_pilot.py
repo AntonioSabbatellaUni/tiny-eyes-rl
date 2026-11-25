@@ -50,8 +50,8 @@ def test_pilot_settings_match_the_owner_spec():
     assert env["PILOT_PROMPTS_PER_UPDATE"] == "4" and env["PILOT_ROLLOUTS_PER_PROMPT"] == "8"
     assert env["PILOT_MINI_BATCH_PROMPTS"] == env["PILOT_PROMPTS_PER_UPDATE"]  # one step per update
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
-    assert env["PILOT_SAVE_EVERY"] == "10" and env["PILOT_EVAL_EVERY"] == "10"
-    assert env["PILOT_OPTIMIZER_OFFLOAD"] == "True"                 # v1 OOM lesson
+    assert env["PILOT_SAVE_EVERY"] == "5" and env["PILOT_EVAL_EVERY"] == "10"
+    assert env["PILOT_OPTIMIZER_OFFLOAD"] == "True"                 # v1 OOM lesson; confirmed again 24/11 (entropy OOM at step 5 on L40 without it)
     assert env["PILOT_MAX_HOURS"] and float(env["PILOT_MAX_HOURS"]) > 0
 
 
@@ -82,7 +82,7 @@ def test_run_grpo_pilot_prints_the_intended_overrides_for_both_variants():
             capture_output=True, text=True, check=True).stdout
         for needle in (cfg, "algorithm.adv_estimator=grpo", "data.train_batch_size=4",
                        "actor_rollout_ref.rollout.n=8", "trainer.total_training_steps=20",
-                       "trainer.save_freq=10", "trainer.test_freq=10", "trainer.val_before_train=True",
+                       "trainer.save_freq=5", "trainer.test_freq=10", "trainer.val_before_train=True",
                        "fsdp_config.optimizer_offload=True", "calculate_log_probs=True",
                        "use_kl_loss=False", "default_agent_loop=tiny_eyes_v2", "ray_init.num_cpus=13"):
             assert needle in out, needle
@@ -134,8 +134,8 @@ def test_launcher_dry_run_prints_every_step_and_touches_nothing(tmp_path):
     assert "dry-run complete" in out
     assert "PUT https://console.vast.ai/api/v0/instances/424242/" in out
     assert "HARD_STOP_HOURS=8" in out
-    assert "values never printed): TINY_EYES_V2_ENV_PYTHON TINY_EYES_V2_ENV_URL TINY_EYES_V2_ENV_TOKEN" in out
-    assert "starts with 0.32" in out
+    assert "TINY_EYES_V2_ENV_URL" in out and "never printed" in out
+    assert "v1 template build" in out and "0.23.1rc" in out
     assert not calls.exists(), calls.read_text() if calls.exists() else ""  # no curl/ssh/rsync ran
 
 
@@ -268,7 +268,7 @@ def test_pull_falls_back_to_rsync_when_the_hf_push_fails(tmp_path):
     assert "HF transfer FAILED; falling back to rsync" in proc.stdout
     assert "hf_checkpoint.py push" in calls and "rsync" in calls      # HF tried first, then rsync
     assert (dest / "hf_t-pull_step10" / ".ok").exists()
-    assert (dest / "native_t-pull_step10" / ".ok").exists()
+    assert not (dest / "native_t-pull_step10").exists()                 # native stays on the box by default
     assert "--repo-id me/tiny-eyes-v2-t-pull" in calls                  # {run} substituted
 
 
@@ -277,3 +277,14 @@ def test_pull_with_rsync_transfer_never_touches_hf(tmp_path):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "hf_checkpoint.py" not in calls
     assert (dest / "hf_t-pull_step10" / ".ok").exists()
+
+
+def test_box_sidecars_start_with_training_and_job_start_cannot_hang():
+    wrapper = (ROOT / "scripts/v2/run_grpo_pilot_box.sh").read_text()
+    assert 'box_sidecars.sh" start "${args[1]}"' in wrapper            # logs + export live with training
+    side = (ROOT / "scripts/v2/box_sidecars.sh").read_text()
+    for needle in ("gpu_util.csv", "pool_metrics.csv", "verl.model_merger", "hf_checkpoint.py\" push", ".pushed", "smoke-*"):
+        assert needle in side, needle
+    launcher = (ROOT / "scripts/v2/vast_pilot.sh").read_text()
+    assert "ssh -n" in launcher and "setsid nohup" in launcher and "-lt 90" in launcher
+    assert "gpulog.sh" not in launcher                                  # no launcher-side loggers any more
