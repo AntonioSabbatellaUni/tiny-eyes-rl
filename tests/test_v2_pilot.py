@@ -50,7 +50,7 @@ def test_pilot_settings_match_the_owner_spec():
     assert env["PILOT_PROMPTS_PER_UPDATE"] == "4" and env["PILOT_ROLLOUTS_PER_PROMPT"] == "8"
     assert env["PILOT_MINI_BATCH_PROMPTS"] == env["PILOT_PROMPTS_PER_UPDATE"]  # one step per update
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
-    assert env["PILOT_SAVE_EVERY"] == "10" and env["PILOT_EVAL_EVERY"] == "10"
+    assert env["PILOT_SAVE_EVERY"] == "5" and env["PILOT_EVAL_EVERY"] == "10"
     assert env["PILOT_OPTIMIZER_OFFLOAD"] == "True"                 # v1 OOM lesson; confirmed again 24/11 (entropy OOM at step 5 on L40 without it)
     assert env["PILOT_MAX_HOURS"] and float(env["PILOT_MAX_HOURS"]) > 0
 
@@ -82,7 +82,7 @@ def test_run_grpo_pilot_prints_the_intended_overrides_for_both_variants():
             capture_output=True, text=True, check=True).stdout
         for needle in (cfg, "algorithm.adv_estimator=grpo", "data.train_batch_size=4",
                        "actor_rollout_ref.rollout.n=8", "trainer.total_training_steps=20",
-                       "trainer.save_freq=10", "trainer.test_freq=10", "trainer.val_before_train=True",
+                       "trainer.save_freq=5", "trainer.test_freq=10", "trainer.val_before_train=True",
                        "fsdp_config.optimizer_offload=True", "calculate_log_probs=True",
                        "use_kl_loss=False", "default_agent_loop=tiny_eyes_v2", "ray_init.num_cpus=13"):
             assert needle in out, needle

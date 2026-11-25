@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import os
 from dataclasses import dataclass, field
 from uuid import uuid4
@@ -29,10 +30,13 @@ from uuid import uuid4
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
 from tiny_eyes.train.episode import EnvError
-from tiny_eyes.train.v2_env import open_env
+from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
 from tiny_eyes.v2_policy import parse_observation_call, parse_reply, user_message
 from tiny_eyes.v2_prompt_variants import system_prompt
+
+logger = logging.getLogger(__name__)
+ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
 SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
@@ -132,6 +136,22 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         return True
 
     async def run(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
+        """Restart the whole episode (new lease, same task/seed, current weights) when the pool
+        loses the browser; only the completed attempt reaches the trainer, so GRPO groups stay 8/8."""
+        for restart in range(ENV_RESTARTS + 1):
+            try:
+                out = await self._run_attempt(sampling_params, **kwargs)
+            except (EnvInfraError, _TransportError) as err:
+                if restart == ENV_RESTARTS:
+                    raise
+                logger.warning("env infra failure, restarting episode (%d/%d): %s",
+                               restart + 1, ENV_RESTARTS, err)
+                continue
+            out.extra_fields["env_restarts"] = restart
+            return out
+        raise AssertionError("unreachable")
+
+    async def _run_attempt(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
         from PIL import Image
 
         info = kwargs.get("extra_info") or {}

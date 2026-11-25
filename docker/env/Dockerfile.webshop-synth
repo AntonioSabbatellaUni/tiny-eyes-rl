@@ -1,0 +1,10 @@
+# WebShop synthetic-goal server (6910 native synthetic goals, training split) on top of WebShop Small.
+#   docker build -f docker/env/Dockerfile.webshop-synth -t tiny-eyes-webshop-synth docker/env
+# Build it ON the host that runs it: an arm64 image under emulation on the Intel 2019 Mac was ~1 core
+# at 96% and pushed env steps past the pool timeout (v2pilot2, 2026-11-25).
+FROM tiny-eyes-webshop-small
+RUN sed -i -e "s/num_products=DEBUG_PROD_SIZE\$/num_products=DEBUG_PROD_SIZE, human_goals=False/" \
+      -e "s/goals = get_goals(all_products, product_prices)\$/goals = get_goals(all_products, product_prices, human_goals=False)/" \
+      /opt/webshop/web_agent_site/app.py \
+ && grep -n "human_goals=False" /opt/webshop/web_agent_site/app.py \
+ && test $(grep -c "human_goals=False" /opt/webshop/web_agent_site/app.py) -eq 2

@@ -299,7 +299,11 @@ class BrowserWorker:
                 "bids": list(elements), "title": "WebShop"}
 
     def _webshop_http(self, method: str, url: str, data: dict | None = None):
-        base = os.environ.get("TINY_EYES_V2_WEBSHOP_URL", "http://127.0.0.1:3301").rstrip("/")
+        # Comma-separated replicas: each worker sticks to one (WebShop keeps sessions in-process,
+        # and one Flask process is GIL-bound to ~1 core).
+        urls = [u.strip().rstrip("/") for u in
+                os.environ.get("TINY_EYES_V2_WEBSHOP_URL", "http://127.0.0.1:3301").split(",") if u.strip()]
+        base = urls[self.index % len(urls)]
         target = urllib.parse.urljoin(base + "/", url)
         if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(base).netloc:
             raise ValueError("WebShop response pointed outside the configured server")

@@ -54,6 +54,17 @@ LEASE_RETRIES = 60
 _local_sem: asyncio.Semaphore | None = None
 
 
+class EnvInfraError(EnvError):
+    """The pool lost this lease's browser (HTTP 503 infra_error): the episode cannot continue."""
+
+
+class _TransportError(EnvError):
+    """No HTTP answer (timeout, reset): safe to resend the same request_id, the pool replays it."""
+
+
+TRANSPORT_RETRIES = int(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_RETRIES", "3"))
+
+
 class _PoolBusy(EnvError):
     """Lease acquisition was rejected before a slot was allocated."""
 
@@ -215,16 +226,24 @@ class RemoteEnv:
             message = f"env pool {method} {path} -> HTTP {err.code} {cls}"
             if method == "POST" and path == "/leases" and err.code == 503 and cls == "pool_exhausted":
                 raise _PoolBusy(message) from err
+            if err.code == 503 and cls == "infra_error":
+                raise EnvInfraError(message) from err
             raise EnvError(message) from err
         except (urllib.error.URLError, TimeoutError, OSError) as err:
-            raise EnvError(f"env pool {method} {path} failed: {type(err).__name__}") from err
+            raise _TransportError(f"env pool {method} {path} failed: {type(err).__name__}") from err
         if raw:
             return payload, meta
         return (json.loads(payload) if payload else {}), meta
 
     async def _acall(self, method: str, path: str, body: dict | None = None,
                      raw: bool = False) -> tuple[object, dict]:
-        return await asyncio.to_thread(self._call, method, path, body, raw)
+        for attempt in range(TRANSPORT_RETRIES + 1):
+            try:  # same body and request_id: the pool serializes per lease and replays outcomes
+                return await asyncio.to_thread(self._call, method, path, body, raw)
+            except _TransportError:
+                if attempt == TRANSPORT_RETRIES:
+                    raise
+                await asyncio.sleep(2 ** attempt)
 
     def _lease_path(self, op: str) -> str:
         if self.lease_id is None:

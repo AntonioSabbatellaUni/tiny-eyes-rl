@@ -101,7 +101,7 @@ def test_the_full_sequence_estimate_is_visible_against_the_owner_cap(tmp_path):
     proc, out, _ = _dry(tmp_path)
     line = [ln for ln in out.splitlines() if "cost estimate" in ln][0]
     # the proposed stage hours (configs/v2/pilot.env) at the reference price: printed, not hidden
-    assert "~8.25 h" in line and "cap $4" in line
+    assert "~6.9 h" in line and "cap $4" in line
 
 
 def test_the_dry_run_prints_the_watchdogs_the_tunnel_and_the_pause(tmp_path):

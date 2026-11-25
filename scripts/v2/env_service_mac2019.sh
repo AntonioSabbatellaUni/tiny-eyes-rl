@@ -72,7 +72,7 @@ start_env() {
     $DOCKER run -d --name $ENV_NAME --init --restart unless-stopped \
       --cpus $ENV_CPUS --memory $ENV_MEM --memory-swap $ENV_MEM --pids-limit ${ENV_PIDS:-8192} --shm-size ${ENV_SHM:-2g} \
       -p 127.0.0.1:$ENV_PORT:9000 --env-file \$HOME/tey-env-server/env \
-      -e TINY_EYES_V2_WEBSHOP_URL=http://host.docker.internal:3301 \
+      -e TINY_EYES_V2_WEBSHOP_URL=${ENV_WEBSHOP_URLS:-http://host.docker.internal:3301,http://host.docker.internal:3302,http://host.docker.internal:3303,http://host.docker.internal:3304} \
       -v \$HOME/tey-env-server/src:/pool/src:ro -v \$HOME/tey-env-server/manifests:/pool/manifests:ro \
       -w /pool --entrypoint sh tiny-eyes-env \
       -c 'PYTHONPATH=/pool/src exec python -m tiny_eyes.v2_env_server --host 0.0.0.0 --port 9000 --workers $ENV_WORKERS --contexts-per-worker $ENV_CONTEXTS' >/dev/null"
