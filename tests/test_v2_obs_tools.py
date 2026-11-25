@@ -4,7 +4,7 @@ dispatch) and the training loop (tool calls are decisions, their output is conte
 Reuses the fakes of test_v2_env_server.py and test_v2_loop.py (pytest puts tests/ on sys.path).
 """
 import pytest
-from test_v2_env_server import TASK, FakeWorker, _call, _open, _rid, _reset, _step
+from test_v2_env_server import TASK, FakeWorker, _open, _reset, _step
 from test_v2_loop import OBS, ScriptedEnv, ScriptedServer, _drive, loop_mod  # noqa: F401
 
 from tiny_eyes import v2_env_server as S
@@ -38,8 +38,9 @@ class RichWorker(FakeWorker):
 
 
 @pytest.fixture
-def pool(monkeypatch):
+def pool(monkeypatch, tmp_path):
     monkeypatch.setenv("TINY_EYES_OBS_BUDGET_TOKENS", "120")  # chars/4 in tests: forces compression
+    monkeypatch.setenv("TINY_EYES_OBS_TOKENIZER", str(tmp_path / "missing-tokenizer.json"))
     worker = RichWorker(0, 2)
     return S.Pool([worker], tasks={TASK: object}, ttl_s=300.0, max_steps=20, settle_s=0.0,
                   clock=S.time.monotonic)

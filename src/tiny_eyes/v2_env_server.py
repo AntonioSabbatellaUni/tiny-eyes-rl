@@ -57,7 +57,6 @@ import urllib.parse
 import urllib.request
 from collections import Counter, OrderedDict, deque
 from concurrent.futures import Future
-from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -294,7 +293,8 @@ class BrowserWorker:
         from tiny_eyes.v2_rollouts import render_webshop
 
         tree, elements = render_webshop(slot["page"])
-        return {"goal": slot["goal"], "url": slot["url"], "axtree": tree,
+        policy_url = slot["url"].replace(slot["sid"], "fixed_session")
+        return {"goal": slot["goal"], "url": policy_url, "axtree": tree,
                 "bids": list(elements), "title": "WebShop"}
 
     def _webshop_http(self, method: str, url: str, data: dict | None = None):
@@ -310,7 +310,8 @@ class BrowserWorker:
     def reset_webshop_slot(self, k: int, index: int, seed: int) -> dict:
         from tiny_eyes.v2_rollouts import webshop_instruction
 
-        sid = f"fixed_v2rl{index}s{seed}_{index}"
+        # GRPO samples share the goal and seed, but WebShop stores state per session ID.
+        sid = f"fixed_{uuid.uuid4().hex}_{index}"
         page, url = self._webshop_http("GET", f"/{sid}")
         instruction = webshop_instruction(page)
         if not instruction:
@@ -489,7 +490,7 @@ class Pool:
     def reap(self):
         now = self.clock()
         with self._lock:
-            expired = [l for l in self._leases.values() if now > l.expires_at]
+            expired = [lease for lease in self._leases.values() if now > lease.expires_at]
         for lease in expired:
             self.release(lease)
             self._count("leases_expired")

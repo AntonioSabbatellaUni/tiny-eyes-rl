@@ -36,9 +36,10 @@ class Sampler:
             messages, tokenize=True, return_dict=True, return_tensors="pt",
             add_generation_prompt=True, enable_thinking=False).to(self.model.device)
         n_prompt = int(batch.input_ids.shape[1])
+        sampling = ({"do_sample": True, "temperature": self.temperature, "top_p": self.top_p}
+                    if self.temperature > 0 else {"do_sample": False})
         with torch.inference_mode():
-            out = self.model.generate(**batch, do_sample=True, temperature=self.temperature,
-                                      top_p=self.top_p, max_new_tokens=self.max_new_tokens,
+            out = self.model.generate(**batch, **sampling, max_new_tokens=self.max_new_tokens,
                                       eos_token_id=self.stop_ids)
         text = self.processor.decode(out[0, n_prompt:], skip_special_tokens=True).strip()
         return text, int(out.shape[1]) - n_prompt, n_prompt

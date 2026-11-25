@@ -19,6 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 from pathlib import Path
+from uuid import uuid4
 
 TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
 
@@ -36,8 +37,7 @@ SPLITS = ("train", "validation", "generalization_test", "test")
 
 
 def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split="unassigned"):
-    tag = f"v2rl{index}s{sample}"
-    sid = f"fixed_{tag}_{index}"
+    sid = f"fixed_{uuid4().hex}_{index}"
     t0 = time.time()
     page, url, _ = http("GET", f"{base}/{sid}")
     instruction = instruction_of(page)
@@ -50,7 +50,7 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
     error = None
     for d in range(max_decisions):
         tree, elements = render_webshop(page)
-        user = user_message(goal, tree, url, error)
+        user = user_message(goal, tree, url.replace(sid, "fixed_session"), error)
         messages = [{"role": "system", "content": SYSTEM}, *history,
                     {"role": "user", "content": [{"type": "text", "text": user}]}]
         reply, gen_tokens, prompt_tokens = sampler(messages, sample_seed + d)
@@ -85,7 +85,7 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
         episode["decisions"].append(item)
         if item["kind"] == "invalid":
             episode["invalid"] += 1
-            error = result
+            item["error"] = error = result
         else:
             error = None
         history.extend([{"role": "user", "content": user},
