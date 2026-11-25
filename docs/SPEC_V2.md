@@ -1,51 +1,51 @@
 # Tiny-Eyes v2 — spec
+<a name="decisioni-del-proprietario-24112026--prevalgono-sul-testo-sotto"></a>
+## Owner decisions (24/11/2026) — take precedence over the text below
 
-## Decisioni del proprietario (24/11/2026) — prevalgono sul testo sotto
-
-1. **Obiettivo:** il modello più piccolo possibile, che gira in locale ed è efficiente, capace di browser use, ottenuto con RL. Abbandonare Mirage e il vincolo "solo pixel" è accettato: AXTree testuale più screenshot on demand.
-2. **WebArena-Verified resta nel mix di training.** Se lo screening dà zero segnale, aumentare il thinking budget e il contesto (la 3090 ha margine) prima di ridurne la quota.
-3. **Mac 2019 come host degli ambienti:** si possono fermare gli altri carichi (container harness-rsi, llama-server dell'utente) per i benchmark e le run. Prima di fermarli: elencarli e annotare come riavviarli. Dopo: riavviarli per i test umani.
-4. **Testare la visione presto:** è un gate da fare subito, non rimandarlo. Verificare che i pesi HF abbiano il vision encoder, che vLLM serva l'immagine, che il modello legga uno screenshot reale e che veRL gestisca un turno multi-step con immagine nella risposta del tool.
-5. **La v1 è chiusa** con il tag `v1` (commit 347666c). Il bench sui siti reali v1→v5b è in [tag v1](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/v1/results/2026-11-24_realsite_bench_v2.md).
-6. **Screenshot (decisione serale 24/11/2026): initial screenshot + on demand.** Override di §0 e §4.3 per la variante mm: la policy riceve UNO screenshot automaticamente insieme alla PRIMA osservazione di ogni episodio, poi altri solo dopo `get_screenshot()`. Il budget `max_screenshots` (4 per episodio) conta anche quello iniziale. Config `screenshot_policy: initial+on_demand`; restano `on_demand` e `none` (variante AXTree). Evidenza: [image action probe](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/3181e571ce304f011034f60ba21180dd3a09aa5e/results/v2/2026-11-24_image_action_probe.md) (screenshot+AXTree 12/15 contro AXTree-only 10/15). Resta vietato inviare pixel a ogni step o dopo reset/errori senza richiesta; l'immagine iniziale non entra mai nella loss mask.
+1. **Goal:** use RL to obtain the smallest possible efficient model that runs locally and can use a browser. Dropping Mirage and the "pixels only" constraint is acceptable. Use a text AXTree plus screenshots on demand.
+2. **WebArena-Verified stays in the training mix.** If screening yields no signal, increase the thinking budget and context (the 3090 has room) before reducing its share.
+3. **2019 Mac as the environment host:** other workloads (the harness-rsi container and the user's llama-server) may be stopped for benchmarks and runs. List them and record how to restart them before stopping them. Restart them afterward for human testing.
+4. **Test vision early:** run this gate immediately. Verify that the HF weights include the vision encoder, vLLM serves the image, the model can read a real screenshot, and veRL can handle a multi-step turn with an image in the tool response.
+5. **v1 is closed** with tag `v1` (commit 347666c). The v1→v5b real-site benchmark is in [tag v1](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/v1/results/2026-11-24_realsite_bench_v2.md) (removed from main; see tag v1).
+6. **Screenshot (evening decision, 24/11/2026): initial screenshot + on demand.** This overrides §0 and §4.3 for the multimodal variant. The policy automatically receives ONE screenshot with the FIRST observation of each episode, then receives others only after `get_screenshot()`. The `max_screenshots` budget (4 per episode) includes the initial screenshot. Set `screenshot_policy: initial+on_demand`. The `on_demand` and `none` options remain available (AXTree variant). Evidence: [image action probe](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/3181e571ce304f011034f60ba21180dd3a09aa5e/results/v2/2026-11-24_image_action_probe.md) (screenshot+AXTree 12/15 vs. AXTree-only 10/15). Sending pixels at every step or after resets or errors without a request remains prohibited. The initial image is never included in the loss mask.
 
 ---
 
 # Tiny-Eyes v2 — Technical specification & implementation roadmap
 
-**Data:** 24 novembre 2026 · **Stato:** proposta operativa, pronta per review e implementazione · **Destinatari:** agenti di sviluppo e coordinatore
+**Date:** 24 November 2026 · **Status:** working proposal, ready for review and implementation · **Audience:** development agents and coordinator
+<a name="0-mandato-e-decisioni-architetturali"></a>
+## 0. Mandate and architectural decisions
 
-## 0. Mandato e decisioni architetturali
+Train a lightweight web agent based on Qwen3.5-0.8B that generalizes, using only RL with verifiable rewards. The project contributes the policy and training efficiency. Rebuilding the browser and creating new benchmarks are outside its scope.
 
-Obiettivo: addestrare un web agent generalizzabile e leggero, basato su Qwen3.5-0.8B, mediante solo RL con reward verificabili. Il contributo del progetto è la policy e l'efficienza del training, non la ricostruzione del browser o la generazione di nuovi benchmark.
+**Requirements:**
+- Proposed starting point: Qwen3.5-0.8B (the original post-trained checkpoint, excluding the pretrained `-Base` model). Keep the Mirage step40 model for comparison.
+- RL-only / GRPO. No SFT, teachers, distillation, or trajectory generation for supervised training.
+- Remove Mirage from the v2 pipeline and keep it in the v1 baseline.
+- Use BrowserGym as the primary interface for observations, actions, and tasks. Use Playwright to execute actions. Reuse the native implementations.
+- Use text AXTree by default. **Send no screenshot, pixel, image embedding, or visual token to the policy unless it explicitly requested `get_screenshot()`.** This also applies to resets, errors, navigation, prefill, and retries.
+- Provide screenshots on demand through the native vision encoder. Preserve the ability to reason and act in text mode without images.
+- Use existing environments: expanded MiniWoB++, WebShop Small, and WebArena-Verified. No new synthetic site. VisualWebArena/WorkArena and live-web benchmarks remain possible extensions.
+- Use original rewards, with no LLM judge in initial training and no custom reward shaping.
+- Candidate environment host: 2019 Intel Mac (8 cores, 32 GB RAM). Candidate GPU host: Vast.ai. Measure whether separating the hosts is more efficient.
+- Start with read-only or session-isolated tasks. Rollouts must share no mutable backend state.
+- Rent GPUs, stop external processes, destroy instances, or delete checkpoints only with explicit authorization. Local tests must leave ongoing user sessions uninterrupted.
 
-**Requisiti vincolanti:**
-- Qwen3.5-0.8B (checkpoint post-trained originale, non il modello pretraining `-Base`) come punto di partenza proposto; mantenere il modello Mirage step40 per confronto.
-- RL-only / GRPO; niente SFT, teacher, distillazione o generazione di trajectory per training supervisionato.
-- Rimuovere Mirage dalla pipeline v2; conservarlo nella baseline v1.
-- BrowserGym come interfaccia primaria di osservazione, azioni e task. Playwright come executor. Riutilizzare le implementazioni native, non riscriverle.
-- AXTree testuale di default. **Nessuno screenshot, pixel, image embedding o visual token deve essere inviato alla policy se questa non ha richiesto esplicitamente `get_screenshot()`.** Vale anche per reset, errori, navigazione, prefill e retry.
-- Screenshot on demand tramite il vision encoder nativo; conservare la possibilità di ragionare e agire in modalità testuale senza immagini.
-- Environment esistenti: MiniWoB++ esteso, WebShop Small, WebArena-Verified. Nessun nuovo sito sintetico. VisualWebArena/WorkArena e benchmark web live rimangono possibili estensioni, non prerequisiti.
-- Reward originali, nessun LLM judge nel training iniziale, nessuna reward shaping ad hoc.
-- Mac Intel 2019 (8 core, 32 GB RAM) come candidato environment host; Vast.ai come candidato GPU host. Misurare prima di assumere che la separazione sia più efficiente.
-- Task inizialmente read-only o session-isolated; no stato backend condiviso modificabile tra rollout.
-- Non affittare GPU, interrompere processi esterni, distruggere istanze o eliminare checkpoint senza autorizzazione esplicita. I test locali non devono interrompere sessioni utente in corso.
+**Conventions:** MUST = requirement. SHOULD = preference with a rationale. DEFAULT = proposal that can change before the first run and has yet to be measured. Adapt the proposed project file and API names to the actual repository. Declare a phase complete only when there is evidence.
+<a name="1-baseline-stato-e-principi-di-comparazione"></a>
+## 1. Baseline, status, and comparison principles
 
-**Convenzioni:** MUST = requisito; SHOULD = preferenza motivata; DEFAULT = proposta modificabile prima della prima run, non un risultato misurato. I nomi di file/API del progetto qui proposti vanno adattati al repository effettivo. Non dichiarare completata una fase senza evidenza.
+From DIARY.md and STATUS.log on 24/11:
+- v1: 3 MiniWoB families, Qwen3.5-0.8B, GRPO, through step40. Held-out: 125/300 for the base model with perception merging vs. 210/300 for step40 (95 button, 59 link, 56 text). Step30 = 203/300. Step40 was not significantly better. Step40 branched from step20 with the optimizer reinitialized.
+- Real-site v1: 0/6 base, 1/6 trained. Issues included stale actions after navigation, discarded `done`, and the URL verifier. The supplied logs do not show that v2 of that benchmark finished.
+- FastEnv v2: persistent browsers and isolated contexts were already explored. Mirage was much slower on x86 than on ARM: about 7 s/call on the Intel Mac (measured under contention) and ~6 s/call on the Vast Xeon. Intel browser only: goto+seed 127 ms and high-resolution screenshot 221 ms. Remeasure on an idle machine.
+- Full FT on the RTX 3090 ran out of memory during log-prob/entropy and required optimizer offload. Earlier runs hit RAM, Ray, and PID/thread limits. Keep the mitigations and verify them again with longer trajectories.
+- The HF checkpoints and logs were reported to be local. The previous optimizer states were lost when the instances were destroyed. Check what is available before relying on it.
 
-## 1. Baseline, stato e principi di comparazione
-
-Dai file DIARY.md e STATUS.log del 24/11:
-- v1: 3 famiglie MiniWoB, Qwen3.5-0.8B, GRPO, fino a step40. Held-out: 125/300 base con merge percettivo vs 210/300 step40 (95 button, 59 link, 56 text). Step30 = 203/300; step40 non significativamente migliore. Step40 è un ramo da step20 con optimizer reinizializzato.
-- Real-site v1: 0/6 base, 1/6 trained. Tra i problemi: azioni stale dopo navigazione, `done` scartato, verificatore URL. Il v2 di quel benchmark non è concluso nei log consegnati.
-- FastEnv v2: browser persistenti e context isolati già esplorati. Mirage su x86 era molto più lento di ARM: circa 7 s/call sul Mac Intel (misura sotto contesa); sullo Xeon vast ~6 s/call. Browser-only Intel: goto+seed 127 ms, screenshot hi-res 221 ms, da rimisurare a macchina idle.
-- Full FT su RTX 3090 ha incontrato OOM in log-prob/entropy e necessità di optimizer offload; precedenti limiti RAM, Ray e PID/thread. Conservare le mitigazioni e verificare nuovamente con traiettorie più lunghe.
-- I checkpoint HF e i log sono dichiarati locali, gli optimizer state precedenti sono stati persi con la distruzione delle istanze. Verificarli prima di assumere disponibilità.
-
-Non comparare direttamente v1 e v2 come se cambiassero soltanto i pesi: cambiano observation, action space e potenzialmente timing. Per stimare l'effetto RL, confrontare modello originale vs trained **nello stesso harness v2**. Per stimare il contributo dell'architettura, confrontare pipeline complete su task comuni con obiettivo e verificatore identici.
-
-## 2. Architettura target
+A direct v1/v2 comparison cannot isolate the effect of weights because observations, action space, and potentially timing all change. To estimate the effect of RL, compare the original and trained models **in the same v2 harness**. To estimate the contribution of the architecture, compare complete pipelines on common tasks with identical goals and verifiers.
+<a name="2-architettura-target"></a>
+## 2. Target architecture
 
 ```text
                            VAST GPU HOST
@@ -67,33 +67,33 @@ Non comparare direttamente v1 e v2 come se cambiassero soltanto i pesi: cambiano
   └──────────────────────────────────────────────────────────┘
 ```
 
-Separare tre livelli: benchmark task e reward, browser runtime e observation serialization, rollout/trainer. Inizialmente usare BrowserGym stock come reference implementation. Non introdurre un fork complesso finché non emergono bottleneck misurati. Il codice attuale di BrowserGym usa API Playwright sincrone: per riuso browser fra più context usare ownership per worker/thread/processo coerente, oppure una migrazione async esplicita con test di parità. Non condividere oggetti Playwright sincroni arbitrariamente tra thread.
+Separate three layers: benchmark tasks and rewards, browser runtime and observation serialization, and rollout/training. Use stock BrowserGym as the initial reference implementation. Introduce a complex fork only if measurements reveal bottlenecks. Current BrowserGym code uses synchronous Playwright APIs. For browser reuse across contexts, maintain consistent ownership by worker, thread, or process, or explicitly migrate to async with parity tests. Share synchronous Playwright objects across threads only with appropriate ownership.
+<a name="3-fase-0--inventory-freeze-e-setup-riproducibile-p0"></a>
+## 3. Phase 0 — Inventory, freeze, and reproducible setup (P0)
 
-## 3. Fase 0 — Inventory, freeze e setup riproducibile (P0)
+1. Inspect the repository, branch, working tree, M5 machine and Intel Mac, ports, services, and resource quotas. Do NOT use kill/rm indiscriminately. Identify v1 demo processes and other jobs, and list those proposed for shutdown.
+2. Save a manifest of commits, models, checksums, and versions of Python, BrowserGym, Playwright/Chromium, veRL, vLLM, and Torch/CUDA/Transformers. Verify that the original and step40 HF weights include the full vision encoder. Verify this independently of the earlier text-only GGUFs.
+3. Create a separate v2 branch (e.g., `feat/browsergym-rl-v2`). Keep the runnable v1 baseline, logs, results, and recorder. Preserve prior results as recorded.
+4. Pin dependencies and use a lockfile. Avoid unnecessary simultaneous upgrades. Test compatibility in an isolated environment. Document the host/VM/container platform and CPU, RAM, and PID quotas.
+5. Define directories for configs, task manifests, results, metrics, tests, and artifacts. Keep credentials and sensitive data out of the repository.
 
-1. Ispezionare repository, branch, working tree, macchina M5 e Mac Intel, porte, servizi e resource quota; NON usare kill/rm indiscriminati. Identificare i processi demo v1 e altri job, segnalare quali si propone di fermare.
-2. Salvare manifest di commit, modelli, checksum, versione Python, BrowserGym, Playwright/Chromium, veRL, vLLM, Torch/CUDA/Transformers. Verificare la presenza di pesi HF original/step40 con vision encoder completo (non presumere che i GGUF testuali precedenti bastino).
-3. Creare branch v2 separato (es. `feat/browsergym-rl-v2`). Conservare baseline v1 eseguibile, log, risultati e recorder. Non modificare retroattivamente risultati precedenti.
-4. Pin di dipendenze e lockfile; evitare upgrade contemporanei non necessari. Testare compatibilità in ambiente isolato. Documentare piattaforma host/VM/container, quota CPU, RAM e PID.
-5. Definire cartelle per configurazioni, task manifests, risultati, metrics, test e artefatti. Non inserire credenziali o dati sensibili nel repository.
-
-**Gate G0:** manifest verificato, test v1 invariati, branch v2 disponibile, modello originale caricato, nessuna interruzione di servizi esterni. Se una macchina o un peso è indisponibile, registrare il blocker e procedere con ciò che è disponibile.
-
-## 4. Fase 1 — BrowserGym stock: observation e action contract (P0)
+**Gate G0:** verified manifest, unchanged v1 tests, v2 branch available, original model loaded, and no interruption to external services. If a machine or weights are unavailable, record the blocker and proceed with what is available.
+<a name="4-fase-1--browsergym-stock-observation-e-action-contract-p0"></a>
+## 4. Phase 1 — Stock BrowserGym: observation and action contract (P0)
 
 ### 4.1 Bootstrap
 
-Installare e pin `browsergym-core`, `browsergym-miniwob`, successivamente `browsergym-webarena-verified` e relativa dipendenza. Installare Chromium compatibile con Playwright. Usare API ufficiali Gymnasium: `reset(seed=...)`, `step(action)`, `close()`; verificare gli environment ID e i kwargs nella versione installata, senza affidarsi a identificativi inventati.
+Install and pin `browsergym-core` and `browsergym-miniwob`, then `browsergym-webarena-verified` and its dependency. Install Chromium compatible with Playwright. Use the official Gymnasium APIs: `reset(seed=...)`, `step(action)`, `close()`. Verify environment IDs and kwargs against the installed version.
 
 ```python
-# Schema indicativo, non codice verificato contro il repo locale.
+# Illustrative example, unverified against the local repo.
 obs, info = env.reset(seed=task_seed)
 obs, reward, terminated, truncated, info = env.step(action)
 ```
+<a name="42-observation-testuale"></a>
+### 4.2 Text observations
 
-### 4.2 Observation testuale
-
-Default: utilizzare `axtree_object` con formatter nativo BrowserGym (flattening + BID), metadata essenziali: goal, URL attivo, titolo/tab, focus, stato/valori accessibili, azione precedente e relativo errore. Usare proprietà di visibilità e interattività quando disponibili. No HTML grezzo completo nella baseline; DOM snapshot resta disponibile al server per diagnostica e metadata. Non rimuovere offscreen content/heading/static text indiscriminatamente: task di question answering e scroll richiedono contesto semantico.
+Default: use `axtree_object` with BrowserGym's native formatter (flattening + BID) and essential metadata: goal, active URL, title/tab, focus, accessible state/values, previous action, and its error. Use visibility and interactivity properties when available. Omit full raw HTML from the baseline. Keep the DOM snapshot available on the server for diagnostics and metadata. Preserve relevant offscreen content, headings, and static text because question-answering and scrolling tasks need semantic context.
 
 ```text
 Goal: Find the article about Alan Turing.
@@ -105,92 +105,92 @@ Active tab: 0
 Last action: none
 ```
 
-Usare i BID realmente prodotti dalla versione installata (stringhe, non assumere ID numerici). Formattazione deterministica, limiti di token espliciti, indicazione di contenuto troncato, preservare elementi interattivi e stato. Sanitizzare segreti/password e distinguere dati pagina non fidati dalle istruzioni del sistema. Non includere reward, task internals, reference answers o evaluator info nelle osservazioni.
+Use the BIDs actually produced by the installed version (strings). Format deterministically, set explicit token limits, indicate truncation, and preserve interactive elements and state. Sanitize secrets and passwords and distinguish untrusted page data from system instructions. Keep rewards, task internals, reference answers, and evaluator information out of observations.
+<a name="43-screenshot-on-demand--requisito-critico"></a>
+### 4.3 Screenshots on demand — critical requirement
 
-### 4.3 Screenshot on demand — requisito critico
+Expose only one custom tool, `get_screenshot()`, with no page mutation. Return a real image of the active page as a multimodal tool response along with viewport size, observation version and, if useful, a short current AXTree. DEFAULT: raw screenshot. Keep BID/SoM overlays as a separate experimental variant, using native helpers where available. Use multimodal input supported by the processor and avoid base64 text for model input.
 
-Esporre il solo tool custom `get_screenshot()` (nessuna mutazione pagina). Ritorna immagine reale della pagina attiva come tool response multimodale + viewport size, observation version e, se utile, breve AXTree corrente. DEFAULT raw screenshot; overlay BID/SoM come variante sperimentale separata, usando helper nativi ove disponibili. Non convertire immagini in testo base64 per il modello: usare input multimodale supportato dal processor.
+- Default reset/step: observation without an image URL, image, or placeholder that activates the vision encoder. Set `vision_mode=on_demand` and use `off` as an experimental control. Keep always-on out of the default. A future comparison requires a separate decision.
+- The model decides when to call `get_screenshot()`. It is never an automatic recovery action. It must not click, step the benchmark, change rewards, or reset timers. It counts toward the total decision budget.
+- The image stays in rollout history under the model's normal context rules. Each step adds no new copy. Whether the vision encoder runs again depends on caching and implementation. Record visual token and image counts.
+- Stock BrowserGym captures screenshots on every observation. For the MVP, filter them before serialization to the client. Track `screenshots_captured`, `screenshots_transferred`, and `images_added_to_model_context` separately. The recorder may save debug images. It must never pass them automatically to the policy. After profiling, add lazy capture behind a flag. Capture live only on request and keep the Gym schema or use a separate adapter, with parity tests. Never use cached screenshots after the state changes.
+- Initial limit: max 4 requests/episode. Set the visual token budget and resize settings after smoke tests. This is provisional. Report how many episodes reach the limit. Apply no reward penalty per request during the pilot.
+- Exclude tasks with image goals from the first curriculum. Providing goal images would require an explicit contract decision. Do not silently convert or exclude multimodal goals in official evaluations.
 
-- Default reset/step: osservazione senza immagine; né URL immagine né placeholder che attivi vision encoder. Config `vision_mode=on_demand`; `off` per controllo sperimentale. Non implementare always-on come default; eventuale confronto futuro richiede decisione separata.
-- `get_screenshot()` è una decisione del modello, non azione automatica di recovery. Non deve fare click, step del benchmark, cambiare reward o resettare timer; conta nel budget complessivo delle decisioni.
-- L'immagine rimane nella storia del rollout secondo il normale contesto del modello; non viene aggiunta una nuova copia a ogni step. Non affermare che il vision encoder non venga più usato in seguito: dipende da caching e implementazione. Registrare visual tokens e numero di immagini.
-- Stock BrowserGym cattura screenshot ad ogni obs: per MVP, filtrare prima della serializzazione verso il client. Tenere distinti `screenshots_captured`, `screenshots_transferred`, `images_added_to_model_context`. Il recorder può salvare immagini per debug, ma mai passarle alla policy automaticamente. Dopo profiling, introdurre lazy capture dietro flag; catturare live solo alla richiesta, mantenendo schema Gym o usando adapter separato e testando parità. No screenshot cached se lo stato è cambiato.
-- Limite iniziale: max 4 richieste/episodio, budget visual token e resize fissati dopo smoke test; scelta provvisoria, riportare quanti episodi saturano il limite. Nessuna penalità reward per richiesta durante il pilot.
-- Task con goal contenente immagini escluse dal primo curriculum: fornire immagini dell'obiettivo richiederebbe una decisione esplicita sul contratto. Non silently convertire/escludere goal multimodali in eval ufficiali.
-
-**Test obbligatori:** zero immagini nel payload iniziale e dopo normali click/fill/error; una immagine solo dopo chiamata esplicita; coerenza viewport/coordinate; due context non si scambiano immagini; nessuna modifica reward/time semantics da tool; nessuna nuova immagine inviata in caso di retry automatico non richiesto; immagine reale decodificabile da modello; audit log della richiesta e immagini.
+**Required tests:** zero images in the initial payload and after ordinary clicks, fills, and errors; one image only after an explicit call; consistent viewport and coordinates; no image mix-ups between two contexts; unchanged reward and timing semantics; no new image sent on an unrequested automatic retry; a real image the model can decode; audit logs for the request and images.
 
 ### 4.4 Action space
 
-Riutilizzare i gruppi nativi sicuri BrowserGym: BID, coordinate, keyboard, tab, nav e misc/chat (nomi effettivi dei subset da verificare nel pin). Azioni esemplificative:
+Reuse BrowserGym's safe native groups: BID, coordinate, keyboard, tab, navigation, and misc/chat (verify the actual subset names in the pinned version). Example actions:
 
-| Gruppo | Primitive da esporre |
+| Group | Primitives to expose |
 |---|---|
 | BID | click, dblclick, fill, clear, focus, hover, press, select_option, drag_and_drop |
-| Coordinate | mouse_click, mouse_dblclick, mouse_move, mouse_up/down se presenti, mouse_drag_and_drop |
-| Keyboard | keyboard_press, keyboard_type, keyboard_down/up, inserimento testo se presente |
+| Coordinate | mouse_click, mouse_dblclick, mouse_move, mouse_up/down if available, mouse_drag_and_drop |
+| Keyboard | keyboard_press, keyboard_type, keyboard_down/up, text insertion if available |
 | Navigation | goto, go_back, go_forward |
 | Tabs | new_tab, tab_close, tab_focus |
-| Misc / chat | scroll, noop, send_msg_to_user, eventuale report_infeasible nativo |
+| Misc / chat | scroll, noop, send_msg_to_user, native report_infeasible if available |
 | Custom | get_screenshot() |
 
-Generare schema/prompt dalla definizione nativa, non duplicare firma e implementazione. Baseline: una action call per decisione (`multiaction=False` ove supportato; altrimenti parser che rifiuta più azioni senza eseguirle). Il modello può scegliere tutte le primitive abilitate; non concatenare azioni su ID stale. Aggiornare observation dopo ogni azione; action non valida → feedback e budget consumato, senza retry invisibile. Non troncate risposte a N azioni scartando `done`.
+Generate the schema and prompt from the native definition and avoid duplicating the signature and implementation. Baseline: one action call per decision (`multiaction=False` where supported, otherwise use a parser that rejects multiple actions without executing them). The model can choose any enabled primitive. Never chain actions on stale IDs. Update the observation after every action. An invalid action returns feedback and consumes budget without a hidden retry. Do not truncate responses to N actions and discard `done`.
 
-Per terminazione usare semantica nativa, inclusa `send_msg_to_user(text)` quando necessaria per task che richiedono risposta; se serve un `finish` del wrapper, esplicitarne la mappatura e validare sempre tramite task evaluator. Nessun auto-success su URL. Se l'env termina nativamente, non eseguire altre azioni.
+Use native termination semantics, including `send_msg_to_user(text)` when a task requires an answer. If a wrapper `finish` is needed, specify its mapping and always validate through the task evaluator. Never declare success automatically by URL. Once the environment terminates natively, execute no further actions.
 
-**Sicurezza/reward integrity:** no subset Python, arbitrary JS/DOM mutation, `eval`/`exec`, file://, API di amministrazione, filesystem, shell, verifier endpoints, secrets. `goto` soltanto host benchmark consentiti, includendo redirect/network egress policy. Bloccare accesso diretto all'admin backend; non introdurre oracle selector o target BID nella policy. Un browser action non è una chiamata HTTP arbitraria al backend.
+**Security and reward integrity:** disallow Python subsets, arbitrary JS/DOM mutation, `eval`/`exec`, file://, admin APIs, filesystem, shell, verifier endpoints, and secrets. Restrict `goto` to permitted benchmark hosts, covering redirects and network egress policy. Block direct access to the admin backend. Keep oracle selectors and target BIDs out of the policy. Browser actions must not allow arbitrary HTTP calls to the backend.
 
-**Gate G1:** MiniWoB 3 task storici eseguibili stock, scripted success e reward coerenti con implementazione ufficiale; test di parser, stale ID, navigation, termination, error e vision request superati; recorder verifica assenza di immagini non richieste. CLI e prompt documentati.
+**Gate G1:** run all 3 historical MiniWoB tasks on stock BrowserGym and confirm scripted success and rewards match the official implementation. Pass tests for parsing, stale IDs, navigation, termination, errors, and vision requests. Use the recorder to confirm there are no unrequested images. Document the CLI and prompt.
+<a name="5-fase-2--environment-expansion-e-reward-p0"></a>
+## 5. Phase 2 — Environment expansion and rewards (P0)
+<a name="51-miniwob-esteso"></a>
+### 5.1 Expanded MiniWoB++
 
-## 5. Fase 2 — Environment expansion e reward (P0)
+List the tasks registered in the pinned version. Start with 15–25 available families (proposed), including consideration of tasks Mirage did not support. Check these candidates: click-button, click-link, enter-text, login-user, search-engine, choose-list, enter-password, enter-text-2, click-checkboxes, click-dialog, click-menu, click-tab, use-autocomplete, navigate-tree. Include some multistep, form, scrolling, disambiguation, and state-checking tasks. Add visual tasks only after screenshot support and goal verification.
 
-### 5.1 MiniWoB++ esteso
-
-Enumerare i task registrati nel pin. Partire con 15–25 famiglie effettivamente disponibili (numero proposto), senza escludere automaticamente i task che Mirage non supportava. Candidati da verificare: click-button, click-link, enter-text, login-user, search-engine, choose-list, enter-password, enter-text-2, click-checkboxes, click-dialog, click-menu, click-tab, use-autocomplete, navigate-tree. Includere qualche task multistep, form, scrolling, disambiguazione e controllo di stato. Aggiungere task visivi solo dopo supporto screenshot e verifica goal.
-
-Manifest per task: ID, difficulty preliminare, horizon, skill tags, seed range/split, action requirements, task backend, isolation class, reward semantics, baseline success, timeout, oracle validation. Conservare un subset storico di 300 episodi come regression; riservare intere famiglie e nuovi seed al test non usato per tuning.
+Per-task manifest: ID, preliminary difficulty, horizon, skill tags, seed range/split, action requirements, task backend, isolation class, reward semantics, baseline success, timeout, and oracle validation. Keep a historical subset of 300 episodes for regression testing. Reserve entire families and new seeds for the test set and keep it out of tuning.
 
 ### 5.2 WebShop Small
 
-Usare repo originale e configurazione ufficiale `./setup.sh -d small`, dopo aver controllato dipendenze e assets. Eseguire il sito web reale, non il solo text env. Se non esiste integrazione BrowserGym compatibile, scrivere un adapter sottile: reset sessione, goal ufficiale, Playwright page + observation/action BrowserGym, reward originale e terminal state. Verificare che il set small contenga goal validi per il catalogo ridotto; manifest goal ID e split. Il browser/session ID deve essere unico per rollout, pur condividendo goal e stato iniziale all'interno del gruppo GRPO.
+Use the original repo and official `./setup.sh -d small` configuration after checking dependencies and assets. Run the actual website and avoid a text-only environment. If there is no compatible BrowserGym integration, write a thin adapter for session reset, official goal, Playwright page + BrowserGym observation/action, original reward, and terminal state. Verify that the small set has valid goals for the smaller catalog. Record goal IDs and splits in the manifest. Use a unique browser/session ID for each rollout while sharing the goal and initial state within the GRPO group.
 
-Reward WebShop: usare score nativo continuo e registrare separatamente exact success (definizione ufficiale, tipicamente full score), partial score e timeout. Mai inventare reward leggendo arbitrariamente testo della pagina; recuperare server-side risultato verificato tramite adapter. Verificare equivalenza di reward con implementazione ufficiale su casi corretti, parziali e errati. Non caricare il catalogo full finché small non è stabile; misurare RAM del server e indice.
+WebShop reward: use the native continuous score and separately record exact success (official definition, typically full score), partial score, and timeout. Retrieve the verified server-side result through the adapter. Never infer a reward arbitrarily from page text. Verify reward equivalence with the official implementation on correct, partial, and incorrect cases. Load the full catalog only after small is stable. Measure server and index RAM usage.
 
 ### 5.3 WebArena-Verified
 
-Usare package BrowserGym ufficiale e release compatibile WebArena-Verified. Preferire un solo backend a basso footprint e con task read-only verificabili, ad esempio uno dei siti shopping/Reddit/GitLab, dopo inventory effettivo di immagini, RAM e task disponibili. Non scaricare tutto preventivamente. Usare solo le immagini/container del benchmark richiesti dai task scelti (verificare eventuali dipendenze cross-site). Health check, reset ufficiale e URL mapping per deploy.
+Use the official BrowserGym package and compatible WebArena-Verified release. Prefer one low-footprint backend with verifiable read-only tasks, for example a shopping, Reddit, or GitLab site, after taking inventory of images, RAM, and available tasks. Download only benchmark images and containers required by the chosen tasks, checking cross-site dependencies. Include a health check, official reset, and URL mapping for deployment.
 
-Selezionare inizialmente 20–40 task candidati read-only o con stato per sessione: ricerca info, navigazione, filtri, confronti, estrazione dati. Escludere mutazioni backend, task cross-site non deployati e dipendenze che rompono isolamento. Verificare ogni task con scripted/human reference quando disponibile; non usare le reference nella policy. Non usare l'originale WebArena con judge non deterministici nel training iniziale.
+Start with 20–40 read-only or session-state candidate tasks covering information search, navigation, filters, comparisons, and data extraction. Exclude backend mutations, cross-site tasks with undeployed dependencies, and dependencies that break isolation. Verify each task against a scripted or human reference when available. Keep references out of the policy. Exclude original WebArena with nondeterministic judges from initial training.
+<a name="54-reward-e-terminazione-comuni"></a>
+### 5.4 Common rewards and termination
 
-### 5.4 Reward e terminazione comuni
-
-| Environment | Fonte reward | Stato |
+| Environment | Reward source | Status |
 |---|---|---|
-| MiniWoB | `env.step()` / task.validate ufficiale | Integrazione nativa |
-| WebShop | scorer ufficiale della sessione / adapter | Da implementare e validare |
-| WebArena-Verified | evaluator ufficiale tramite BrowserGym | Integrazione disponibile, da verificare |
+| MiniWoB | `env.step()` / official task.validate | Native integration |
+| WebShop | Official session scorer / adapter | To implement and validate |
+| WebArena-Verified | Official evaluator through BrowserGym | Integration available, pending verification |
 
-Adapter restituisce `reward_raw`, `terminated`, `truncated`, `reward_valid`, `terminal_reason` e info riservate al trainer. Training reward: valore episodico secondo semantica nativa (non sommare reward ripetuti se sono score di stato; controllare spec di ciascun task). Se terminal score richiede una risposta o un validate finale, chiamarlo esattamente secondo contratto. Preserve native score, non shaping e non penalità per numero di screenshot; se scale non [0,1], dichiarare mapping prima del training. Per timeout di policy usare reward secondo regole benchmark; distinguere dall'infra failure. Errori infrastrutturali non diventano automaticamente reward zero.
+The adapter returns `reward_raw`, `terminated`, `truncated`, `reward_valid`, `terminal_reason`, and trainer-only information. Use the episodic value under native semantics as the training reward. Check each task's spec and avoid summing repeated rewards when they represent state scores. If the terminal score requires an answer or final validation call, follow the contract exactly. Preserve the native score without shaping or screenshot-count penalties. If the scale differs from [0,1], state the mapping before training. For policy timeouts, use the benchmark's reward rules and distinguish them from infrastructure failures. Infrastructure failures do not automatically receive zero reward.
 
-**Gate G2:** scripted/known-success e known-failure validati per ogni adapter; verificatori inaccessibili alla policy; almeno un set multistep realmente eseguibile per MiniWoB e WebShop; WebArena-Verified smoke con backend deployato e task validi. Se WebArena è bloccato, pilot MiniWoB+WebShop può procedere solo come run separata esplicitamente etichettata, non dichiarare il requisito multi-environment interamente completato.
+**Gate G2:** validate scripted or known successes and known failures for each adapter. Verifiers must be inaccessible to the policy. MiniWoB and WebShop must each have at least one runnable multistep set. Smoke-test WebArena-Verified with a deployed backend and valid tasks. If WebArena is blocked, a MiniWoB+WebShop pilot may proceed only as a separate, explicitly labeled run. The full multi-environment requirement remains open.
+<a name="6-fase-3--environment-server-e-parallelismo-sul-mac-intel-p0"></a>
+## 6. Phase 3 — Environment server and parallelism on the Intel Mac (P0)
+<a name="61-resource-audit-e-reference-benchmark"></a>
+### 6.1 Resource audit and reference benchmark
 
-## 6. Fase 3 — Environment server e parallelismo sul Mac Intel (P0)
+Record CPU model, effective cores/threads, available RAM, memory pressure/swap, disk space, Docker/VM quota, processes and ports, CPU temperature/frequency, and PID/file descriptor limits. Track the cost of WebShop/WebArena backends separately from browser cost. Before stopping services, obtain approval for the exact list and shut them down gracefully within that scope. Leave other user apps and jobs running.
 
-### 6.1 Resource audit e reference benchmark
+Benchmark stock BrowserGym on an idle machine and compare against historical FastEnv v2. Measure cold/warm resets, navigation, actions, DOM/AXTree extraction, screenshots, reward validation, serialization, throughput, and resource use. Separate model, browser, and backend costs. Evaluate `slow_mo`, pre-observation delay, and wait policy only with equivalence tests. Keep waits needed by dynamic pages.
+<a name="62-pool-architetturale"></a>
+### 6.2 Pool architecture
 
-Registrare modello CPU, core/thread effettivi, RAM disponibile, memory pressure/swap, spazio disco, quota Docker/VM, processi e porte, temperatura/frequenza CPU, limiti PID/file descriptor. Tenere separato il costo dei backend WebShop/WebArena da quello dei browser. Prima di fermare servizi, chiedere approvazione per l'elenco preciso; utilizzare shutdown scoped e graceful. Non fermare altre applicazioni o job dell'utente.
+- Use one or a few persistent Chromium processes per worker. Use new or cleared Playwright contexts per episode. Only one rollout controls a context at any given time.
+- Reuse the project's lifecycle and lease pool if correct. If 4 browsers with multiple contexts suffice, avoid creating 32 browser processes.
+- Stock BrowserGym relaunches Chromium during reset. If this is a bottleneck, introduce a minimal, versioned browser-lifecycle adapter or patch. Preserve official task setup/teardown, actions, observations, and validation. Test parity with fixed seeds before enabling optimizations.
+- Use a worker-owned thread/process, per-context lock, bounded queue, TTL, cancellation, lease generation, and crash recovery. Reassign a context only after teardown completes. Default to a fresh context per episode.
+- Avoid rigid 1 context = 1 core affinity. Oversubscribe I/O-bound workloads up to actual saturation. Benchmark before promising 4 contexts/core.
 
-Eseguire benchmark idle su BrowserGym stock e confrontare con FastEnv v2 storico. Misurare reset cold/warm, navigazione, azione, estrazione DOM/AXTree, screenshot, validazione reward, serializzazione, throughput e resource usage. Separare costo del modello, del browser e del backend. Valutare parametri `slow_mo`, pre-observation delay e wait policy solo con test di equivalenza: non eliminare attese necessarie per pagine dinamiche.
-
-### 6.2 Pool architetturale
-
-- Uno o pochi processi Chromium persistenti per worker; context Playwright nuovi o ripuliti per episodio. Un solo rollout controlla un context in un dato momento.
-- Riutilizzare lifecycle e lease pool del progetto se corretti. Non creare 32 processi browser se 4 browser con più context sono sufficienti.
-- BrowserGym stock rilancia Chromium durante reset: se questo è un bottleneck, introdurre adapter/patch minima e versionata per browser lifecycle; mantenere task setup/teardown, azioni, osservazioni e validation ufficiali. Testare seeded parity prima di abilitare ottimizzazioni.
-- Worker owning thread/process, per-context lock, bounded queue, TTL, cancellation, lease generation e recovery dopo crash. Un context non può essere riassegnato finché il teardown è completato. Usare fresh context per ogni episodio come default.
-- Nessuna affinità rigida 1 context = 1 core: oversubscription è desiderabile per workload I/O-bound, fino alla saturazione effettiva. Non promettere 4 context/core senza benchmark.
-
-| Configurazione | Worker | Context per worker | Totale |
+| Configuration | Workers | Contexts per worker | Total |
 |---|---:|---:|---:|
 | S0 | 1 | 1 | 1 |
 | S1 | 2 | 4 | 8 |
@@ -199,21 +199,21 @@ Eseguire benchmark idle su BrowserGym stock e confrontare con FastEnv v2 storico
 | S4 | 4 | 12 | 48 |
 | S5 | 4 | 16 | 64 |
 
-Ripetere con mix di task, sia carico continuo scripted sia carico intermittente simile a rollout reali; almeno 3 ripetizioni di 3–5 minuti per livello dopo warm-up, se sostenibile. I valori sono default proposti. Salire di configurazione solo se stabile. Misurare obs/s, episodes/s, p50/p95/p99 step/reset, errore, RSS/memory pressure, swap growth, CPU, temperature, PID/thread, backend query latency. Registrare screenshot request rate in test (0%, 10%, 30% delle decisioni come scenari, non dati reali). Confrontare stock e lazy screenshot, persistent lifecycle solo se implementati.
+Repeat with a mix of tasks under both continuous scripted load and intermittent load like real rollouts. If sustainable, run at least 3 repetitions of 3–5 minutes per level after warm-up. These are proposed defaults. Move up only when stable. Measure obs/s, episodes/s, p50/p95/p99 step/reset latency, errors, RSS/memory pressure, swap growth, CPU, temperature, PIDs/threads, and backend query latency. Record screenshot request rates in tests (0%, 10%, and 30% of decisions as scenarios, not measured data). Compare stock and lazy screenshot capture and persistent browser lifecycle only if implemented.
 
-Scegliere il knee della curva throughput/concurrency, non il massimo numero di context. DEFAULT guardrail: zero cross-contamination, <1% infra error, nessuna crescita persistente dello swap, memoria con headroom ~20%, nessuna crescita progressiva di PID/RSS, p95 compatibile con saturazione GPU. Se limite RAM o thermal throttling, ridurre concorrenza; lo swap è fallback d'emergenza, non capacità operativa pianificata.
+Choose the knee of the throughput/concurrency curve over the maximum context count. DEFAULT guardrails: zero cross-contamination, <1% infrastructure errors, no persistent swap growth, ~20% memory headroom, no progressive PID/RSS growth, and p95 latency compatible with GPU saturation. Reduce concurrency if RAM is limiting or thermal throttling occurs. Treat swap as an emergency fallback.
+<a name="63-isolamento-incognito-vs-backend"></a>
+### 6.3 Isolation: incognito vs. backend
 
-### 6.3 Isolamento: incognito vs backend
+A nonpersistent Playwright context isolates cookies, storage, and browser session. Databases and servers are outside that isolation. MiniWoB: use the same seed/goal in distinct contexts and verify that an action on A leaves B unchanged. WebShop: unique session ID per rollout and reset, with the same goal/catalog snapshot per GRPO group. WebArena-Verified: read-only with a common baseline backend. Check tracking, history, counters, implicit state, and evaluators that depend on initial state. A mutation can affect even a read-only evaluator. Verify isolation per task as well as per site.
 
-Playwright context non persistente isola cookie, storage e sessione browser; non isola database/server. MiniWoB: stesso seed/goal, context distinti e verifica che una azione su A non alteri B. WebShop: unique session ID per rollout e reset; stesso goal/catalog snapshot per GRPO group. WebArena-Verified: read-only con backend baseline comune; attenzione a tracking, cronologia, contatori e stato implicito, nonché task evaluator che dipende dallo stato iniziale. Una mutazione può influenzare anche un evaluator read-only. Verificare l'isolamento per task, non solo per sito.
+Parallel test: use at least 8 contexts with the same task/seed and check the goal and initial state. Execute the successful path on A alone. Observe B–H and verify none gets a reward or final state as a result of A's actions. Repeat concurrent reset and evaluation with alternating successes and failures. Check session IDs and read-only backend invariants. Avoid global resets while other rollouts are active. If needed, exclude the task or provision isolated backends, namespaces, or accounts. Avoid masking the issue with indiscriminate resets.
 
-Test parallelo: almeno 8 context dello stesso task/seed, controlli su goal e stato iniziale; eseguire percorso di successo solo su A, osservare B–H e verificare che nessuno ottenga reward o stato finale per effetto di A. Ripetere reset e valutazione concorrente con success/failure alternati; controllare session ID e backend read-only invariants. Nessun reset globale mentre altri rollout sono attivi. Se necessario, escludere il task o provisionare backend/namespace/account isolati; non mascherare il problema tramite reset indiscriminati.
+**Gate G3:** reproducible profile and scaling chart, evidence-based concurrency choice, passing isolation tests, and a proposed soak test of at least 30 min without leaks, OOM, or crashes. Report any backends to move off the Mac. Measure before assuming 32/64 contexts are sustainable.
+<a name="7-fase-4--remote-environment-protocol-p0p1"></a>
+## 7. Phase 4 — Remote environment protocol (P0/P1)
 
-**Gate G3:** profilo riproducibile e grafico scaling, concurrency scelta con evidenza, test isolamento passati, soak di almeno 30 min proposto senza leak/OOM/crash; report degli eventuali backend da spostare fuori dal Mac. Non assumere 32/64 context sostenibili finché non misurati.
-
-## 7. Fase 4 — Remote environment protocol (P0/P1)
-
-Riutilizzare interfaccia HTTP lease esistente dove possibile. Contract indicativo (schema da adattare, non API già implementata):
+Reuse the existing HTTP lease interface where possible. The contract below is a proposed schema to adapt and has yet to be implemented:
 
 ```text
 GET  /health
@@ -222,141 +222,141 @@ POST /leases/{lease_id}/reset      {request_id}
 POST /leases/{lease_id}/step       {request_id, obs_version, action}
 POST /leases/{lease_id}/screenshot {request_id, obs_version}
 POST /leases/{lease_id}/release    {request_id}
-GET  /metrics                     (solo orchestrator)
+GET  /metrics                     (orchestrator only)
 ```
 
-Response normale: observation text, obs_version, terminal flags, error class, timing, reward e info riservate all'orchestrator. Solo response del tool screenshot contiene bytes immagine, MIME, dimensioni e hash; preferire binary/compression rispetto a base64 sul wire se utile. Il trainer/client proietta esclusivamente i campi policy-visible nel contesto modello. Le immagini per logging viaggiano su canale separato o restano locali.
+A normal response contains observation text, obs_version, terminal flags, error class, timing, reward, and orchestrator-only information. Only the screenshot tool response contains image bytes, MIME type, dimensions, and hash. Prefer binary transfer or compression over base64 on the wire if useful. The trainer/client passes only policy-visible fields into the model context. Logging images use a separate channel or stay local.
 
-Requisiti: private tunnel (SSH reverse tunnel o VPN equivalente già autorizzata), autenticazione, binding non pubblico, TLS ove necessario, allowlist degli URL, persistent connections, bounded request sizes, timeout, rate limiting e backpressure. Credenziali in secret/env, non nei log. Request ID idempotente: un retry non deve eseguire due click o due submit; rifiutare obs_version stale e lease scaduti. In caso di outcome incerto, non ripetere mutazioni alla cieca. Eventi di crash/timeout marcati `infra_error`, cancellazione e release in `finally`, recovery del worker. Reward server-side non accessibile tramite tool di navigazione.
+Requirements: private tunnel (SSH reverse tunnel or equivalent VPN already authorized), authentication, private binding, TLS where needed, URL allowlist, persistent connections, bounded request sizes, timeouts, rate limiting, and backpressure. Keep credentials in secrets or environment variables and out of logs. Use idempotent request IDs so retries never duplicate clicks or submissions. Reject stale obs_version values and expired leases. When an outcome is uncertain, avoid blindly repeating mutations. Mark crashes/timeouts as `infra_error`, cancel and release in `finally`, and recover the worker. The server-side reward must be inaccessible to browser tools.
 
-Misurare RTT, p50/p95 end-to-end, bandwidth in/out, byte per observation e screenshot, compressione, costo egress, errore e timeouts sotto concorrenza. Confrontare loopback, rete locale e tunnel Vast; se WAN egress/latency dominano, eseguire confronto A/B con env co-locati sul GPU host. I backend dei siti dovrebbero essere vicini ai browser, non sparsi senza necessità.
+Measure RTT, end-to-end p50/p95 latency, inbound/outbound bandwidth, bytes per observation and screenshot, compression, egress cost, errors, and timeouts under concurrency. Compare loopback, local network, and the Vast tunnel. If WAN egress or latency dominates, run an A/B comparison with environments on the GPU host. Keep site backends close to browsers unless separation is needed.
 
-**Gate G4:** e2e lease→reset→step→screenshot on demand→release, 8/16/32 concorrenti secondo G3, retry idempotente, isolamento, cleanup e connessione autenticata; nessuna immagine nel normale payload verso policy; report latenza e banda.
+**Gate G4:** end-to-end lease→reset→step→screenshot on demand→release, 8/16/32 concurrent operations per G3, idempotent retries, isolation, cleanup, and an authenticated connection. Normal payloads to the policy contain no images. Report latency and bandwidth.
+<a name="8-fase-5--baseline-del-modello-e-task-selection-p0p1"></a>
+## 8. Phase 5 — Model baseline and task selection (P0/P1)
 
-## 8. Fase 5 — Baseline del modello e task selection (P0/P1)
+Goal: find tasks with an RL signal without using SFT. The original post-trained checkpoint is the reference policy. Also evaluate Mirage step40 in the same harness if technically compatible. No automatic warm start.
 
-Scopo: trovare task con segnale RL senza usare SFT. Il checkpoint originale post-trained è la reference policy. Valutare anche step40 Mirage nello stesso harness, solo se tecnicamente compatibile; nessun warm start automatico.
+Mode A: AXTree-only, with the screenshot tool disabled. Mode B (target): AXTree + screenshots on demand, with all safe actions. Use the same tasks, seeds, prompt as far as possible, budgets, sampling, and verifier. Only tool availability and the corresponding prompt/schema vary. Include some tasks likely to benefit from visual information that have text goals. The target pipeline has no always-present screenshot. An always-on comparison is outside the initial scope.
 
-Modalità A: AXTree-only, tool screenshot disabilitato. Modalità B (target): AXTree + screenshot on demand, tutte le azioni sicure. Stessi task, seed, prompt per quanto possibile, budget, sampling e verifier; unica differenza sperimentale è la disponibilità del tool (e prompt/schema conseguente). Includere alcuni task che plausibilmente beneficiano di informazioni visive ma con goal testuale. Nessun screenshot sempre presente nella pipeline target. Un confronto always-on è fuori scope iniziale.
+Proposed protocol:
+1. Run a greedy smoke test on 3 historical tasks and 3–5 multistep tasks. Verify parsing, text responses, termination, the action loop, and requested images.
+2. Screen ~5–10 instances per candidate MiniWoB family and ~20–40 goals per available realistic environment. Use non-greedy sampling to estimate difficulty. Keep the final test out of task selection.
+3. For a promising subset, run n=8 stochastic rollouts per task/seed and repeat across multiple seeds. Keep raw rewards and entire groups as well as aggregate pass@8. If there are zero successes, increase exploration or horizon when justified or use easier tasks in the same environment. Avoid inventing dense rewards at this stage.
+4. Hold out seeds, entire families, and goal IDs before tuning. Use disjoint, fixed, versioned manifests. For WebArena, distinguish the internal split from official benchmark evaluation because the subset covers only part of the benchmark.
 
-Protocollo proposto:
-1. Smoke greedy su 3 task storici e 3–5 task multistep; verificare parsing, risposta testuale, terminazione, action loop e immagini richieste.
-2. Screening su ~5–10 istanze per famiglia MiniWoB candidata e ~20–40 goal per ambiente realistico disponibile; usare sampling non greedy per stimare la difficoltà. Non usare il test finale per selezionare task.
-3. Per subset promettente: n=8 rollout stocastici per task/seed; ripetere su più seed. Conservare reward raw e intero gruppo, non solo pass@8 aggregato. Se successi zero, aumentare esplorazione/horizon se motivato o usare task più facili nello stesso ambiente; non inventare dense reward in questa fase.
-4. Hold-out di seed, intere famiglie e goal ID prima del tuning. Manifest disgiunti, fissati e versionati. Per WebArena distinguere split interno dalla valutazione benchmark ufficiale (subset non è full benchmark).
+Metrics: greedy success, stochastically estimated pass@1, pass@8, mean native score, mixed-group fraction, reward variance, screenshot request rate, visual tokens, token/action counts, invalid actions, truncation, goal reached vs. final success (diagnostic only, if measurable without changing the scorer), and infrastructure errors. For binary reward, the theoretical mixed-group probability is 1−p^8−(1−p)^8 assuming independent rollouts. For WebShop, monitor actual continuous reward variance alongside binary success.
 
-Metriche: greedy success, pass@1 stimato stocasticamente, pass@8, mean native score, mixed-group fraction, reward variance, screenshot request rate, visual tokens, token/action counts, invalid action, truncation, goal reached vs final success (diagnostico, se misurabile senza alterare scorer), infra errors. Per reward binario, probabilità teorica gruppo misto = 1−p^8−(1−p)^8 assumendo rollout indipendenti; per WebShop monitorare varianza reale del reward continuo, non solo successo binario.
+Select tasks for useful signal and skill coverage beyond easy successes. Keep some nearly solved tasks for regression testing and limit their share of training. Initial DEFAULT: at least two multistep families with nonzero-variance groups. Proposed operating target: >=25% informative groups aggregated in each candidate environment, to be validated with sufficient samples and intervals. If the target is missed, report it and adjust the curriculum before long training runs.
 
-Task selezionati in base a segnale utile e copertura skill, non solo successo facile. Conservare alcuni task quasi risolti per misurare regression; non farli dominare il training. DEFAULT iniziale: almeno due famiglie multistep con gruppi a varianza non nulla; obiettivo operativo proposto >=25% gruppi informativi aggregati in ogni ambiente candidato, da validare con campioni sufficienti e intervalli. Se non raggiunto, report e curriculum adjustment prima di training lungo.
+**Gate G5:** baseline table per task and split, frozen dataset manifest, failure taxonomy (perception/grounding/planning/execution/termination/infra), and a decision on tasks and initial policy. Run long-term training only after this gate.
+<a name="9-fase-6--vastai-sizing-e-benchmark-gpu-p1"></a>
+## 9. Phase 6 — Vast.ai: GPU sizing and benchmarks (P1)
 
-**Gate G5:** tabella baseline per task e split, dataset manifest congelato, failure taxonomy (perception/grounding/planning/execution/termination/infra), decisione sui task e sulla policy iniziale. Nessun training a lungo termine prima di questo gate.
+Remote environments avoid the need for a GPU server with dozens of CPUs, but Ray/veRL/vLLM, model loading, image preprocessing, optimizer, and checkpoints still need host resources. Vast offers machines with CPU/RAM/GPU bundles. GPUs are physically attached. Filter current offers by single GPU, VRAM, effective CPUs, host RAM, disk, driver/CUDA, reliability, region, bandwidth, and total cost beyond the GPU rate.
 
-## 9. Fase 6 — Vast.ai: sizing e benchmark GPU (P1)
+Candidates: RTX 3090 24 GB (low-cost reference), RTX A40/A6000 48 GB (reduce VRAM pressure and offload), and possibly 4090/5090 if there is a measurable benefit. Initial sizing estimates: 8–16 effective vCPUs, at least 32 GB host RAM (prefer 48–64 GB with offload), 60–100 GB storage or storage sized using the checkpoint/cache manifest, and an EU connection close to the Mac if available. Validate these sizing assumptions before treating them as requirements. Check PID/thread quotas, actual available RAM, and kernel compatibility. Previous smoke tests failed due to RAM/PID limits despite sufficient GPU capacity.
 
-Non serve GPU server con decine di CPU se gli environment sono remoti, ma Ray/veRL/vLLM, caricamento modelli, preprocessing immagini, optimizer e checkpoint richiedono risorse host. Vast offre macchine con bundle CPU/RAM/GPU, non GPU fisicamente disaggregata. Filtrare offerte correnti per singola GPU, VRAM, CPU effettive, RAM host, disk, driver/CUDA, reliability, regione, bandwidth e costo totale, non solo prezzo GPU.
-
-Candidati: RTX 3090 24 GB (reference economica), RTX A40/A6000 48 GB (ridurre pressione VRAM e offload), eventualmente 4090/5090 se vantaggio misurabile. Shortlist iniziale indicativa: 8–16 vCPU effettive, almeno 32 GB RAM host (preferire 48–64 GB se offload), storage 60–100 GB o dimensionato con manifest checkpoint/cache, connessione EU vicina al Mac se disponibile. Sono ipotesi di sizing, non requisiti comprovati. Verificare quote PID/thread, RAM realmente disponibile e compatibilità kernel; precedenti smoke hanno fallito per RAM/pids anche con GPU sufficiente.
-
-Esempi ricerca non mutante (controllare sintassi/unità del CLI installato):
+Read-only search examples (check the installed CLI syntax and units):
 
 ```bash
 vastai search offers 'num_gpus=1 gpu_name=RTX_3090 rentable=True reliability>0.98' --order=dph_total --raw
 vastai search offers 'num_gpus=1 gpu_name=RTX_A6000 rentable=True reliability>0.98' --order=dph_total --raw
 ```
 
-Salvare offer ID, UTC, CPU/RAM/GPU/disk/region, rate compute, storage, egress e cost cap prima della richiesta di autorizzazione. Non creare automaticamente istanze. Prima di pilot: confrontare costo effettivo e throughput per stessa trajectory mix (non solo $/ora). Budget = compute + storage durante run e stop + rete + overhead setup; fermare o distruggere solo dopo checkpoint export verificato e autorizzazione.
+Save the offer ID, UTC, CPU/RAM/GPU/disk/region, compute rate, storage, egress, and cost cap before requesting approval. Never create instances automatically. Before the pilot, compare effective cost and throughput for the same trajectory mix in addition to hourly rates. Budget = compute + storage while running and stopped + network + setup overhead. Stop or destroy instances only after verifying checkpoint export and obtaining approval.
 
-**Gate G6:** shortlist con prezzi live, stima budget e opzione raccomandata; approvazione utente prima di spesa. Non spacciare prezzi indicativi precedenti per offerte correnti.
+**Gate G6:** shortlist with live prices, estimated budget, and recommended option. Obtain user approval before spending. Present previous indicative prices separately from current offers.
+<a name="10-fase-7--verl-multimodale-e-correttezza-del-training-p1"></a>
+## 10. Phase 7 — Multimodal veRL and training correctness (P1)
 
-## 10. Fase 7 — veRL multimodale e correttezza del training (P1)
+Keep GRPO and the async agent loop. Verify multi-turn handling of images in tool responses with the pinned veRL/vLLM versions. Upstream support alone cannot establish local compatibility. Use the complete multimodal Qwen3.5 processor and chat template. Keep vision enabled in the service. Keep image data, image grid and metadata, token positions, tool calls, and logprobs aligned throughout the trajectory. Select and pin versions verified to work together. Apply a minimal patch and test if needed.
 
-Conservare GRPO e async agent loop. Verificare nel pin veRL/vLLM la gestione multi-turn di immagini in tool response; il supporto esiste upstream ma non è prova di compatibilità con la versione locale. Usare processor/chat template Qwen3.5 multimodale completo; non avviare il servizio con opzione text-only che disabilita vision. Conservare image data, image grid/metadata, token positions, tool call e logprobs allineati lungo tutta la trajectory. Selezionare e pin compatibilità effettiva; se necessario patch minimale e test.
+- The rollout model and actor must share tokenization, templates, vision preprocessing, and context limits. Avoid recomputing images with different preprocessing. Verify logits/logprobs on a small controlled batch and check rollout/actor mismatch before and after an update. Measure and state acceptable numerical differences without inventing a universal absolute threshold.
+- Loss mask = 1 only for policy-sampled tokens, including tool selection, and 0 for system/user prompts, observations, tool outputs, image placeholders, and inserted or forced tokens. Keep the previous forced thinking budget fix. Test normal completion, forced close, truncation, tool errors, and screenshots. Exclude environment text and images from training.
+- Use rollout logprobs where supported and state any fallback explicitly. `calculate_log_probs=False` does not verify correctness. Test advantage, clipping, and weight sync. An update must change trainable weights and keep vision working.
+- Freeze the vision encoder initially (proposed default). Document trainable and nontrainable parameters and FSDP compatibility. Continue the pilot with full FT of the language component and start with AdamW. Keep Muon and LoRA as efficiency options after the baseline stabilizes, and vary them separately.
+- GRPO group: same initial prompt/task/seed and semantic state, with distinct rollout IDs. Later observations naturally differ. Generate concurrently with a bounded environment pool. Process async requests without silently making training off-policy. Version policy weights for each group/update.
+- Infrastructure errors: discard or regenerate the group with the same policy and seed under a predefined rule. Track these separately from ordinary zero rewards and record the group and lost cost. Invalid actions and timeouts attributable to the policy are part of the task. Retain them without selective deletion.
+- Limit episode turns, tool calls, generated tokens, context tokens, visual tokens, and wall-clock time. Never silently truncate terminal reward. If history overflows, terminate or truncate according to the stated policy. Reconstruct the generation context retroactively only if the training tokens can be reproduced.
 
-- Model rollout e actor devono condividere tokenizzazione, template, vision preprocessing e limiti contesto; non ricalcolare immagini con preprocessing differente. Verificare logits/logprobs su un piccolo batch controllato e mismatch rollout vs actor, prima e dopo update. Le differenze numeriche ammissibili devono essere misurate e dichiarate (non inventare una soglia assoluta universale).
-- Loss mask = 1 esclusivamente sui token campionati dalla policy, inclusa scelta del tool; 0 su system/user prompt, observations, tool outputs, image placeholders e token inseriti/forzati. Preservare fix precedente sul forced thinking budget. Testare normal completion, forced close, truncation, tool error e screenshot; nessun training su testo/immagine dell'environment.
-- Usare rollout logprobs dove supportati; rendere esplicito qualsiasi fallback. Non confondere `calculate_log_probs=False` con una verifica di correttezza. Testare advantage, clipping e weight sync; un update deve effettivamente cambiare pesi trainable e mantenere vision funzionante.
-- Congelare inizialmente vision encoder (default proposto), documentando parametri trainable/non-trainable e compatibilità con FSDP. Full FT della componente linguistica come continuità del pilot, AdamW iniziale. Muon e LoRA restano opzioni di efficienza dopo baseline stabile, non variabili da cambiare contemporaneamente.
-- GRPO group: stesso prompt iniziale/task/seed e stato semantico, rollout IDs distinti; osservazioni successive naturalmente differenti. Generazione concorrente e bounded env pool; processare richieste asincrone senza rendere training off-policy non dichiarato. Versionare policy weights per gruppo/update.
-- Infra errors: scartare o rigenerare il gruppo con la stessa policy e seed secondo regola predefinita; non trattarli come normali zero reward; registrare gruppo e costo perso. Invalid actions e timeout imputabili alla policy sono parte del task e non vanno cancellati selettivamente.
-- Applicare limiti per episode turns, tool calls, generated tokens, context tokens, visual tokens e wall clock. No silent truncation del reward terminale. Se history overflow, terminate/truncate secondo policy dichiarata; non ricostruire retroattivamente il contesto usato per generare senza riprodurre i token per training.
+Validate this proposed initial configuration through profiling:
 
-Configurazione iniziale da validare con profiling (non prescrizione definitiva):
-
-| Parametro | Default proposto |
+| Parameter | Proposed default |
 |---|---|
 | Model | Qwen/Qwen3.5-0.8B, original post-trained |
 | Algorithm | GRPO |
 | Group size | 8 |
-| Prompts/update | 4 (32 rollout/update), poi tuning |
-| Temperature | 0.8 per rollout, greedy per eval; mantenere sampling fisso nei confronti |
-| Learning rate | 1e-6 come riferimento storico, da validare |
+| Prompts/update | 4 (32 rollouts/update), then tune |
+| Temperature | 0.8 for rollouts, greedy for eval. Keep sampling fixed across comparisons |
+| Learning rate | 1e-6 as a historical reference, pending validation |
 | Optimizer | AdamW |
-| Precision | bf16 se supportata |
-| KL | inizialmente off come pilot storico, loggare drift e rivalutare |
-| Browser horizon | 12–20 azioni/task, adattato ai task; uguale per baseline e trained |
-| Think budget | 512 come riferimento, misurare truncation; non imporre se incompatibile col tool protocol |
-| Max screenshot requests | 4/episode, provvisorio |
-| Context/response budget | determinato da token profiling e capacità VRAM, non copiare ciecamente il limite 3072 v1 |
-| Vision encoder | frozen, se implementato correttamente |
-| Checkpoint / eval | ogni 10 update (default), plus step0 |
+| Precision | bf16 if supported |
+| KL | Off initially, as in the historical pilot. Log drift and reassess |
+| Browser horizon | 12–20 actions/task, adapted to tasks and the same for baseline and trained |
+| Think budget | 512 as a reference. Measure truncation and enforce only if compatible with the tool protocol |
+| Max screenshot requests | 4/episode, provisional |
+| Context/response budget | Determine from token profiling and VRAM capacity. Reuse the v1 limit of 3072 only if justified |
+| Vision encoder | Frozen if implemented correctly |
+| Checkpoint / eval | Every 10 updates (default), plus step0 |
 
-Smoke incrementale: 1 rollout text-only; 1 rollout forzato solo per test infrastruttura con screenshot tool (non dato train); 1 mixed group; 1 end-to-end update text-only; 1 update con screenshot tool effettivamente scelto dalla policy o fixture controllata separata; 3 update completi multi-task; checkpoint save/reload e inferenza multimodale. Verificare VRAM peak, CPU RAM, numerical finite, weights sync, logprobs/masks e reward provenance.
+Incremental smoke tests: 1 text-only rollout, 1 forced rollout with the screenshot tool for infrastructure testing only (exclude from training data), 1 mixed group, 1 end-to-end text-only update, 1 update with the screenshot tool actually chosen by the policy or a separate controlled fixture, 3 complete multitask updates, and checkpoint save/reload with multimodal inference. Verify peak VRAM, CPU RAM, finite numerical values, weight sync, logprobs/masks, and reward provenance.
 
-**Gate G7:** almeno un update RL corretto su trajectory con immagine e uno senza, nessun token tool/obs allenato, nessun mismatch critico, finite gradients, reward corretti, checkpoint ricaricabile, zero immagini non richieste. Se vision path non funziona, consentire solo pilot text-only dichiarato; non fingere v2 on-demand completa.
+**Gate G7:** at least one correct RL update on a trajectory with an image and one without, no training on tool or observation tokens, no critical mismatch, finite gradients, correct rewards, a reloadable checkpoint, and zero unrequested images. If vision fails, proceed only with an explicitly labeled text-only pilot. Completion of on-demand v2 requires a working vision path.
+<a name="11-fase-8--throughput-tuning-e-confronto-24-gb-vs-48-gb-p1"></a>
+## 11. Phase 8 — Throughput tuning and 24 GB vs. 48 GB comparison (P1)
 
-## 11. Fase 8 — Throughput tuning e confronto 24 GB vs 48 GB (P1)
+Saturate the GPU with concurrent rollouts, continuous batching, and asynchronous requests. Environment concurrency and GPU batch size are distinct. Maintain a controlled queue of ready rollouts, overlap browser waits with generation, and avoid unnecessary barriers within rollouts. Change the algorithm only by explicit decision.
 
-Saturare GPU con rollout concorrenti, continuous batching e richieste asincrone. Environment concurrency non è uguale al batch size GPU; mantenere una coda controllata di rollout ready, sovrapporre attese browser e generation, evitare barrier inutili intra-rollout, ma non cambiare algoritmo senza decisione esplicita.
+Profile rollout generation, environment/queue waiting, image preprocessing/transfer, prefill/decode, actor logprob/entropy, update_actor, optimizer offload, checkpoints, and weight sync separately. Use `nvidia-smi` or GPU telemetry and vLLM metrics (running/waiting requests, KV cache, prefill/decode throughput). Report rollout and update GPU utilization separately. GPU idle time during a transition alone cannot establish an environment bottleneck. The previous optimization shifted the bottleneck from rollout to update_actor/offload.
 
-Profilare separatamente rollout generation, waiting env/queue, image preprocessing/transfer, prefill/decode, actor logprob/entropy, update_actor, optimizer offload, checkpoint e weight sync. Utilizzare `nvidia-smi`/GPU telemetry e metriche vLLM (running/waiting requests, KV cache, prefill/decode throughput). GPU utilization durante rollout e durante update vanno riportate separatamente: GPU idle durante una transizione non implica necessariamente env bottleneck. La precedente ottimizzazione ha spostato il collo di bottiglia da rollout a update_actor/offload.
+Controlled benchmark: hold model, mixture, budget, and n fixed. Compare (a) 24 GB offload-on, (b) 48 GB offload-off if it fits, and (c) dynamic token batching/entropy chunking where supported. If the budget is approved, measure at least 3 steps per config after warm-up. Verify whether multimodal inputs fit with offload disabled. Monitor peaks and headroom and avoid OOM. Only then evaluate Muon/LoRA in separate experiments with the same budget.
 
-Benchmark controllato: stesso modello e mixture, stesso budget e n; confrontare (a) 24 GB offload-on, (b) 48 GB offload-off se entra, (c) dynamic token batching/entropy chunking dove supportato. Misurare almeno 3 step dopo warm-up per config, se budget approvato. Non presumere offload-off possibile con input multimodali. Monitorare picchi e headroom; no OOM. Solo dopo valutare Muon/LoRA come esperimenti separati con stesso budget.
+Main metrics: useful mixed groups/hour, valid rollouts/hour, generated tokens/s, seconds/update, cost/1,000 valid rollouts, cost/mixed group, and native success improvement per GPU-hour. Cost/rollout = total run cost / valid rollouts. Show the cost of errors as well. DEFAULT diagnostic target: environment wait <20% of rollout wall time and no chronic shortage of GPU requests. If the target is missed, use profiling to decide whether to increase contexts or optimize networking or browsers. Avoid indiscriminately increasing batch size.
 
-Metriche principali: useful mixed groups/hour, valid rollouts/hour, generated tokens/s, seconds/update, cost/1,000 valid rollouts, cost/mixed group, native success improvement per GPU-hour. Cost/rollout = costo totale run / valid rollouts; mostrare anche costo degli errori. DEFAULT target diagnostico: env wait <20% del wall time di rollout e GPU non cronicamente affamata di richieste; se non raggiunto, usare profiler per decidere se aumentare context o ottimizzare rete/browser, non aumentare indiscriminatamente il batch.
+**Gate G8:** justify the recommended configuration by cost and throughput as well as VRAM or GPU utilization. Report remaining bottlenecks, including hardware differences.
+<a name="12-fase-9--pilot-rl-e-curriculum-p1p2"></a>
+## 12. Phase 9 — RL pilot and curriculum (P1/P2)
 
-**Gate G8:** configurazione raccomandata motivata da costo e throughput, non solo VRAM o util GPU. Report dei bottleneck rimasti, incluse differenze hardware.
+Before the run, fix the approved config and budget. Use the original post-trained checkpoint unless the G5 baseline gives a reason to warm-start from step40. If tested, keep warm-start as a separate run. Account for task difficulty in the curriculum. The initial proposal is 30% expanded MiniWoB, 40% WebShop Small, and 30% WebArena-Verified, only if all three have informative groups. If WebArena yields no signal, reduce its share or temporarily set it to zero, documenting the reason and new mixture. With only 4 prompts/update, the mixture is a distribution over time and batch percentages can vary.
 
-## 12. Fase 9 — Pilot RL e curriculum (P1/P2)
+Proposed pilot: 10 updates → evaluation/diagnosis → 20 updates if stable → 40/60 only after a decision based on results and an approved budget. Avoid chasing noisy training rewards. For each checkpoint, save train/validation scores by environment, mix, sample count, screenshot use, truncation, action errors, infrastructure failures, timing, and GPU/CPU telemetry. Record the reward distribution for each group and the fraction of informative groups.
 
-Prima di run, fissare config e budget approvati. Usare il checkpoint originale post-trained, a meno che baseline G5 dimostri motivo per warm start da step40; se si testa warm start, tenerlo come run separata. Curriculum task difficulty-aware: proposta iniziale 30% MiniWoB esteso, 40% WebShop Small, 30% WebArena-Verified, soltanto se tutti e tre hanno gruppi informativi. Se WebArena non fornisce segnale, ridurre o azzerare temporaneamente la quota, documentando motivo e nuova mixture. Con soli 4 prompt/update la mixture è una distribuzione nel tempo, non percentuale esatta di ogni batch.
+Stop/go: stop on repeated OOM, contamination, reward exploits, rollout/actor mismatch, image leakage, substantial regression, or a persistent lack of useful signal. Evaluate multistep tasks and generalization beyond click-button. Avoid changing reward, action space, prompt, and optimizer together halfway through a comparison. Create a new identifiable run. Never extend automatically beyond budget.
 
-Pilot proposto: 10 update → eval/diagnosi → 20 update se stabile → 40/60 soltanto dopo decisione basata sui risultati e budget autorizzato. Non inseguire reward di training rumoroso. Per ogni checkpoint salvare train/validation score per ambiente, mix, number of samples, screenshot use, truncation, action errors, infra failures, timing, GPU/CPU telemetry. Registrare reward distribution per gruppo e frazione di gruppi informativi.
+Checkpoints: save the full checkpoint for exact resumption and a complete HF export (including processor/config/vision). Verify the checksum and local copy before stopping/destroying the instance. Verify reload and real inference. Document whether resumption resets the optimizer. Preserve optimizer states unless there is a deliberate decision to discard them.
 
-Stop/go: interrompere in caso di OOM ripetuti, contamination, reward exploit, mismatch tra rollout e actor, image leakage, regression sostanziale o nessun segnale utile persistente. Valutare task multistep e generalizzazione, non soltanto click-button. Non cambiare contemporaneamente reward, action space, prompt e optimizer a metà comparazione: creare nuova run identificabile. Nessun auto-prolungamento oltre budget.
+**Gate G9:** report step0 vs. trained on a fixed validation set, CIs and paired outcomes, comparison on multistep tasks, errors/efficiency, and costs. Decide explicitly whether to train further. Higher training reward alone is insufficient to promote a checkpoint.
+<a name="13-evaluation-finale-e-generalizzazione-p1p2"></a>
+## 13. Final evaluation and generalization (P1/P2)
 
-Checkpoint: salvare full checkpoint per resume esatto e export HF completo (incluso processor/config/vision); checksum e copia locale prima di stop/destroy, verificare reload e una inference reale. Documentare se resume è con optimizer reset. Evitare di perdere di nuovo optimizer states senza decisione consapevole.
+Split training, validation, and held-out test before the pilot. Adapt these proposed sizes to available tasks: keep the historical 300 MiniWoB episodes (regression only, previously used in the project), a new held-out MiniWoB set with unused seeds/families, ~50–100 independent WebShop goals, and ~30–50 held-out WebArena-Verified tasks. Keep 15–30 real read-only tasks unused for tuning as a separate external test, including Wikipedia searches. Use a robust verifier beyond URL substring matching. Keep live sites out of initial RL training. Separate external blocks, CAPTCHAs, and network errors from policy failures. Avoid claiming official WebArena performance from a subset.
 
-**Gate G9:** report step0 vs trained su validation fissa, CI/paired outcomes, confronto task multistep, errori/efficienza e costi; decisione esplicita su ulteriore training. Non promuovere checkpoint solo per aumento train reward.
+Use the same policy/action contract and budget for comparisons. State whether evaluation uses greedy decoding, sampling, or both. Pair runs by task/seed and report raw denominators, CIs, and paired differences. Use exact McNemar for paired binary success and paired bootstrap for continuous scores and differences, clustering by task family/goal if there are correlated replicates. Treat 100 seeds from one template as correlated, not as 100 independent families. Leave the final evaluation untouched by tuning.
 
-## 13. Evaluation finale e generalizzazione (P1/P2)
-
-Separare train, validation, held-out test prima del pilot. Proposta di dimensionamento da adattare ai task effettivi: mantenere storico 300 episodi MiniWoB (solo regression, già usati nel progetto), nuovo held-out MiniWoB con seed/famiglie non usati, ~50–100 goal WebShop indipendenti, ~30–50 WebArena-Verified task held-out. Conservare 15–30 task reali read-only non usati per tuning come external test separato, incluse ricerche Wikipedia; verificatore robusto (non solo substring URL). Siti live non fanno parte del training RL iniziale. Blocchi esterni/CAPTCHA/errori rete separati da failure policy. Non dichiarare performance ufficiali WebArena da un subset.
-
-Stessa policy/action contract e budget per confronti; greedy e/o sampling esplicitati. Run per task/seed appaiate, riportare raw denominatori, CI e paired differences. McNemar esatto per successi binari appaiati; bootstrap appaiato per score continui e differenze, con clustering per task family/goal se più repliche correlate. Non trattare 100 seed dello stesso template come 100 famiglie indipendenti. Evaluation finale untouched; non ripetere tuning sul test.
-
-| Metric | Significato |
+| Metric | Meaning |
 |---|---|
-| Native episodic reward | Valore del verifier ufficiale |
-| Exact success rate | Definizione di successo del benchmark |
-| Goal reached vs final success | Diagnostica drift/termination, dove misurabile |
-| Multistep success by horizon | Capacità composizionale |
-| Unseen family/site success | Generalizzazione |
-| Action validity / recovery | Robustezza |
-| Screenshot request rate / visual tokens | Utilizzo adattivo della visione |
-| Tokens, actions, latency per success | Efficienza del prodotto |
-| Infra failure rate | Affidabilità del sistema, separata dalla policy |
-| Cost per valid rollout / useful group | Efficienza del training |
+| Native episodic reward | Value from the official verifier |
+| Exact success rate | Benchmark definition of success |
+| Goal reached vs final success | Drift/termination diagnostics, where measurable |
+| Multistep success by horizon | Compositional ability |
+| Unseen family/site success | Generalization |
+| Action validity / recovery | Robustness |
+| Screenshot request rate / visual tokens | Adaptive use of vision |
+| Tokens, actions, latency per success | Product efficiency |
+| Infra failure rate | System reliability, measured separately from policy reliability |
+| Cost per valid rollout / useful group | Training efficiency |
 
-Success criterion proposto: evidenza di miglioramento rispetto al modello originale **su task multistep held-out nella stessa architettura**, con errori infra sotto controllo e senza regressioni sostanziali nelle skill atomiche. Generalizzazione web live è un obiettivo distinto: nessuna promessa di percentuale prima della baseline. Se AXTree-only è altrettanto efficace e più economico, conservarlo come opzione di deployment; il target on-demand resta disponibile.
+Proposed success criterion: evidence of improvement over the original model **on held-out multistep tasks in the same architecture**, with infrastructure errors under control and no substantial regressions on atomic skills. Live-web generalization is a separate goal. Establish a baseline before promising any percentage. If AXTree-only is equally effective and cheaper, keep it as a deployment option. The on-demand target remains available.
+<a name="14-workstreams-dipendenze-e-ordine-di-esecuzione"></a>
+## 14. Workstreams, dependencies, and execution order
 
-## 14. Workstreams, dipendenze e ordine di esecuzione
-
-| ID | Workstream | Dipendenze | Output |
+| ID | Workstream | Dependencies | Output |
 |---|---|---|---|
 | W0 | Freeze/inventory | — | manifest + branch v2 |
 | W1 | BrowserGym native obs/actions + screenshot tool | W0 | G1, unit/e2e tests |
-| W2 | MiniWoB esteso + WebShop + WebArena-Verified | W0; W1 per integrazione | G2, task manifests |
-| W3 | Mac benchmark e pool | W1; W2 per carico realistico | G3, scaling report |
+| W2 | Expanded MiniWoB + WebShop + WebArena-Verified | W0; W1 for integration | G2, task manifests |
+| W3 | Mac benchmark and pool | W1; W2 for realistic load | G3, scaling report |
 | W4 | Remote protocol | W1, W3 | G4, tunnel/e2e |
 | W5 | Baseline screening | W1, W2 | G5, train/eval splits |
 | W6 | Vast offers/sizing | W0; W3/W4 metrics | G6, approval request |
@@ -364,15 +364,15 @@ Success criterion proposto: evidenza di miglioramento rispetto al modello origin
 | W8 | GPU throughput | W7 | G8, cost profile |
 | W9 | Pilot RL + held-out eval | W5, W7, W8, approved budget | G9, report + checkpoint |
 
-W1/W2/W3 e preparazione W7 possono procedere in parallelo rispettando ownership; nessun lavoro duplicato o modifica simultanea degli stessi file senza coordinamento. Prima milestone locale: BrowserGym stock AXTree + screenshot on-demand, 3 famiglie storiche + nuove famiglie MiniWoB, WebShop Small smoke e Mac scaling. WebArena deploy in parallelo dopo inventory. Solo dopo passare a spesa cloud. Non aspettare una ottimizzazione completa del Mac per ottenere i primi risultati funzionali.
+W1/W2/W3 and W7 preparation may proceed in parallel while respecting ownership. Avoid duplicate work or simultaneous edits to the same files without coordination. First local milestone: stock BrowserGym AXTree + screenshots on demand, 3 historical families plus new MiniWoB families, a WebShop Small smoke test, and Mac scaling. Deploy WebArena in parallel after inventory. Move on to cloud spending only after that. Get initial functional results before fully optimizing the Mac.
+<a name="15-deliverables-obbligatori-e-reporting"></a>
+## 15. Required deliverables and reporting
 
-## 15. Deliverables obbligatori e reporting
-
-Nomi indicativi da adattare al repo:
+Proposed names to adapt to the repo:
 
 ```text
-SPEC_V2.md / README.md                 # architettura e setup
-configs/v2/{env,rollout,train}.yaml    # versionati
+SPEC_V2.md / README.md                 # architecture and setup
+configs/v2/{env,rollout,train}.yaml    # versioned
 manifests/{versions,tasks,splits}.json # provenance
 scripts/v2/bench_env_pool.py              # scaling
 scripts/eval_policy.py                 # paired eval
@@ -381,36 +381,36 @@ results/v2/{baseline,pilot,infra}/     # raw JSONL/CSV + summary
 runs/<run_id>/                        # configs, logs, checkpoints
 ```
 
-Per ogni episodio: run_id, policy checkpoint/hash, task ID, seed, split, group/rollout ID, action/observation timestamps, prompt/obs hash e trace sanitizzata, request IDs, tool action raw/parsed/executed, screenshot requested/captured/transferred/model-visible, visual/text tokens, raw reward, verifier version, terminated/truncated, error class, time breakdown. Immagini salvate come artefatti separati con hash, non nei log JSONL in base64. Non salvare segreti/PII. Versionare manifest, raw records e report; report giornaliero sintetico con next action e blocker. Aggiornare DIARY/TODO/STATUS senza cancellare la storia precedente.
+For each episode, record run_id, policy checkpoint/hash, task ID, seed, split, group/rollout ID, action/observation timestamps, prompt/obs hash and sanitized trace, request IDs, raw/parsed/executed tool action, whether the screenshot was requested/captured/transferred/visible to the model, visual/text tokens, raw reward, verifier version, terminated/truncated, error class, and time breakdown. Save images as separate artifacts with hashes and keep base64 images out of JSONL logs. Do not save secrets or PII. Version manifests, raw records, and reports. Write a short daily report with the next action and blockers. Update DIARY/TODO/STATUS without erasing earlier history.
 
-Definition of done: test automatici (parser, observation, screenshot gate, task adapter/reward, state isolation, lease lifecycle, loss mask, checkpoint reload), smoke e2e riproducibili, baseline/eval raw data, profiling e costo documentati. Ogni gate riportato PASS/FAIL/BLOCKED con evidenza, commit, comando e output path. Nessun risultato stimato presentato come misurato.
+Definition of done: automated tests (parser, observation, screenshot gate, task adapter/reward, state isolation, lease lifecycle, loss mask, and checkpoint reload), reproducible end-to-end smoke tests, raw baseline/evaluation data, and documented profiling and cost. Report each gate as PASS/FAIL/BLOCKED with evidence, commit, command, and output path. Label estimates as estimates.
+<a name="16-prime-istruzioni-eseguibili-per-il-coordinatore"></a>
+## 16. First actionable instructions for the coordinator
 
-## 16. Prime istruzioni eseguibili per il coordinatore
+1. Assign inventory/freeze and stock BrowserGym integration. Leave the live demo alone until the idle gate is met.
+2. Implement the AXTree + `get_screenshot()` contract and test that no images are sent automatically. Before working on complex sites, try the 3 historical tasks and verify native rewards.
+3. In parallel, inventory MiniWoB tasks, install WebShop Small, and verify the WebArena-Verified package. Choose a small-footprint read-only backend. No custom sites.
+4. Prepare a stock Mac benchmark, obtain approval to stop only the identified workloads, measure 1→8→16→32→48→64 contexts as stability allows, and optimize only measured bottlenecks.
+5. Validate isolation with the same seed/goal and distinct sessions. Prepare the remote protocol and a local smoke test.
+6. Run the original baseline with and without the screenshot tool, screening for pass@8 and reward variance. Freeze the splits and curriculum. Keep step40 for comparison.
+7. Present G0–G5 status, throughput, ready tasks, and a Vast shortlist with budget and risks to the project owner. Obtain approval before rental and the pilot.
+8. After approval, run a multimodal RL smoke test, compare GPU throughput and cost, run a 10–20 update pilot, and report and decide before proceeding.
+<a name="17-fonti-e-punti-ancora-da-verificare"></a>
+## 17. Sources and items still to verify
 
-1. Assegnare inventory/freeze e integrazione BrowserGym stock; non toccare la demo live senza idle gate.
-2. Implementare il contratto AXTree + `get_screenshot()` con test di assenza immagini automatiche. Prima dei siti complessi, provare i 3 task storici e verificare reward nativo.
-3. In parallelo, inventariare i task MiniWoB, installare WebShop Small e verificare il package WebArena-Verified; scegliere un backend read-only con footprint contenuto. Nessun sito custom.
-4. Preparare benchmark Mac stock, ottenere autorizzazione per fermare soltanto workload individuati, misurare 1→8→16→32→48→64 context secondo stabilità e ottimizzare soltanto bottleneck misurati.
-5. Validare isolamento con stesso seed/goal e sessioni distinte. Preparare protocollo remoto e smoke locale.
-6. Eseguire baseline originale con e senza tool screenshot, screening pass@8/varianza reward; congelare split e curriculum. Conservare step40 come confronto.
-7. Presentare al proprietario del progetto: stato gate G0–G5, throughput, task pronti, shortlist Vast con budget e rischi. Richiedere approvazione prima di rental e pilot.
-8. Dopo approvazione: smoke RL multimodale, confronto throughput/costo GPU, pilot 10–20 update, report e decisione prima di proseguire.
+Project context: DIARY.md (especially lines 42–90), STATUS.log (last lines 50–58), and user decisions from 24/11/2026. Historical results and numbers come from those logs and predate any new runs.
 
-## 17. Fonti e punti ancora da verificare
-
-Contesto di progetto: DIARY.md (soprattutto righe 42–90), STATUS.log (ultime righe 50–58), decisioni utente del 24/11/2026. I risultati e numeri storici derivano da quei log, non da nuove esecuzioni.
-
-Riferimenti upstream consultati il 24/11/2026:
+Upstream references consulted on 24/11/2026:
 - BrowserGym repository: https://github.com/ServiceNow/BrowserGym
 - BrowserGym action space: https://browsergym.readthedocs.io/latest/core/action_space.html
 - BrowserGym env implementation (observation extraction, validation, lifecycle): https://github.com/ServiceNow/BrowserGym/blob/main/browsergym/core/src/browsergym/core/env.py
 - BrowserGym WebArena-Verified integration: https://github.com/ServiceNow/BrowserGym/tree/main/browsergym/webarena_verified
 - WebArena-Verified: https://github.com/ServiceNow/webarena-verified
 - Environment control: https://servicenow.github.io/webarena-verified/1.1.1/environments/environment_control/
-- WebShop: https://github.com/princeton-nlp/WebShop (small setup, native scorer/session semantics da verificare nel pin)
+- WebShop: https://github.com/princeton-nlp/WebShop (small setup, verify native scorer/session semantics in the pinned version)
 - Playwright BrowserContext: https://playwright.dev/python/docs/api/class-browsercontext
 - Qwen3.5-0.8B: https://huggingface.co/Qwen/Qwen3.5-0.8B
 - veRL multi-turn tool loop: https://github.com/verl-project/verl/blob/main/verl/experimental/agent_loop/tool_agent_loop.py
 - Vast offer search: https://github.com/vast-ai/docs/blob/main/api-reference/openapi/yaml/search_offers.yaml
 
-**Limiti e decisioni proposte:** non è stato ispezionato il repository locale né eseguito alcun nuovo benchmark; le macchine e le offerte Vast non sono state interrogate. Le quote di curriculum, budget di turn/screenshot, soglie operative, numeri di task, configurazioni GPU e gate quantitativi sono valori iniziali proposti, da verificare e modificare esplicitamente sulla base delle misure. La scelta di BrowserGym stock come reference, una azione per decisione, vision encoder frozen e partenza da modello post-trained originale sono raccomandazioni tecniche, non risultati sperimentali. Compatibilità versioni, API esatte, RAM backend, reward isolation, overhead WAN e VRAM multimodale rimangono i principali blocker tecnici potenziali.
+**Limitations and proposed decisions:** the local repository was not inspected and no new benchmarks were run. The machines and Vast offers were not queried. Curriculum shares, turn/screenshot budgets, operating thresholds, task counts, GPU configurations, and quantitative gates are proposed starting values. Verify and explicitly revise them based on measurements. Stock BrowserGym as reference, one action per decision, a frozen vision encoder, and starting from the original post-trained model are technical recommendations. Version compatibility, exact APIs, backend RAM, reward isolation, WAN overhead, and multimodal VRAM remain the main potential technical blockers.

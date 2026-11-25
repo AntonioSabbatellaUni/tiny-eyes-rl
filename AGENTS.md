@@ -14,6 +14,7 @@ Done means: `ruff check .` and `pytest -q` pass (CI runs both on every PR).
 - Plan briefly, then code. Risky changes get a review by an agent that did not write them.
 
 ## What goes into git
+- Docs, comments and commit messages are in English.
 - Only code, the scripts actually needed, configs, short docs and `.md` result summaries.
 - Never: logs, raw results (`*.jsonl`, `*.csv`, GPU logs, trajectories, screenshots), weights, data dumps,
   one-off benchmark scripts. They stay in `runs/` or ignored `results/` locally; important raw data goes to a
