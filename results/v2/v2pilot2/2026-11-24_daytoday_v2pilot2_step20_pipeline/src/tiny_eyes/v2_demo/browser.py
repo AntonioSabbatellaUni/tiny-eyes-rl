@@ -1,0 +1,133 @@
+"""BrowserGym free-URL session: native OpenEndedTask + BrowserEnv with bid-based actions.
+
+The observation is BrowserGym's own flattened AXTree; actions go through the native
+HighLevelActionSet restricted to the ``bid`` subset, exactly as in the v2 training screen.
+Screenshots are only read when the caller asks (``screenshot_png``).
+"""
+from __future__ import annotations
+
+import glob
+import io
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class Observation:
+    url: str
+    title: str
+    tree: str  # the token-budgeted tree the model sees (tiny_eyes.v2_obs)
+    error: str
+    index: Any = None  # ObsIndex: full texts for read_element / find_text
+
+    @property
+    def ax_lines(self) -> int:
+        return self.tree.count("\n") + 1 if self.tree else 0
+
+
+def find_chromium() -> str | None:
+    """Explicit Chromium for Playwright (e.g. the cached build on the M5), else None.
+
+    Playwright 1.44 pins chromium-1117, which is not installed here; an existing newer
+    build works with it when passed explicitly. ``V2_CHROMIUM_PATH`` overrides the search.
+    """
+    if os.environ.get("V2_CHROMIUM_PATH"):
+        return os.environ["V2_CHROMIUM_PATH"]
+    cache = Path.home() / "Library" / "Caches" / "ms-playwright"
+    if not cache.exists():
+        return None
+    candidates = sorted(glob.glob(str(cache / "chromium-*" / "chrome-mac*" /
+                                      "Google Chrome for Testing.app" / "Contents" / "MacOS" /
+                                      "Google Chrome for Testing")),
+                        key=lambda p: int(p.split("chromium-")[1].split(os.sep)[0]))
+    return candidates[-1] if candidates else None
+
+
+class BrowserSession:
+    """Owns one Playwright browser through BrowserGym. Use from a single thread."""
+
+    def __init__(self, start_url: str, goal: str, *, chromium_path: str | None = None,
+                 headless: bool = True, viewport: dict | None = None):
+        from browsergym.core.action.highlevel import HighLevelActionSet
+        from browsergym.core.env import BrowserEnv
+        from browsergym.core.task import OpenEndedTask
+
+        self.actions = HighLevelActionSet(subsets=["bid"], strict=True, multiaction=False)
+        if chromium_path:
+            ensure_playwright_alias(chromium_path)
+        pw_kwargs = {"executable_path": chromium_path} if chromium_path else {}
+        self.env = BrowserEnv(task_entrypoint=OpenEndedTask,
+                              task_kwargs={"start_url": start_url, "goal": goal},
+                              headless=headless, viewport=viewport,
+                              pw_chromium_kwargs=pw_kwargs,
+                              action_mapping=self.actions.to_python_code)
+        self._obs, _ = self.env.reset(seed=0)
+
+    def observe(self) -> Observation:
+        from tiny_eyes.v2_obs import compress_browsergym_obs
+
+        out = compress_browsergym_obs(self._obs)
+        return Observation(url=self._obs["url"], title=self._title(), tree=out.text,
+                           error=self._obs["last_action_error"], index=out.index)
+
+    def step(self, action: str) -> Observation:
+        self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)
+        return self.observe()
+
+    def screenshot_png(self) -> bytes:
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def probe(self) -> dict:
+        """Post-hoc facts for the record. MiniWoB pages expose WOB_REWARD_GLOBAL when scored."""
+        try:
+            reward = self.env.page.evaluate(
+                "typeof WOB_REWARD_GLOBAL !== 'undefined' ? WOB_REWARD_GLOBAL : null")
+        except Exception:
+            reward = None
+        return {"url": self._obs["url"], "title": self._title(), "wob_reward": reward}
+
+    def _title(self) -> str:
+        try:
+            return self.env.page.title()
+        except Exception:
+            return ""
+
+    def close(self) -> None:
+        self.env.close()
+
+
+def ensure_playwright_alias(chromium_path: str, root: str | Path = "runs/v2-demo/pw-browsers") -> str:
+    """Make BrowserGym's internal Chat browser launchable from a newer cached Chromium.
+
+    BrowserEnv opens a second browser (the chat window) with Playwright's pinned revision and
+    does not forward pw_chromium_kwargs. This creates the expected chromium-<rev>/chrome-mac/
+    Chromium.app layout as symlinks to the given build and points PLAYWRIGHT_BROWSERS_PATH at it.
+    """
+    import json
+
+    import playwright
+
+    app = Path(chromium_path).resolve().parents[2]  # .../Google Chrome for Testing.app
+    browsers = json.loads((Path(playwright.__file__).parent / "driver" / "package" /
+                           "browsers.json").read_text())
+    revision = next(b["revision"] for b in browsers["browsers"] if b["name"] == "chromium")
+    base = Path(root).resolve() / f"chromium-{revision}"
+    bundle = base / "chrome-mac" / "Chromium.app"
+    (bundle / "Contents" / "MacOS").mkdir(parents=True, exist_ok=True)
+    for link, target in [(bundle / "Contents" / "Frameworks", app / "Contents" / "Frameworks"),
+                         (bundle / "Contents" / "MacOS" / "Chromium",
+                          app / "Contents" / "MacOS" / app.stem)]:
+        if not link.exists() and not link.is_symlink():
+            link.symlink_to(target)
+    if not (bundle / "Contents" / "Info.plist").exists():
+        (bundle / "Contents" / "Info.plist").write_bytes((app / "Contents" / "Info.plist").read_bytes())
+    for marker in ("INSTALLATION_COMPLETE", "DEPENDENCIES_VALIDATED"):
+        (base / marker).touch()
+    os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(Path(root).resolve())
+    return str(Path(root).resolve())
