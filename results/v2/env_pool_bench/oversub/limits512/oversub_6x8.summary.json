@@ -1,0 +1,160 @@
+Exception in thread Thread-8 (worker):
+Exception in thread Thread-9 (worker):
+Traceback (most recent call last):
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 109, in worker
+    status, body, ms = cli.call("POST", "/leases", {
+                       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+        "rollout_id": f"bench-{tid}-{episode}", "request_id": uuid.uuid4().hex[:32]})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 57, in call
+    resp = self.conn.getresponse()
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 1478, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+Traceback (most recent call last):
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 109, in worker
+    status, body, ms = cli.call("POST", "/leases", {
+                       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+        "rollout_id": f"bench-{tid}-{episode}", "request_id": uuid.uuid4().hex[:32]})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 57, in call
+    resp = self.conn.getresponse()
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 1478, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+Exception in thread Thread-33 (worker):
+Traceback (most recent call last):
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 109, in worker
+    status, body, ms = cli.call("POST", "/leases", {
+                       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+        "rollout_id": f"bench-{tid}-{episode}", "request_id": uuid.uuid4().hex[:32]})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 57, in call
+    resp = self.conn.getresponse()
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 1478, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+Exception in thread Thread-26 (worker):
+http.client.RemoteDisconnected: Remote end closed connection without response
+Traceback (most recent call last):
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1082, in _bootstrap_inner
+    self._context.run(self.run)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/threading.py", line 1024, in run
+    self._target(*self._args, **self._kwargs)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 109, in worker
+    status, body, ms = cli.call("POST", "/leases", {
+                       ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+        "rollout_id": f"bench-{tid}-{episode}", "request_id": uuid.uuid4().hex[:32]})
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/antonio/tey-env-server/bench_env_pool.py", line 57, in call
+    resp = self.conn.getresponse()
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 1478, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 343, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "/nix/store/6zv18g8w1fz6akb6162falx979ygy420-python3-3.14.7/lib/python3.14/http/client.py", line 312, in _read_status
+    raise RemoteDisconnected("Remote end closed connection without"
+                             " response")
+http.client.RemoteDisconnected: Remote end closed connection without response
+{
+  "contexts": 48,
+  "duration_s": 90.0,
+  "warmup_s": 15.0,
+  "steps_per_s": 0.17,
+  "episodes": 0,
+  "ops": {
+    "acquire": {
+      "n": 9,
+      "ok": 9,
+      "p50_ms": 42.7,
+      "p95_ms": 43.9,
+      "p99_ms": 43.9,
+      "mean_ms": 42.7
+    },
+    "reset": {
+      "n": 29,
+      "ok": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "mean_ms": null
+    },
+    "step": {
+      "n": 15,
+      "ok": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "mean_ms": null
+    },
+    "screenshot": {
+      "n": 0,
+      "ok": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "p99_ms": null,
+      "mean_ms": null
+    },
+    "release": {
+      "n": 21,
+      "ok": 21,
+      "p50_ms": 60043.0,
+      "p95_ms": 60046.1,
+      "p99_ms": 60047.9,
+      "mean_ms": 60043.4
+    }
+  },
+  "error_classes": {
+    "reset:infra_error": 29,
+    "step:infra_error": 15
+  },
+  "resets_per_s": 0.0,
+  "infra_error_rate": 0.59459,
+  "action_error_rate": 0.0,
+  "pool_exhausted": 0,
+  "stale_observation": 0,
+  "calls": 74,
+  "mean_reward_per_step": null
+}

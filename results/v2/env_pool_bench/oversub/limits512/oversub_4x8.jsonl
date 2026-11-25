@@ -1,0 +1,845 @@
+{"thread": 0, "op": "acquire", "ms": 10.503502911888063, "status": 200, "cls": null, "t": 0.011}
+{"thread": 2, "op": "acquire", "ms": 10.737117961980402, "status": 200, "cls": null, "t": 0.012}
+{"thread": 3, "op": "acquire", "ms": 12.805300997570157, "status": 200, "cls": null, "t": 0.015}
+{"thread": 4, "op": "acquire", "ms": 14.628019067458808, "status": 200, "cls": null, "t": 0.017}
+{"thread": 5, "op": "acquire", "ms": 14.656387036666274, "status": 200, "cls": null, "t": 0.017}
+{"thread": 1, "op": "acquire", "ms": 16.819475102238357, "status": 200, "cls": null, "t": 0.018}
+{"thread": 17, "op": "acquire", "ms": 10.881972033530474, "status": 200, "cls": null, "t": 0.019}
+{"thread": 7, "op": "acquire", "ms": 18.08195491321385, "status": 200, "cls": null, "t": 0.021}
+{"thread": 19, "op": "acquire", "ms": 11.688222060911357, "status": 200, "cls": null, "t": 0.021}
+{"thread": 8, "op": "acquire", "ms": 18.500196048989892, "status": 200, "cls": null, "t": 0.022}
+{"thread": 20, "op": "acquire", "ms": 12.703767977654934, "status": 200, "cls": null, "t": 0.023}
+{"thread": 14, "op": "acquire", "ms": 19.743841025047004, "status": 200, "cls": null, "t": 0.025}
+{"thread": 27, "op": "acquire", "ms": 10.941768996417522, "status": 200, "cls": null, "t": 0.028}
+{"thread": 26, "op": "acquire", "ms": 12.618659995496273, "status": 200, "cls": null, "t": 0.028}
+{"thread": 31, "op": "acquire", "ms": 9.628330008126795, "status": 200, "cls": null, "t": 0.029}
+{"thread": 0, "op": "reset", "ms": 423.41454792767763, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 0.436}
+{"thread": 19, "op": "reset", "ms": 418.88056008610874, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 0.44}
+{"thread": 8, "op": "reset", "ms": 651.2472900794819, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 0.673}
+{"thread": 2, "op": "reset", "ms": 663.2918240502477, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 0.676}
+{"thread": 20, "op": "reset", "ms": 868.4367560781538, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 0.892}
+{"thread": 3, "op": "reset", "ms": 879.4773479457945, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 0.894}
+{"thread": 30, "op": "acquire", "ms": 1055.7904720772058, "status": 200, "cls": null, "t": 1.075}
+{"thread": 28, "op": "acquire", "ms": 1058.1148630008101, "status": 200, "cls": null, "t": 1.076}
+{"thread": 25, "op": "acquire", "ms": 1060.064323944971, "status": 200, "cls": null, "t": 1.076}
+{"thread": 15, "op": "acquire", "ms": 1072.4958670325577, "status": 200, "cls": null, "t": 1.078}
+{"thread": 24, "op": "acquire", "ms": 1062.9048489499837, "status": 200, "cls": null, "t": 1.078}
+{"thread": 16, "op": "acquire", "ms": 1077.3344850167632, "status": 200, "cls": null, "t": 1.084}
+{"thread": 13, "op": "acquire", "ms": 1079.6918789856136, "status": 200, "cls": null, "t": 1.085}
+{"thread": 1, "op": "reset", "ms": 1121.7168810544536, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 1.14}
+{"thread": 14, "op": "reset", "ms": 1118.3604809921235, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 1.143}
+{"thread": 10, "op": "acquire", "ms": 1277.9569779522717, "status": 200, "cls": null, "t": 1.282}
+{"thread": 29, "op": "acquire", "ms": 1264.4627350382507, "status": 200, "cls": null, "t": 1.283}
+{"thread": 11, "op": "acquire", "ms": 1279.919093940407, "status": 200, "cls": null, "t": 1.284}
+{"thread": 21, "op": "acquire", "ms": 1274.3720090948045, "status": 200, "cls": null, "t": 1.285}
+{"thread": 22, "op": "acquire", "ms": 1273.1982799014077, "status": 200, "cls": null, "t": 1.286}
+{"thread": 18, "op": "acquire", "ms": 1278.4022149862722, "status": 200, "cls": null, "t": 1.287}
+{"thread": 9, "op": "acquire", "ms": 1285.5667730327696, "status": 200, "cls": null, "t": 1.289}
+{"thread": 26, "op": "reset", "ms": 1415.0347189279273, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 1.443}
+{"thread": 6, "op": "acquire", "ms": 1490.0792270200327, "status": 200, "cls": null, "t": 1.493}
+{"thread": 12, "op": "acquire", "ms": 1489.5365389529616, "status": 200, "cls": null, "t": 1.494}
+{"thread": 17, "op": "reset", "ms": 1474.919724976644, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 1.494}
+{"thread": 28, "op": "reset", "ms": 429.4715030118823, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 1.505}
+{"thread": 23, "op": "acquire", "ms": 1492.5149960909039, "status": 200, "cls": null, "t": 1.506}
+{"thread": 11, "op": "reset", "ms": 366.456427029334, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 1.651}
+{"thread": 27, "op": "reset", "ms": 1762.1722240000963, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 1.79}
+{"thread": 4, "op": "reset", "ms": 1798.4842889709398, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 1.815}
+{"thread": 25, "op": "reset", "ms": 781.0928969411179, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 1.857}
+{"thread": 21, "op": "reset", "ms": 759.1390439774841, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 2.045}
+{"thread": 31, "op": "reset", "ms": 2132.9494869569317, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 2.162}
+{"thread": 24, "op": "reset", "ms": 1168.8930480740964, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 2.247}
+{"thread": 5, "op": "reset", "ms": 2246.791654964909, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 2.265}
+{"thread": 22, "op": "reset", "ms": 1052.5239260168746, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 2.338}
+{"thread": 15, "op": "reset", "ms": 1426.5279890969396, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 2.504}
+{"thread": 7, "op": "reset", "ms": 2534.457379952073, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 2.555}
+{"thread": 18, "op": "reset", "ms": 1331.764004076831, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 2.619}
+{"thread": 8, "op": "release", "ms": 2032.829653006047, "status": 200, "cls": null, "t": 2.706}
+{"thread": 20, "op": "release", "ms": 1820.6132740015164, "status": 200, "cls": null, "t": 2.712}
+{"thread": 8, "op": "acquire", "ms": 42.671822011470795, "status": 200, "cls": null, "t": 2.749}
+{"thread": 20, "op": "acquire", "ms": 41.94221296347678, "status": 200, "cls": null, "t": 2.754}
+{"thread": 16, "op": "reset", "ms": 1695.9728380898014, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 2.78}
+{"thread": 9, "op": "reset", "ms": 1585.0070040905848, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 2.874}
+{"thread": 30, "op": "reset", "ms": 1881.015075952746, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 2.956}
+{"thread": 26, "op": "release", "ms": 1559.9152370123193, "status": 200, "cls": null, "t": 3.003}
+{"thread": 13, "op": "reset", "ms": 1941.7129829525948, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 3.026}
+{"thread": 26, "op": "acquire", "ms": 43.88415301218629, "status": 200, "cls": null, "t": 3.047}
+{"thread": 6, "op": "reset", "ms": 1725.3799568861723, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 3.218}
+{"thread": 10, "op": "reset", "ms": 2034.316848963499, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 3.316}
+{"thread": 8, "op": "reset", "ms": 628.0490809585899, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 3.377}
+{"thread": 20, "op": "reset", "ms": 835.0265210028738, "status": 503, "cls": "infra_error", "task": "miniwob.click-link", "t": 3.589}
+{"thread": 29, "op": "reset", "ms": 2313.5688779875636, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "t": 3.596}
+{"thread": 30, "op": "release", "ms": 716.766395024024, "status": 200, "cls": null, "t": 3.673}
+{"thread": 24, "op": "release", "ms": 1445.7993699470535, "status": 200, "cls": null, "t": 3.693}
+{"thread": 10, "op": "step", "ms": 377.5787299964577, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 3.694}
+{"thread": 28, "op": "step", "ms": 2188.8353279791772, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "reward": null, "t": 3.694}
+{"thread": 25, "op": "step", "ms": 1837.1924039674923, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "reward": null, "t": 3.694}
+{"thread": 13, "op": "release", "ms": 668.1013470515609, "status": 200, "cls": null, "t": 3.694}
+{"thread": 16, "op": "step", "ms": 914.5576930604875, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 3.695}
+{"thread": 15, "op": "release", "ms": 1190.742564969696, "status": 200, "cls": null, "t": 3.695}
+{"thread": 30, "op": "acquire", "ms": 40.99128406960517, "status": 200, "cls": null, "t": 3.714}
+{"thread": 24, "op": "acquire", "ms": 42.0757420361042, "status": 200, "cls": null, "t": 3.735}
+{"thread": 29, "op": "acquire", "ms": 42.0607989653945, "status": 200, "cls": null, "t": 3.735}
+{"thread": 15, "op": "acquire", "ms": 42.088094050996006, "status": 200, "cls": null, "t": 3.737}
+{"thread": 28, "op": "release", "ms": 43.245446984656155, "status": 200, "cls": null, "t": 3.737}
+{"thread": 13, "op": "acquire", "ms": 42.98456304240972, "status": 200, "cls": null, "t": 3.738}
+{"thread": 16, "op": "release", "ms": 47.28776100091636, "status": 200, "cls": null, "t": 3.742}
+{"thread": 25, "op": "release", "ms": 48.66623994894326, "status": 200, "cls": null, "t": 3.743}
+{"thread": 10, "op": "release", "ms": 49.244208028540015, "status": 200, "cls": null, "t": 3.743}
+{"thread": 28, "op": "acquire", "ms": 46.70712898951024, "status": 200, "cls": null, "t": 3.784}
+{"thread": 16, "op": "acquire", "ms": 42.70540806464851, "status": 200, "cls": null, "t": 3.785}
+{"thread": 10, "op": "acquire", "ms": 41.88633803278208, "status": 200, "cls": null, "t": 3.785}
+{"thread": 25, "op": "acquire", "ms": 42.864012997597456, "status": 200, "cls": null, "t": 3.786}
+{"thread": 14, "op": "step", "ms": 2806.232944014482, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 3.949}
+{"thread": 8, "op": "release", "ms": 572.2948210313916, "status": 200, "cls": null, "t": 3.95}
+{"thread": 19, "op": "step", "ms": 3509.3631339259446, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "reward": null, "t": 3.95}
+{"thread": 27, "op": "step", "ms": 2159.8910819739103, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 3.95}
+{"thread": 26, "op": "reset", "ms": 903.2058999873698, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 3.951}
+{"thread": 31, "op": "step", "ms": 1788.7551569147035, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 3.951}
+{"thread": 20, "op": "acquire", "ms": 43.3242799481377, "status": 200, "cls": null, "t": 3.993}
+{"thread": 8, "op": "acquire", "ms": 44.26316998433322, "status": 200, "cls": null, "t": 3.994}
+{"thread": 0, "op": "step", "ms": 3612.179616931826, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 4.048}
+{"thread": 24, "op": "reset", "ms": 343.73436495661736, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 4.079}
+{"thread": 2, "op": "step", "ms": 3533.090943004936, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 4.209}
+{"thread": 14, "op": "release", "ms": 274.6963209938258, "status": 200, "cls": null, "t": 4.224}
+{"thread": 31, "op": "release", "ms": 277.0017540315166, "status": 200, "cls": null, "t": 4.228}
+{"thread": 27, "op": "release", "ms": 277.9268060112372, "status": 200, "cls": null, "t": 4.228}
+{"thread": 30, "op": "reset", "ms": 514.1211249865592, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 4.228}
+{"thread": 19, "op": "release", "ms": 279.0892409393564, "status": 200, "cls": null, "t": 4.229}
+{"thread": 14, "op": "acquire", "ms": 41.96453094482422, "status": 200, "cls": null, "t": 4.266}
+{"thread": 31, "op": "acquire", "ms": 42.906765011139214, "status": 200, "cls": null, "t": 4.271}
+{"thread": 27, "op": "acquire", "ms": 43.723138980567455, "status": 200, "cls": null, "t": 4.272}
+{"thread": 19, "op": "acquire", "ms": 43.189747957512736, "status": 200, "cls": null, "t": 4.272}
+{"thread": 29, "op": "reset", "ms": 576.4623730210587, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 4.312}
+{"thread": 3, "op": "step", "ms": 3418.5881809098646, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 4.313}
+{"thread": 2, "op": "release", "ms": 167.971147922799, "status": 200, "cls": null, "t": 4.377}
+{"thread": 2, "op": "acquire", "ms": 41.94981197360903, "status": 200, "cls": null, "t": 4.419}
+{"thread": 20, "op": "reset", "ms": 554.6982319792733, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 4.548}
+{"thread": 1, "op": "step", "ms": 3431.019542971626, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 4.571}
+{"thread": 15, "op": "reset", "ms": 849.8235309962183, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 4.587}
+{"thread": 17, "op": "step", "ms": 3191.049530985765, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 4.685}
+{"thread": 8, "op": "reset", "ms": 801.8917120061815, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 4.796}
+{"thread": 4, "op": "step", "ms": 2999.86426893156, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 4.815}
+{"thread": 13, "op": "reset", "ms": 1106.5116819227114, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 4.844}
+{"thread": 2, "op": "reset", "ms": 665.6453629257157, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 5.085}
+{"thread": 14, "op": "reset", "ms": 844.9398400261998, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 5.111}
+{"thread": 28, "op": "reset", "ms": 1340.0091390358284, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 5.124}
+{"thread": 5, "op": "step", "ms": 2999.6355929179117, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 5.264}
+{"thread": 31, "op": "reset", "ms": 1099.904312985018, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 5.371}
+{"thread": 16, "op": "reset", "ms": 1598.024144070223, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 5.383}
+{"thread": 7, "op": "step", "ms": 2878.707189927809, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 5.434}
+{"thread": 0, "op": "step", "ms": 1565.9575819736347, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 5.614}
+{"thread": 3, "op": "step", "ms": 1391.8248240370303, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 5.705}
+{"thread": 7, "op": "release", "ms": 275.21614904981107, "status": 200, "cls": null, "t": 5.71}
+{"thread": 0, "op": "release", "ms": 105.2633160725236, "status": 200, "cls": null, "t": 5.72}
+{"thread": 7, "op": "acquire", "ms": 42.4552500480786, "status": 200, "cls": null, "t": 5.752}
+{"thread": 0, "op": "acquire", "ms": 42.29020304046571, "status": 200, "cls": null, "t": 5.762}
+{"thread": 1, "op": "step", "ms": 1241.7884360766038, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 5.813}
+{"thread": 3, "op": "release", "ms": 114.09795307554305, "status": 200, "cls": null, "t": 5.819}
+{"thread": 3, "op": "acquire", "ms": 41.94294800981879, "status": 200, "cls": null, "t": 5.861}
+{"thread": 7, "op": "reset", "ms": 267.77620997745544, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 6.02}
+{"thread": 0, "op": "reset", "ms": 466.9484189944342, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 6.229}
+{"thread": 1, "op": "release", "ms": 420.79683288466185, "status": 200, "cls": null, "t": 6.234}
+{"thread": 1, "op": "acquire", "ms": 42.23166895098984, "status": 200, "cls": null, "t": 6.276}
+{"thread": 3, "op": "reset", "ms": 571.6588939540088, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 6.433}
+{"thread": 17, "op": "step", "ms": 1902.8912920039147, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 6.588}
+{"thread": 1, "op": "reset", "ms": 548.3533680671826, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 6.825}
+{"thread": 4, "op": "step", "ms": 2094.914632034488, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 6.91}
+{"thread": 2, "op": "step", "ms": 1910.8986720675603, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 6.996}
+{"thread": 5, "op": "step", "ms": 1819.7415220784023, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 7.084}
+{"thread": 4, "op": "release", "ms": 771.3642190210521, "status": 200, "cls": null, "t": 7.682}
+{"thread": 2, "op": "release", "ms": 695.9679890424013, "status": 200, "cls": null, "t": 7.692}
+{"thread": 4, "op": "acquire", "ms": 43.10332494787872, "status": 200, "cls": null, "t": 7.725}
+{"thread": 2, "op": "acquire", "ms": 45.0374239590019, "status": 200, "cls": null, "t": 7.738}
+{"thread": 7, "op": "step", "ms": 1813.412346993573, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 7.834}
+{"thread": 0, "op": "step", "ms": 1696.3149070506915, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 7.926}
+{"thread": 3, "op": "step", "ms": 1581.807950977236, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 8.015}
+{"thread": 17, "op": "step", "ms": 1519.0485210623592, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 8.107}
+{"thread": 4, "op": "reset", "ms": 603.0479590408504, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 8.328}
+{"thread": 2, "op": "reset", "ms": 801.5723360003904, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 8.539}
+{"thread": 3, "op": "release", "ms": 598.1473439605907, "status": 200, "cls": null, "t": 8.613}
+{"thread": 3, "op": "acquire", "ms": 41.90636903513223, "status": 200, "cls": null, "t": 8.655}
+{"thread": 1, "op": "step", "ms": 1922.8257880313322, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 8.748}
+{"thread": 5, "op": "step", "ms": 1788.903262000531, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 8.873}
+{"thread": 3, "op": "reset", "ms": 434.1871290234849, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 9.089}
+{"thread": 7, "op": "step", "ms": 1943.905989988707, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 9.778}
+{"thread": 0, "op": "step", "ms": 1939.788411022164, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 9.866}
+{"thread": 17, "op": "step", "ms": 1855.0343239912763, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 9.963}
+{"thread": 4, "op": "step", "ms": 1721.5940370224416, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 10.05}
+{"thread": 2, "op": "step", "ms": 1606.9185439264402, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 10.146}
+{"thread": 0, "op": "release", "ms": 305.97839097026736, "status": 200, "cls": null, "t": 10.172}
+{"thread": 4, "op": "release", "ms": 156.0011050896719, "status": 200, "cls": null, "t": 10.206}
+{"thread": 0, "op": "acquire", "ms": 41.11998702865094, "status": 200, "cls": null, "t": 10.213}
+{"thread": 4, "op": "acquire", "ms": 42.43805899750441, "status": 200, "cls": null, "t": 10.249}
+{"thread": 1, "op": "step", "ms": 1559.439954929985, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 10.308}
+{"thread": 19, "op": "reset", "ms": 6137.851029983722, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "t": 10.41}
+{"thread": 5, "op": "step", "ms": 1574.2979010101408, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 10.448}
+{"thread": 3, "op": "step", "ms": 1454.639763920568, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 10.544}
+{"thread": 27, "op": "reset", "ms": 6378.032863023691, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 10.65}
+{"thread": 0, "op": "reset", "ms": 592.990578035824, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 10.806}
+{"thread": 27, "op": "release", "ms": 652.391119976528, "status": 200, "cls": null, "t": 11.303}
+{"thread": 19, "op": "acquire", "ms": 42.265460011549294, "status": 200, "cls": null, "t": 11.336}
+{"thread": 27, "op": "acquire", "ms": 42.4076960189268, "status": 200, "cls": null, "t": 11.345}
+{"thread": 26, "op": "step", "ms": 7446.8018469633535, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 11.398}
+{"thread": 30, "op": "step", "ms": 7262.813925975934, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 11.491}
+{"thread": 19, "op": "reset", "ms": 388.896994991228, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 11.725}
+{"thread": 27, "op": "reset", "ms": 579.8864630050957, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 11.925}
+{"thread": 30, "op": "release", "ms": 462.82422402873635, "status": 200, "cls": null, "t": 11.954}
+{"thread": 30, "op": "acquire", "ms": 43.25969598721713, "status": 200, "cls": null, "t": 11.998}
+{"thread": 20, "op": "step", "ms": 7506.629431038164, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 12.055}
+{"thread": 8, "op": "step", "ms": 7390.438386006281, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 12.187}
+{"thread": 14, "op": "step", "ms": 7177.909256075509, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 12.289}
+{"thread": 31, "op": "step", "ms": 7039.348518941551, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 12.41}
+{"thread": 30, "op": "reset", "ms": 610.6822980800644, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 12.608}
+{"thread": 26, "op": "step", "ms": 1986.152504105121, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 13.384}
+{"thread": 19, "op": "step", "ms": 1749.9241719488055, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 1.0, "t": 13.475}
+{"thread": 27, "op": "step", "ms": 1647.7825969923288, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 13.573}
+{"thread": 19, "op": "release", "ms": 128.87695198878646, "status": 200, "cls": null, "t": 13.604}
+{"thread": 27, "op": "release", "ms": 46.82360996957868, "status": 200, "cls": null, "t": 13.62}
+{"thread": 19, "op": "acquire", "ms": 41.65957705117762, "status": 200, "cls": null, "t": 13.646}
+{"thread": 27, "op": "acquire", "ms": 42.90017101448029, "status": 200, "cls": null, "t": 13.663}
+{"thread": 20, "op": "step", "ms": 1620.7795119844377, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 13.676}
+{"thread": 19, "op": "reset", "ms": 325.26297599542886, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 13.971}
+{"thread": 27, "op": "reset", "ms": 520.7049020100385, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 14.184}
+{"thread": 8, "op": "step", "ms": 2598.3358119847253, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 14.785}
+{"thread": 14, "op": "step", "ms": 2582.664412097074, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 14.872}
+{"thread": 31, "op": "step", "ms": 2698.921683942899, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 15.11}
+{"thread": 30, "op": "step", "ms": 2595.8718969486654, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 1.0, "t": 15.204}
+{"thread": 26, "op": "step", "ms": 1936.8280260823667, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 15.321}
+{"thread": 31, "op": "release", "ms": 216.58888494130224, "status": 200, "cls": null, "t": 15.326}
+{"thread": 30, "op": "release", "ms": 128.87600203976035, "status": 200, "cls": null, "t": 15.333}
+{"thread": 31, "op": "acquire", "ms": 41.878196061588824, "status": 200, "cls": null, "t": 15.368}
+{"thread": 30, "op": "acquire", "ms": 41.47270799148828, "status": 200, "cls": null, "t": 15.375}
+{"thread": 20, "op": "step", "ms": 1707.4333560885862, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 15.383}
+{"thread": 31, "op": "reset", "ms": 338.84584507904947, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 15.707}
+{"thread": 30, "op": "reset", "ms": 540.7438889378682, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 15.916}
+{"thread": 19, "op": "step", "ms": 2559.708423912525, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 16.531}
+{"thread": 27, "op": "step", "ms": 2512.307911994867, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 16.696}
+{"thread": 8, "op": "step", "ms": 2002.3940739920363, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 16.788}
+{"thread": 14, "op": "step", "ms": 2005.7926250156015, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 16.878}
+{"thread": 26, "op": "step", "ms": 1648.0095470324159, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 16.969}
+{"thread": 8, "op": "release", "ms": 741.2825779756531, "status": 200, "cls": null, "t": 17.529}
+{"thread": 8, "op": "acquire", "ms": 46.9953001011163, "status": 200, "cls": null, "t": 17.576}
+{"thread": 20, "op": "step", "ms": 2278.275685966946, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 17.662}
+{"thread": 31, "op": "step", "ms": 2085.967237013392, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 17.793}
+{"thread": 30, "op": "step", "ms": 1966.4956340566278, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 17.883}
+{"thread": 19, "op": "step", "ms": 1445.8496159641072, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 17.977}
+{"thread": 8, "op": "reset", "ms": 612.0468159206212, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 18.189}
+{"thread": 27, "op": "step", "ms": 2670.989866950549, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 19.368}
+{"thread": 14, "op": "step", "ms": 2620.3415020136163, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 19.499}
+{"thread": 26, "op": "step", "ms": 2615.8529560780153, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 19.585}
+{"thread": 20, "op": "step", "ms": 2072.3732670303434, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 19.734}
+{"thread": 31, "op": "step", "ms": 2069.0301209688187, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 19.863}
+{"thread": 30, "op": "step", "ms": 2072.3394559463486, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 19.955}
+{"thread": 19, "op": "step", "ms": 2074.775029090233, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 20.052}
+{"thread": 31, "op": "release", "ms": 278.3026249380782, "status": 200, "cls": null, "t": 20.141}
+{"thread": 31, "op": "acquire", "ms": 43.42634999193251, "status": 200, "cls": null, "t": 20.185}
+{"thread": 8, "op": "step", "ms": 2068.851838936098, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 20.258}
+{"thread": 31, "op": "reset", "ms": 337.0044940384105, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 20.522}
+{"thread": 27, "op": "step", "ms": 1754.0363849839196, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 21.122}
+{"thread": 14, "op": "step", "ms": 1711.0427889274433, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 21.21}
+{"thread": 26, "op": "step", "ms": 1826.626127003692, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 21.412}
+{"thread": 20, "op": "step", "ms": 1760.3525990853086, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 21.495}
+{"thread": 30, "op": "step", "ms": 1634.058917989023, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 21.59}
+{"thread": 19, "op": "step", "ms": 1626.8014429369941, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 21.679}
+{"thread": 8, "op": "step", "ms": 2113.5725380154327, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 22.371}
+{"thread": 31, "op": "step", "ms": 2519.6935809217393, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 23.042}
+{"thread": 27, "op": "step", "ms": 2010.2854080032557, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 23.132}
+{"thread": 14, "op": "step", "ms": 2010.8892400749028, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 23.221}
+{"thread": 26, "op": "step", "ms": 1921.9445930793881, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 23.334}
+{"thread": 31, "op": "release", "ms": 309.27880690433085, "status": 200, "cls": null, "t": 23.351}
+{"thread": 31, "op": "acquire", "ms": 42.42000402882695, "status": 200, "cls": null, "t": 23.394}
+{"thread": 20, "op": "step", "ms": 2466.8552699731663, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 23.962}
+{"thread": 30, "op": "step", "ms": 2506.026406073943, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 24.096}
+{"thread": 19, "op": "step", "ms": 2505.839462042786, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 24.185}
+{"thread": 31, "op": "reset", "ms": 1021.2937529431656, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 24.415}
+{"thread": 8, "op": "step", "ms": 2691.4837639778852, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 25.063}
+{"thread": 27, "op": "step", "ms": 2056.8731050007045, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 25.189}
+{"thread": 14, "op": "step", "ms": 2103.8543860195205, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 25.325}
+{"thread": 26, "op": "step", "ms": 2599.5477729011327, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 25.934}
+{"thread": 14, "op": "release", "ms": 1122.0724559389055, "status": 200, "cls": null, "t": 26.447}
+{"thread": 26, "op": "release", "ms": 530.393500928767, "status": 200, "cls": null, "t": 26.464}
+{"thread": 14, "op": "acquire", "ms": 42.43882396258414, "status": 200, "cls": null, "t": 26.49}
+{"thread": 26, "op": "acquire", "ms": 41.376820066943765, "status": 200, "cls": null, "t": 26.506}
+{"thread": 20, "op": "step", "ms": 2557.612217962742, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 26.519}
+{"thread": 30, "op": "step", "ms": 2551.0510619496927, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 26.647}
+{"thread": 19, "op": "step", "ms": 2546.4921530801803, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 26.732}
+{"thread": 31, "op": "step", "ms": 2411.059360951185, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 26.826}
+{"thread": 8, "op": "step", "ms": 1810.1469670655206, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 26.873}
+{"thread": 14, "op": "reset", "ms": 623.1319679645821, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 27.113}
+{"thread": 26, "op": "reset", "ms": 833.0217649927363, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 27.339}
+{"thread": 20, "op": "release", "ms": 831.4043609425426, "status": 200, "cls": null, "t": 27.351}
+{"thread": 20, "op": "acquire", "ms": 42.17989603057504, "status": 200, "cls": null, "t": 27.393}
+{"thread": 31, "op": "release", "ms": 593.6995649244636, "status": 200, "cls": null, "t": 27.42}
+{"thread": 31, "op": "acquire", "ms": 42.06240107305348, "status": 200, "cls": null, "t": 27.462}
+{"thread": 20, "op": "reset", "ms": 801.6787390224636, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 28.195}
+{"thread": 31, "op": "reset", "ms": 926.2231099419296, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 28.389}
+{"thread": 27, "op": "step", "ms": 3260.087477043271, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 28.45}
+{"thread": 30, "op": "step", "ms": 2445.3842809889466, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 29.093}
+{"thread": 19, "op": "step", "ms": 2448.7418869975954, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 29.181}
+{"thread": 31, "op": "release", "ms": 798.324287054129, "status": 200, "cls": null, "t": 29.187}
+{"thread": 31, "op": "acquire", "ms": 42.554519954137504, "status": 200, "cls": null, "t": 29.23}
+{"thread": 30, "op": "release", "ms": 618.7076820060611, "status": 200, "cls": null, "t": 29.711}
+{"thread": 30, "op": "acquire", "ms": 42.24718105979264, "status": 200, "cls": null, "t": 29.754}
+{"thread": 8, "op": "step", "ms": 2887.521707918495, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 29.761}
+{"thread": 14, "op": "step", "ms": 2778.657720074989, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 29.892}
+{"thread": 31, "op": "reset", "ms": 890.2190109947696, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 30.12}
+{"thread": 26, "op": "step", "ms": 2876.520090037957, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 30.216}
+{"thread": 30, "op": "reset", "ms": 663.268793025054, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 30.417}
+{"thread": 14, "op": "release", "ms": 1040.1560619939119, "status": 200, "cls": null, "t": 30.932}
+{"thread": 14, "op": "acquire", "ms": 42.53945196978748, "status": 200, "cls": null, "t": 30.975}
+{"thread": 20, "op": "step", "ms": 2788.18362695165, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 30.983}
+{"thread": 14, "op": "reset", "ms": 371.15677702240646, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 31.346}
+{"thread": 27, "op": "step", "ms": 2965.0928711052984, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 31.415}
+{"thread": 19, "op": "step", "ms": 2372.870641062036, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 31.554}
+{"thread": 8, "op": "step", "ms": 1952.570136054419, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 31.714}
+{"thread": 19, "op": "release", "ms": 207.75096805300564, "status": 200, "cls": null, "t": 31.762}
+{"thread": 19, "op": "acquire", "ms": 44.05290097929537, "status": 200, "cls": null, "t": 31.806}
+{"thread": 31, "op": "step", "ms": 1735.5603370815516, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 31.856}
+{"thread": 26, "op": "step", "ms": 1739.0807729680091, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 31.955}
+{"thread": 30, "op": "step", "ms": 2137.338817003183, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 32.555}
+{"thread": 19, "op": "reset", "ms": 963.6898149037734, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 32.77}
+{"thread": 30, "op": "release", "ms": 291.5855989558622, "status": 200, "cls": null, "t": 32.846}
+{"thread": 30, "op": "acquire", "ms": 42.0948340324685, "status": 200, "cls": null, "t": 32.889}
+{"thread": 20, "op": "step", "ms": 1951.7874639714137, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 32.935}
+{"thread": 19, "op": "release", "ms": 169.27684599068016, "status": 200, "cls": null, "t": 32.939}
+{"thread": 19, "op": "acquire", "ms": 41.77576396614313, "status": 200, "cls": null, "t": 32.981}
+{"thread": 14, "op": "step", "ms": 1685.5678510619327, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 33.032}
+{"thread": 27, "op": "step", "ms": 1702.0205950830132, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 33.117}
+{"thread": 30, "op": "reset", "ms": 473.9818109665066, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 33.363}
+{"thread": 20, "op": "release", "ms": 436.58311397302896, "status": 200, "cls": null, "t": 33.372}
+{"thread": 20, "op": "acquire", "ms": 41.741617023944855, "status": 200, "cls": null, "t": 33.414}
+{"thread": 19, "op": "reset", "ms": 587.2733950382099, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 33.568}
+{"thread": 14, "op": "release", "ms": 541.2933460902423, "status": 200, "cls": null, "t": 33.573}
+{"thread": 27, "op": "release", "ms": 461.2223890144378, "status": 200, "cls": null, "t": 33.578}
+{"thread": 14, "op": "acquire", "ms": 41.44525004085153, "status": 200, "cls": null, "t": 33.615}
+{"thread": 27, "op": "acquire", "ms": 42.36224398482591, "status": 200, "cls": null, "t": 33.621}
+{"thread": 8, "op": "step", "ms": 1911.8748689070344, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 33.626}
+{"thread": 20, "op": "reset", "ms": 473.77358691301197, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 33.888}
+{"thread": 31, "op": "step", "ms": 2123.739807982929, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 33.98}
+{"thread": 26, "op": "step", "ms": 2149.7124780435115, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 34.105}
+{"thread": 14, "op": "reset", "ms": 724.8329609865323, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 34.34}
+{"thread": 27, "op": "reset", "ms": 914.9182450491935, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 34.536}
+{"thread": 31, "op": "release", "ms": 630.4427429568022, "status": 200, "cls": null, "t": 34.611}
+{"thread": 31, "op": "acquire", "ms": 42.35396510921419, "status": 200, "cls": null, "t": 34.653}
+{"thread": 30, "op": "step", "ms": 1916.0635720472783, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 35.279}
+{"thread": 31, "op": "reset", "ms": 857.7349130064249, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 35.511}
+{"thread": 19, "op": "step", "ms": 2042.467747000046, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 35.611}
+{"thread": 8, "op": "step", "ms": 2137.7250669756904, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 35.763}
+{"thread": 20, "op": "step", "ms": 1961.8901750072837, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 35.85}
+{"thread": 26, "op": "step", "ms": 1843.7712929444388, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 35.949}
+{"thread": 19, "op": "release", "ms": 382.06708105280995, "status": 200, "cls": null, "t": 35.993}
+{"thread": 8, "op": "release", "ms": 241.32277898024768, "status": 200, "cls": null, "t": 36.005}
+{"thread": 20, "op": "release", "ms": 165.7865879824385, "status": 200, "cls": null, "t": 36.016}
+{"thread": 19, "op": "acquire", "ms": 41.962851071730256, "status": 200, "cls": null, "t": 36.035}
+{"thread": 8, "op": "acquire", "ms": 42.35181596595794, "status": 200, "cls": null, "t": 36.047}
+{"thread": 20, "op": "acquire", "ms": 41.90460208337754, "status": 200, "cls": null, "t": 36.058}
+{"thread": 14, "op": "step", "ms": 1756.6816830076277, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 36.097}
+{"thread": 27, "op": "step", "ms": 1689.260127954185, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 36.225}
+{"thread": 19, "op": "reset", "ms": 398.50544405635446, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 36.434}
+{"thread": 8, "op": "reset", "ms": 595.7004929659888, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 36.643}
+{"thread": 20, "op": "reset", "ms": 791.2743260385469, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 36.849}
+{"thread": 8, "op": "release", "ms": 809.0763349318877, "status": 200, "cls": null, "t": 37.452}
+{"thread": 8, "op": "acquire", "ms": 42.32450306881219, "status": 200, "cls": null, "t": 37.495}
+{"thread": 30, "op": "step", "ms": 2304.6329560456797, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 37.584}
+{"thread": 31, "op": "step", "ms": 2166.348999948241, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 37.678}
+{"thread": 26, "op": "step", "ms": 1820.0822989456356, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 37.769}
+{"thread": 8, "op": "reset", "ms": 475.12264701072127, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 37.97}
+{"thread": 14, "op": "step", "ms": 2085.4423189302906, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 38.182}
+{"thread": 27, "op": "step", "ms": 2087.9882550798357, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 38.313}
+{"thread": 19, "op": "step", "ms": 1976.4692350290716, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 38.411}
+{"thread": 20, "op": "step", "ms": 1655.5139169795439, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 38.505}
+{"thread": 27, "op": "release", "ms": 237.86914302036166, "status": 200, "cls": null, "t": 38.552}
+{"thread": 19, "op": "release", "ms": 145.32437198795378, "status": 200, "cls": null, "t": 38.556}
+{"thread": 20, "op": "release", "ms": 64.55411098431796, "status": 200, "cls": null, "t": 38.57}
+{"thread": 27, "op": "acquire", "ms": 42.232834035530686, "status": 200, "cls": null, "t": 38.594}
+{"thread": 19, "op": "acquire", "ms": 41.69113899115473, "status": 200, "cls": null, "t": 38.598}
+{"thread": 20, "op": "acquire", "ms": 42.02011902816594, "status": 200, "cls": null, "t": 38.612}
+{"thread": 30, "op": "step", "ms": 1075.302534038201, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 38.659}
+{"thread": 31, "op": "step", "ms": 1073.0459600454196, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 38.751}
+{"thread": 27, "op": "reset", "ms": 371.8541329726577, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 38.966}
+{"thread": 19, "op": "reset", "ms": 569.1383230732754, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 39.167}
+{"thread": 20, "op": "reset", "ms": 748.7428348977119, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 39.361}
+{"thread": 26, "op": "step", "ms": 1697.7659600088373, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 39.467}
+{"thread": 8, "op": "step", "ms": 1587.6931300153956, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 39.558}
+{"thread": 19, "op": "release", "ms": 463.807235006243, "status": 200, "cls": null, "t": 39.631}
+{"thread": 20, "op": "release", "ms": 276.98262501508, "status": 200, "cls": null, "t": 39.638}
+{"thread": 19, "op": "acquire", "ms": 42.31904004700482, "status": 200, "cls": null, "t": 39.673}
+{"thread": 20, "op": "acquire", "ms": 42.948929010890424, "status": 200, "cls": null, "t": 39.681}
+{"thread": 14, "op": "step", "ms": 2090.3522520093247, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 40.273}
+{"thread": 19, "op": "reset", "ms": 833.3691669395193, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 40.507}
+{"thread": 20, "op": "reset", "ms": 1037.1422519674525, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 40.718}
+{"thread": 30, "op": "step", "ms": 2723.423214047216, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 41.383}
+{"thread": 31, "op": "step", "ms": 2721.176789025776, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 41.472}
+{"thread": 27, "op": "step", "ms": 2599.2791360476986, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 41.565}
+{"thread": 26, "op": "step", "ms": 2204.3091519735754, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 41.671}
+{"thread": 8, "op": "step", "ms": 2196.0456130327657, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 41.754}
+{"thread": 27, "op": "release", "ms": 298.55582292657346, "status": 200, "cls": null, "t": 41.864}
+{"thread": 27, "op": "acquire", "ms": 41.94878099951893, "status": 200, "cls": null, "t": 41.906}
+{"thread": 14, "op": "step", "ms": 2200.4278280073777, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 42.473}
+{"thread": 19, "op": "step", "ms": 2107.4107779422775, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 42.614}
+{"thread": 27, "op": "reset", "ms": 1000.6095479475334, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 42.907}
+{"thread": 20, "op": "step", "ms": 2357.4885650305077, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 43.076}
+{"thread": 30, "op": "step", "ms": 1786.6150909103453, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 43.17}
+{"thread": 31, "op": "step", "ms": 1788.6258569778875, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 43.261}
+{"thread": 26, "op": "step", "ms": 1685.2191659854725, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 43.357}
+{"thread": 8, "op": "step", "ms": 1784.3354949727654, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 43.539}
+{"thread": 26, "op": "release", "ms": 229.96767703443766, "status": 200, "cls": null, "t": 43.587}
+{"thread": 26, "op": "acquire", "ms": 42.49506606720388, "status": 200, "cls": null, "t": 43.629}
+{"thread": 14, "op": "step", "ms": 1717.4905419815332, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 44.191}
+{"thread": 19, "op": "step", "ms": 1667.275425978005, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 44.282}
+{"thread": 26, "op": "reset", "ms": 855.2329660160467, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 44.485}
+{"thread": 14, "op": "release", "ms": 312.5226480187848, "status": 200, "cls": null, "t": 44.504}
+{"thread": 14, "op": "acquire", "ms": 40.92083498835564, "status": 200, "cls": null, "t": 44.545}
+{"thread": 27, "op": "step", "ms": 1709.0989019488916, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 44.616}
+{"thread": 20, "op": "step", "ms": 1629.1574529604986, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 44.705}
+{"thread": 30, "op": "step", "ms": 1626.5994060086086, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 44.797}
+{"thread": 31, "op": "step", "ms": 1621.545564965345, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 44.883}
+{"thread": 14, "op": "reset", "ms": 1062.2079110471532, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 45.607}
+{"thread": 8, "op": "step", "ms": 2263.569021015428, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 45.802}
+{"thread": 19, "op": "step", "ms": 1688.2754300022498, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 45.97}
+{"thread": 26, "op": "step", "ms": 2091.1645649466664, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 46.576}
+{"thread": 27, "op": "step", "ms": 2086.0379160149023, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 46.702}
+{"thread": 20, "op": "step", "ms": 2079.7715219669044, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 46.785}
+{"thread": 30, "op": "step", "ms": 2081.406428012997, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 46.878}
+{"thread": 31, "op": "step", "ms": 2083.742343937047, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 46.967}
+{"thread": 14, "op": "step", "ms": 1445.4999949084595, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 47.053}
+{"thread": 20, "op": "release", "ms": 828.4877279074863, "status": 200, "cls": null, "t": 47.614}
+{"thread": 20, "op": "acquire", "ms": 42.83823003061116, "status": 200, "cls": null, "t": 47.657}
+{"thread": 8, "op": "step", "ms": 1953.6289400421083, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 47.756}
+{"thread": 19, "op": "step", "ms": 1922.457242035307, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 47.893}
+{"thread": 20, "op": "reset", "ms": 436.1225950997323, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 48.093}
+{"thread": 26, "op": "step", "ms": 1716.5134740062058, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 48.293}
+{"thread": 27, "op": "step", "ms": 1732.6885119546205, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 48.435}
+{"thread": 30, "op": "step", "ms": 1643.6266140080988, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 48.522}
+{"thread": 31, "op": "step", "ms": 1648.7001709174365, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 48.616}
+{"thread": 14, "op": "step", "ms": 1688.220039010048, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 48.741}
+{"thread": 30, "op": "release", "ms": 246.77904904820025, "status": 200, "cls": null, "t": 48.769}
+{"thread": 30, "op": "acquire", "ms": 41.72008403111249, "status": 200, "cls": null, "t": 48.811}
+{"thread": 8, "op": "step", "ms": 1143.9137539127842, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 48.9}
+{"thread": 19, "op": "step", "ms": 1151.3261469081044, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 49.044}
+{"thread": 20, "op": "step", "ms": 1040.0948979659006, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 49.133}
+{"thread": 30, "op": "reset", "ms": 511.9418230606243, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 49.323}
+{"thread": 8, "op": "release", "ms": 430.41057302616537, "status": 200, "cls": null, "t": 49.331}
+{"thread": 8, "op": "acquire", "ms": 43.0358019657433, "status": 200, "cls": null, "t": 49.374}
+{"thread": 30, "op": "release", "ms": 84.87669099122286, "status": 200, "cls": null, "t": 49.408}
+{"thread": 30, "op": "acquire", "ms": 41.83092201128602, "status": 200, "cls": null, "t": 49.45}
+{"thread": 26, "op": "step", "ms": 1199.6581129496917, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 1.0, "t": 49.493}
+{"thread": 27, "op": "step", "ms": 1141.5716190822423, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 49.577}
+{"thread": 31, "op": "step", "ms": 1055.7304680114612, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 49.672}
+{"thread": 8, "op": "reset", "ms": 503.94870596937835, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 49.878}
+{"thread": 30, "op": "reset", "ms": 633.0130819696933, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 50.083}
+{"thread": 26, "op": "release", "ms": 599.953681929037, "status": 200, "cls": null, "t": 50.093}
+{"thread": 26, "op": "acquire", "ms": 42.72733291145414, "status": 200, "cls": null, "t": 50.135}
+{"thread": 31, "op": "release", "ms": 465.3873359784484, "status": 200, "cls": null, "t": 50.137}
+{"thread": 31, "op": "acquire", "ms": 41.458062012679875, "status": 200, "cls": null, "t": 50.179}
+{"thread": 14, "op": "step", "ms": 1489.2986660124734, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 50.231}
+{"thread": 8, "op": "release", "ms": 360.8176069101319, "status": 200, "cls": null, "t": 50.239}
+{"thread": 30, "op": "release", "ms": 159.70125701278448, "status": 200, "cls": null, "t": 50.243}
+{"thread": 8, "op": "acquire", "ms": 43.33142202813178, "status": 200, "cls": null, "t": 50.282}
+{"thread": 30, "op": "acquire", "ms": 41.047855047509074, "status": 200, "cls": null, "t": 50.284}
+{"thread": 19, "op": "step", "ms": 1288.8214100385085, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 50.333}
+{"thread": 26, "op": "reset", "ms": 409.56431603990495, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 50.545}
+{"thread": 31, "op": "reset", "ms": 566.3767289370298, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 50.745}
+{"thread": 20, "op": "step", "ms": 1695.60331501998, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 50.829}
+{"thread": 14, "op": "release", "ms": 604.2487699305639, "status": 200, "cls": null, "t": 50.835}
+{"thread": 14, "op": "acquire", "ms": 42.827539960853755, "status": 200, "cls": null, "t": 50.878}
+{"thread": 8, "op": "reset", "ms": 748.4748780261725, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 51.031}
+{"thread": 30, "op": "reset", "ms": 1002.016840968281, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 51.286}
+{"thread": 14, "op": "reset", "ms": 1291.1144859390333, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 52.169}
+{"thread": 27, "op": "step", "ms": 2767.4095750553533, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 52.345}
+{"thread": 19, "op": "step", "ms": 2140.306092100218, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 52.474}
+{"thread": 27, "op": "release", "ms": 145.05303499754518, "status": 200, "cls": null, "t": 52.49}
+{"thread": 27, "op": "acquire", "ms": 41.80299094878137, "status": 200, "cls": null, "t": 52.532}
+{"thread": 26, "op": "step", "ms": 2026.0744309052825, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 52.571}
+{"thread": 31, "op": "step", "ms": 1954.3320630909875, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 52.7}
+{"thread": 20, "op": "step", "ms": 1957.7975269639865, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 52.787}
+{"thread": 27, "op": "reset", "ms": 528.7948680343106, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 53.061}
+{"thread": 8, "op": "step", "ms": 2746.799560962245, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 53.778}
+{"thread": 30, "op": "step", "ms": 2582.039056927897, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 53.868}
+{"thread": 14, "op": "step", "ms": 1796.8291050055996, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 53.966}
+{"thread": 19, "op": "step", "ms": 1587.0977110462263, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 54.061}
+{"thread": 8, "op": "release", "ms": 287.8490759758279, "status": 200, "cls": null, "t": 54.066}
+{"thread": 30, "op": "release", "ms": 210.37926606368273, "status": 200, "cls": null, "t": 54.078}
+{"thread": 8, "op": "acquire", "ms": 42.705266969278455, "status": 200, "cls": null, "t": 54.109}
+{"thread": 30, "op": "acquire", "ms": 42.3319349065423, "status": 200, "cls": null, "t": 54.121}
+{"thread": 19, "op": "release", "ms": 63.09196201618761, "status": 200, "cls": null, "t": 54.124}
+{"thread": 19, "op": "acquire", "ms": 43.25276508461684, "status": 200, "cls": null, "t": 54.168}
+{"thread": 26, "op": "step", "ms": 1603.2814130885527, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 54.175}
+{"thread": 31, "op": "step", "ms": 1608.8477439479902, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 54.309}
+{"thread": 8, "op": "reset", "ms": 388.96472204942256, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 54.498}
+{"thread": 30, "op": "reset", "ms": 616.6360679781064, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 54.738}
+{"thread": 19, "op": "reset", "ms": 787.2409549308941, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 54.955}
+{"thread": 20, "op": "step", "ms": 2767.9052209714428, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 55.555}
+{"thread": 31, "op": "release", "ms": 1255.6969569996, "status": 200, "cls": null, "t": 55.565}
+{"thread": 31, "op": "acquire", "ms": 60.479569947347045, "status": 200, "cls": null, "t": 55.625}
+{"thread": 27, "op": "step", "ms": 2684.0025399578735, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 55.745}
+{"thread": 19, "op": "release", "ms": 844.9303829111159, "status": 200, "cls": null, "t": 55.8}
+{"thread": 19, "op": "acquire", "ms": 42.60726005304605, "status": 200, "cls": null, "t": 55.843}
+{"thread": 14, "op": "step", "ms": 1964.6007880801335, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 55.931}
+{"thread": 31, "op": "reset", "ms": 512.3756970278919, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 56.138}
+{"thread": 19, "op": "reset", "ms": 530.7688320754096, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 56.374}
+{"thread": 26, "op": "step", "ms": 2336.7800549604, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 56.512}
+{"thread": 8, "op": "step", "ms": 2186.857476946898, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 56.685}
+{"thread": 30, "op": "step", "ms": 2045.4562699887902, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 56.783}
+{"thread": 20, "op": "step", "ms": 1322.0137810567394, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 56.877}
+{"thread": 8, "op": "release", "ms": 713.8685369864106, "status": 200, "cls": null, "t": 57.399}
+{"thread": 8, "op": "acquire", "ms": 41.94966109935194, "status": 200, "cls": null, "t": 57.441}
+{"thread": 27, "op": "step", "ms": 1809.4370460603386, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 57.554}
+{"thread": 14, "op": "step", "ms": 1711.1014930997044, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 57.642}
+{"thread": 31, "op": "step", "ms": 1601.4083869522437, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 57.739}
+{"thread": 19, "op": "step", "ms": 1456.8339959951118, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 57.831}
+{"thread": 8, "op": "reset", "ms": 589.6772820269689, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 58.031}
+{"thread": 19, "op": "release", "ms": 788.7388539966196, "status": 200, "cls": null, "t": 58.619}
+{"thread": 8, "op": "release", "ms": 603.73151791282, "status": 200, "cls": null, "t": 58.634}
+{"thread": 19, "op": "acquire", "ms": 42.11178806144744, "status": 200, "cls": null, "t": 58.662}
+{"thread": 8, "op": "acquire", "ms": 41.921957046724856, "status": 200, "cls": null, "t": 58.676}
+{"thread": 26, "op": "step", "ms": 2177.02136002481, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 58.689}
+{"thread": 30, "op": "step", "ms": 2036.3237160490826, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 58.82}
+{"thread": 20, "op": "step", "ms": 2024.822560022585, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 58.902}
+{"thread": 27, "op": "step", "ms": 1448.9473109133542, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 59.004}
+{"thread": 14, "op": "step", "ms": 1449.3949349271134, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 59.092}
+{"thread": 19, "op": "reset", "ms": 615.0453359587118, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 59.277}
+{"thread": 8, "op": "reset", "ms": 821.1172469891608, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 59.498}
+{"thread": 30, "op": "screenshot", "ms": 727.8646120103076, "status": 200, "cls": null, "bytes": 5576, "t": 59.548}
+{"thread": 19, "op": "release", "ms": 430.77665008604527, "status": 200, "cls": null, "t": 59.708}
+{"thread": 19, "op": "acquire", "ms": 42.02505189459771, "status": 200, "cls": null, "t": 59.75}
+{"thread": 31, "op": "step", "ms": 2088.3711960632354, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 59.828}
+{"thread": 31, "op": "screenshot", "ms": 228.33286598324776, "status": 200, "cls": null, "bytes": 7266, "t": 60.056}
+{"thread": 19, "op": "reset", "ms": 311.42027699388564, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 60.061}
+{"thread": 26, "op": "step", "ms": 2529.9346410902217, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 1.0, "t": 61.219}
+{"thread": 20, "op": "step", "ms": 2418.0542500689626, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 61.32}
+{"thread": 27, "op": "step", "ms": 2408.1463649636135, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 61.412}
+{"thread": 14, "op": "step", "ms": 2413.0664720432833, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 61.505}
+{"thread": 12, "op": "reset", "ms": 60045.70135497488, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "t": 61.54}
+{"thread": 23, "op": "reset", "ms": 60044.25430309493, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "t": 61.55}
+{"thread": 8, "op": "step", "ms": 2093.51365105249, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 61.591}
+{"thread": 30, "op": "step", "ms": 2136.1291939392686, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 61.684}
+{"thread": 11, "op": "step", "ms": 60042.84446709789, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "reward": null, "t": 61.694}
+{"thread": 31, "op": "step", "ms": 1675.42608093936, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 61.732}
+{"thread": 26, "op": "release", "ms": 558.5977269802243, "status": 200, "cls": null, "t": 61.778}
+{"thread": 20, "op": "release", "ms": 465.0869630277157, "status": 200, "cls": null, "t": 61.785}
+{"thread": 26, "op": "acquire", "ms": 41.75938304979354, "status": 200, "cls": null, "t": 61.819}
+{"thread": 20, "op": "acquire", "ms": 41.93192394450307, "status": 200, "cls": null, "t": 61.827}
+{"thread": 8, "op": "release", "ms": 273.97459908388555, "status": 200, "cls": null, "t": 61.865}
+{"thread": 8, "op": "acquire", "ms": 44.72134402021766, "status": 200, "cls": null, "t": 61.91}
+{"thread": 19, "op": "step", "ms": 1946.3143149623647, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 62.008}
+{"thread": 21, "op": "step", "ms": 60045.46596202999, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 62.09}
+{"thread": 26, "op": "reset", "ms": 433.90744796488434, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 62.253}
+{"thread": 22, "op": "release", "ms": 60049.35667000245, "status": 200, "cls": null, "t": 62.388}
+{"thread": 22, "op": "acquire", "ms": 42.05496597569436, "status": 200, "cls": null, "t": 62.43}
+{"thread": 20, "op": "reset", "ms": 630.0690888892859, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 62.458}
+{"thread": 8, "op": "reset", "ms": 732.5217690085992, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 62.643}
+{"thread": 18, "op": "step", "ms": 60044.23945595045, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 62.664}
+{"thread": 9, "op": "step", "ms": 60044.688964029774, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 62.919}
+{"thread": 6, "op": "step", "ms": 60043.49352803547, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "reward": null, "t": 63.262}
+{"thread": 10, "op": "reset", "ms": 60046.70905100647, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "t": 63.832}
+{"thread": 25, "op": "reset", "ms": 60046.18200706318, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "t": 63.832}
+{"thread": 27, "op": "step", "ms": 2445.474204956554, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 63.858}
+{"thread": 14, "op": "step", "ms": 2441.643269965425, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 63.947}
+{"thread": 30, "op": "step", "ms": 2371.1728919297457, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 64.056}
+{"thread": 24, "op": "release", "ms": 60042.076013982296, "status": 200, "cls": null, "t": 64.121}
+{"thread": 31, "op": "step", "ms": 2408.8962060632184, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 64.141}
+{"thread": 24, "op": "acquire", "ms": 41.087442892603576, "status": 200, "cls": null, "t": 64.163}
+{"thread": 14, "op": "release", "ms": 243.7578559620306, "status": 200, "cls": null, "t": 64.191}
+{"thread": 14, "op": "acquire", "ms": 42.20074403565377, "status": 200, "cls": null, "t": 64.233}
+{"thread": 19, "op": "step", "ms": 2268.47641391214, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 64.276}
+{"thread": 29, "op": "release", "ms": 60041.22991603799, "status": 200, "cls": null, "t": 64.353}
+{"thread": 29, "op": "acquire", "ms": 41.15408402867615, "status": 200, "cls": null, "t": 64.395}
+{"thread": 26, "op": "step", "ms": 2157.940835924819, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 64.412}
+{"thread": 31, "op": "release", "ms": 275.5481470376253, "status": 200, "cls": null, "t": 64.416}
+{"thread": 31, "op": "acquire", "ms": 42.077052989043295, "status": 200, "cls": null, "t": 64.459}
+{"thread": 15, "op": "step", "ms": 60044.070611009374, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 64.631}
+{"thread": 14, "op": "reset", "ms": 404.3786320835352, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 64.637}
+{"thread": 13, "op": "step", "ms": 60044.91451999638, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 64.889}
+{"thread": 28, "op": "step", "ms": 60044.246903038584, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 65.169}
+{"thread": 20, "op": "step", "ms": 2744.2035760032013, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 65.202}
+{"thread": 8, "op": "step", "ms": 2685.4808619245887, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 65.329}
+{"thread": 16, "op": "step", "ms": 60042.36357600894, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 65.426}
+{"thread": 31, "op": "reset", "ms": 1115.4211810790002, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 65.574}
+{"thread": 14, "op": "release", "ms": 941.6311350651085, "status": 200, "cls": null, "t": 65.579}
+{"thread": 14, "op": "acquire", "ms": 44.67137798201293, "status": 200, "cls": null, "t": 65.624}
+{"thread": 8, "op": "release", "ms": 772.1866560168564, "status": 200, "cls": null, "t": 66.101}
+{"thread": 8, "op": "acquire", "ms": 41.56492801848799, "status": 200, "cls": null, "t": 66.143}
+{"thread": 27, "op": "step", "ms": 2329.512669937685, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 66.188}
+{"thread": 30, "op": "step", "ms": 2223.5727129736915, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 66.28}
+{"thread": 14, "op": "reset", "ms": 917.6238180371001, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 66.542}
+{"thread": 8, "op": "reset", "ms": 604.747532051988, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 66.747}
+{"thread": 19, "op": "step", "ms": 2556.2382580246776, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 66.833}
+{"thread": 26, "op": "step", "ms": 2572.271338896826, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 66.984}
+{"thread": 20, "op": "step", "ms": 2494.548460934311, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 67.697}
+{"thread": 31, "op": "step", "ms": 2253.6289480049163, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 67.828}
+{"thread": 27, "op": "step", "ms": 1731.3111870316789, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 67.919}
+{"thread": 20, "op": "screenshot", "ms": 295.0580349424854, "status": 200, "cls": null, "bytes": 2740, "t": 67.992}
+{"thread": 30, "op": "step", "ms": 1728.8441710406914, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 68.009}
+{"thread": 31, "op": "release", "ms": 217.47000806499273, "status": 200, "cls": null, "t": 68.045}
+{"thread": 31, "op": "acquire", "ms": 50.304567092098296, "status": 200, "cls": null, "t": 68.096}
+{"thread": 14, "op": "step", "ms": 2137.3325389577076, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 68.679}
+{"thread": 31, "op": "reset", "ms": 819.564608973451, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 68.916}
+{"thread": 8, "op": "step", "ms": 2274.7145120520145, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 69.022}
+{"thread": 19, "op": "step", "ms": 2791.971168946475, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 69.625}
+{"thread": 26, "op": "step", "ms": 2727.0267660496756, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 69.711}
+{"thread": 27, "op": "step", "ms": 1886.4807540085167, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 69.806}
+{"thread": 4, "op": "reset", "ms": 60042.24645404611, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "t": 70.291}
+{"thread": 1, "op": "step", "ms": 60043.36635803338, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "reward": null, "t": 70.351}
+{"thread": 26, "op": "release", "ms": 673.8790710223839, "status": 200, "cls": null, "t": 70.385}
+{"thread": 27, "op": "release", "ms": 585.1117200218141, "status": 200, "cls": null, "t": 70.391}
+{"thread": 26, "op": "acquire", "ms": 43.16720901988447, "status": 200, "cls": null, "t": 70.429}
+{"thread": 27, "op": "acquire", "ms": 41.31208604667336, "status": 200, "cls": null, "t": 70.432}
+{"thread": 20, "op": "step", "ms": 2455.634951009415, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 70.447}
+{"thread": 5, "op": "step", "ms": 60043.42912102584, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "reward": null, "t": 70.491}
+{"thread": 30, "op": "step", "ms": 2577.838032040745, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 70.587}
+{"thread": 3, "op": "step", "ms": 60043.8366580056, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 70.588}
+{"thread": 7, "op": "step", "ms": 60887.28081504814, "status": 503, "cls": "infra_error", "task": "miniwob.enter-text", "reward": null, "t": 70.665}
+{"thread": 17, "op": "step", "ms": 60737.66518989578, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "reward": null, "t": 70.7}
+{"thread": 2, "op": "step", "ms": 60621.12365604844, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "reward": null, "t": 70.768}
+{"thread": 26, "op": "reset", "ms": 395.09711205028, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 70.824}
+{"thread": 0, "op": "step", "ms": 60042.45325597003, "status": 503, "cls": "infra_error", "task": "miniwob.click-checkboxes", "reward": null, "t": 70.849}
+{"thread": 27, "op": "reset", "ms": 639.9217729922384, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 71.072}
+{"thread": 14, "op": "step", "ms": 2949.8492629500106, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 71.629}
+{"thread": 31, "op": "step", "ms": 2842.150831944309, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 71.758}
+{"thread": 8, "op": "step", "ms": 2817.0295300660655, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 71.84}
+{"thread": 31, "op": "release", "ms": 234.05305203050375, "status": 200, "cls": null, "t": 71.992}
+{"thread": 8, "op": "release", "ms": 157.96059800777584, "status": 200, "cls": null, "t": 71.998}
+{"thread": 31, "op": "acquire", "ms": 42.254492989741266, "status": 200, "cls": null, "t": 72.035}
+{"thread": 8, "op": "acquire", "ms": 42.57876495830715, "status": 200, "cls": null, "t": 72.04}
+{"thread": 19, "op": "step", "ms": 2421.6288729803637, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 72.047}
+{"thread": 31, "op": "reset", "ms": 244.8355839587748, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 72.28}
+{"thread": 8, "op": "reset", "ms": 440.689840936102, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 72.481}
+{"thread": 20, "op": "step", "ms": 2601.0630689561367, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 73.049}
+{"thread": 31, "op": "release", "ms": 813.4146040538326, "status": 200, "cls": null, "t": 73.093}
+{"thread": 31, "op": "acquire", "ms": 43.57308696489781, "status": 200, "cls": null, "t": 73.137}
+{"thread": 30, "op": "step", "ms": 3654.0854779304937, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 74.241}
+{"thread": 26, "op": "step", "ms": 3508.6436609271914, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 74.333}
+{"thread": 27, "op": "step", "ms": 3352.7879010653123, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 74.425}
+{"thread": 14, "op": "step", "ms": 2879.5006630243734, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 74.509}
+{"thread": 31, "op": "reset", "ms": 1631.6711070248857, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 74.769}
+{"thread": 30, "op": "release", "ms": 541.9684529770166, "status": 200, "cls": null, "t": 74.783}
+{"thread": 30, "op": "acquire", "ms": 44.021652080118656, "status": 200, "cls": null, "t": 74.827}
+{"thread": 14, "op": "release", "ms": 341.29705105442554, "status": 200, "cls": null, "t": 74.85}
+{"thread": 14, "op": "acquire", "ms": 42.296165018342435, "status": 200, "cls": null, "t": 74.893}
+{"thread": 19, "op": "step", "ms": 2854.9356469884515, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 74.902}
+{"thread": 8, "op": "step", "ms": 2520.53772599902, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 75.002}
+{"thread": 20, "op": "step", "ms": 2059.008114039898, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 75.108}
+{"thread": 30, "op": "reset", "ms": 510.00986399594694, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 75.337}
+{"thread": 14, "op": "reset", "ms": 689.1346749616787, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 75.582}
+{"thread": 26, "op": "step", "ms": 2495.9209109656513, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 76.829}
+{"thread": 27, "op": "step", "ms": 2493.4067740105093, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 76.919}
+{"thread": 31, "op": "step", "ms": 2243.572063976899, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 77.013}
+{"thread": 19, "op": "step", "ms": 2195.5720679834485, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 77.098}
+{"thread": 8, "op": "step", "ms": 2192.1532369451597, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 77.194}
+{"thread": 20, "op": "step", "ms": 2153.8674209732562, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 77.262}
+{"thread": 19, "op": "release", "ms": 277.7953390032053, "status": 200, "cls": null, "t": 77.376}
+{"thread": 19, "op": "acquire", "ms": 42.69440995994955, "status": 200, "cls": null, "t": 77.419}
+{"thread": 30, "op": "step", "ms": 3125.6262350361794, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 78.463}
+{"thread": 14, "op": "step", "ms": 3016.228495980613, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 78.598}
+{"thread": 19, "op": "reset", "ms": 1382.877531927079, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 78.802}
+{"thread": 26, "op": "step", "ms": 2622.2771890461445, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 79.451}
+{"thread": 27, "op": "step", "ms": 2616.930411895737, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 79.536}
+{"thread": 31, "op": "step", "ms": 2619.923832011409, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 79.633}
+{"thread": 8, "op": "step", "ms": 2489.0884089982137, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 79.683}
+{"thread": 26, "op": "release", "ms": 307.08334990777075, "status": 200, "cls": null, "t": 79.758}
+{"thread": 26, "op": "acquire", "ms": 41.96165199391544, "status": 200, "cls": null, "t": 79.801}
+{"thread": 20, "op": "step", "ms": 3111.263643950224, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 80.373}
+{"thread": 26, "op": "reset", "ms": 826.2754849856719, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 80.627}
+{"thread": 30, "op": "step", "ms": 2735.5781979858875, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 81.199}
+{"thread": 14, "op": "step", "ms": 2730.167391942814, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 81.329}
+{"thread": 19, "op": "step", "ms": 2610.1127330912277, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 81.412}
+{"thread": 27, "op": "step", "ms": 1962.8593290690333, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 81.499}
+{"thread": 31, "op": "step", "ms": 1967.8684920072556, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 81.601}
+{"thread": 26, "op": "release", "ms": 978.8141319295391, "status": 200, "cls": null, "t": 81.606}
+{"thread": 26, "op": "acquire", "ms": 41.82839207351208, "status": 200, "cls": null, "t": 81.648}
+{"thread": 14, "op": "release", "ms": 809.0896790381521, "status": 200, "cls": null, "t": 82.138}
+{"thread": 14, "op": "acquire", "ms": 44.18631095904857, "status": 200, "cls": null, "t": 82.182}
+{"thread": 8, "op": "step", "ms": 2564.804043970071, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 82.248}
+{"thread": 26, "op": "reset", "ms": 918.826512992382, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 82.567}
+{"thread": 14, "op": "reset", "ms": 582.887583062984, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 82.765}
+{"thread": 20, "op": "step", "ms": 2950.360568938777, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 83.324}
+{"thread": 14, "op": "release", "ms": 647.2836839966476, "status": 200, "cls": null, "t": 83.413}
+{"thread": 20, "op": "release", "ms": 97.6775330491364, "status": 200, "cls": null, "t": 83.421}
+{"thread": 14, "op": "acquire", "ms": 41.938025038689375, "status": 200, "cls": null, "t": 83.455}
+{"thread": 20, "op": "acquire", "ms": 42.474981979466975, "status": 200, "cls": null, "t": 83.464}
+{"thread": 30, "op": "step", "ms": 2271.8454599380493, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 83.471}
+{"thread": 19, "op": "step", "ms": 2186.7277349811047, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 83.599}
+{"thread": 27, "op": "step", "ms": 2187.7335970057175, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 83.687}
+{"thread": 31, "op": "step", "ms": 2181.0001890407875, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 83.782}
+{"thread": 14, "op": "reset", "ms": 558.1370110157877, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 84.013}
+{"thread": 20, "op": "reset", "ms": 766.8111079838127, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 84.231}
+{"thread": 20, "op": "release", "ms": 215.17014200799167, "status": 200, "cls": null, "t": 84.446}
+{"thread": 20, "op": "acquire", "ms": 42.56604495458305, "status": 200, "cls": null, "t": 84.489}
+{"thread": 8, "op": "step", "ms": 2243.8728170236573, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 84.492}
+{"thread": 26, "op": "step", "ms": 2061.9114090222865, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 84.629}
+{"thread": 20, "op": "reset", "ms": 372.88221495691687, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 84.862}
+{"thread": 30, "op": "step", "ms": 2090.478128986433, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 1.0, "t": 85.561}
+{"thread": 19, "op": "step", "ms": 2045.5923900008202, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 85.645}
+{"thread": 27, "op": "step", "ms": 2047.646814957261, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 85.735}
+{"thread": 31, "op": "step", "ms": 2041.324803023599, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 85.823}
+{"thread": 14, "op": "step", "ms": 1896.049826988019, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 85.909}
+{"thread": 30, "op": "release", "ms": 351.5211750054732, "status": 200, "cls": null, "t": 85.913}
+{"thread": 19, "op": "release", "ms": 278.1586169730872, "status": 200, "cls": null, "t": 85.923}
+{"thread": 30, "op": "acquire", "ms": 42.08877100609243, "status": 200, "cls": null, "t": 85.955}
+{"thread": 19, "op": "acquire", "ms": 41.965787997469306, "status": 200, "cls": null, "t": 85.965}
+{"thread": 8, "op": "step", "ms": 1594.5662399753928, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 86.087}
+{"thread": 26, "op": "step", "ms": 1629.2567149503157, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 86.258}
+{"thread": 30, "op": "reset", "ms": 495.7913579419255, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 86.451}
+{"thread": 19, "op": "reset", "ms": 704.5588460750878, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 86.67}
+{"thread": 20, "op": "step", "ms": 1907.4609120143577, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 1.0, "t": 86.77}
+{"thread": 26, "op": "release", "ms": 1027.0534050650895, "status": 200, "cls": null, "t": 87.285}
+{"thread": 26, "op": "acquire", "ms": 42.54058504011482, "status": 200, "cls": null, "t": 87.328}
+{"thread": 20, "op": "release", "ms": 621.9678650377318, "status": 200, "cls": null, "t": 87.392}
+{"thread": 20, "op": "acquire", "ms": 41.47802898660302, "status": 200, "cls": null, "t": 87.433}
+{"thread": 27, "op": "step", "ms": 1742.8740459727123, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 87.478}
+{"thread": 31, "op": "step", "ms": 1746.1779569275677, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 87.57}
+{"thread": 14, "op": "step", "ms": 1742.0199699699879, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 87.651}
+{"thread": 26, "op": "reset", "ms": 547.405889024958, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 87.876}
+{"thread": 20, "op": "reset", "ms": 666.0336599452421, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 88.099}
+{"thread": 8, "op": "step", "ms": 2729.3931499589235, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 88.817}
+{"thread": 30, "op": "step", "ms": 2491.655135061592, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 88.943}
+{"thread": 19, "op": "step", "ms": 2364.654343924485, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 89.035}
+{"thread": 30, "op": "release", "ms": 629.6992760617286, "status": 200, "cls": null, "t": 89.573}
+{"thread": 30, "op": "acquire", "ms": 42.66140598338097, "status": 200, "cls": null, "t": 89.616}
+{"thread": 27, "op": "step", "ms": 2184.3331010313705, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 89.663}
+{"thread": 31, "op": "step", "ms": 2187.060013995506, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 89.757}
+{"thread": 14, "op": "step", "ms": 2190.332147059962, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 89.842}
+{"thread": 26, "op": "step", "ms": 2055.624032043852, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 89.931}
+{"thread": 30, "op": "reset", "ms": 558.7986720493063, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 90.174}
+{"thread": 27, "op": "release", "ms": 520.4787299735472, "status": 200, "cls": null, "t": 90.184}
+{"thread": 27, "op": "acquire", "ms": 42.266817996278405, "status": 200, "cls": null, "t": 90.226}
+{"thread": 20, "op": "step", "ms": 2207.7887889463454, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 90.307}
+{"thread": 26, "op": "release", "ms": 424.074234906584, "status": 200, "cls": null, "t": 90.356}
+{"thread": 26, "op": "acquire", "ms": 41.852270020172, "status": 200, "cls": null, "t": 90.398}
+{"thread": 27, "op": "reset", "ms": 370.89911196380854, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 90.597}
+{"thread": 8, "op": "step", "ms": 2338.2788689341396, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 91.155}
+{"thread": 26, "op": "reset", "ms": 999.1223849356174, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 91.397}
+{"thread": 27, "op": "release", "ms": 807.7791789546609, "status": 200, "cls": null, "t": 91.405}
+{"thread": 8, "op": "release", "ms": 262.8090559737757, "status": 200, "cls": null, "t": 91.418}
+{"thread": 27, "op": "acquire", "ms": 41.71135590877384, "status": 200, "cls": null, "t": 91.447}
+{"thread": 8, "op": "acquire", "ms": 41.83984408155084, "status": 200, "cls": null, "t": 91.46}
+{"thread": 19, "op": "step", "ms": 2466.9353550998494, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 91.502}
+{"thread": 31, "op": "step", "ms": 1833.6639179615304, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 91.591}
+{"thread": 14, "op": "step", "ms": 1835.5432929238304, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 91.678}
+{"thread": 30, "op": "step", "ms": 1599.2539341095835, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 91.774}
+{"thread": 27, "op": "reset", "ms": 566.3311670068651, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 92.013}
+{"thread": 8, "op": "reset", "ms": 743.9861170714721, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 92.204}
+{"thread": 19, "op": "release", "ms": 708.0782600678504, "status": 200, "cls": null, "t": 92.21}
+{"thread": 31, "op": "release", "ms": 630.8534489944577, "status": 200, "cls": null, "t": 92.222}
+{"thread": 19, "op": "acquire", "ms": 42.23749996162951, "status": 200, "cls": null, "t": 92.252}
+{"thread": 30, "op": "release", "ms": 484.9314739694819, "status": 200, "cls": null, "t": 92.259}
+{"thread": 31, "op": "acquire", "ms": 46.97266104631126, "status": 200, "cls": null, "t": 92.269}
+{"thread": 30, "op": "acquire", "ms": 42.88427694700658, "status": 200, "cls": null, "t": 92.302}
+{"thread": 20, "op": "step", "ms": 2515.2711799601093, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 92.823}
+{"thread": 19, "op": "reset", "ms": 1323.7104959553108, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 93.576}
+{"thread": 31, "op": "reset", "ms": 1523.025544011034, "status": 200, "cls": null, "task": "miniwob.click-link", "t": 93.792}
+{"thread": 30, "op": "reset", "ms": 1696.461520041339, "status": 200, "cls": null, "task": "miniwob.choose-list", "t": 93.998}
+{"thread": 26, "op": "step", "ms": 3220.0932659907266, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 94.617}
+{"thread": 31, "op": "release", "ms": 869.4312840234488, "status": 200, "cls": null, "t": 94.662}
+{"thread": 31, "op": "acquire", "ms": 42.4636360257864, "status": 200, "cls": null, "t": 94.704}
+{"thread": 14, "op": "step", "ms": 3072.7395239518955, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 94.751}
+{"thread": 27, "op": "step", "ms": 3308.4697920130566, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 95.322}
+{"thread": 26, "op": "release", "ms": 752.3842860246077, "status": 200, "cls": null, "t": 95.37}
+{"thread": 26, "op": "acquire", "ms": 41.22611798811704, "status": 200, "cls": null, "t": 95.411}
+{"thread": 8, "op": "step", "ms": 3209.641622030176, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 95.414}
+{"thread": 31, "op": "reset", "ms": 960.9188450267538, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 95.665}
+{"thread": 26, "op": "reset", "ms": 1009.9359030136839, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 96.421}
+{"thread": 20, "op": "step", "ms": 4164.912980049849, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 96.988}
+{"thread": 19, "op": "step", "ms": 3581.8803909933195, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 97.158}
+{"thread": 30, "op": "step", "ms": 3773.6100149340928, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 97.772}
+{"thread": 14, "op": "step", "ms": 3179.256640956737, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 97.93}
+{"thread": 19, "op": "release", "ms": 773.6389370402321, "status": 200, "cls": null, "t": 97.932}
+{"thread": 19, "op": "acquire", "ms": 41.61407600622624, "status": 200, "cls": null, "t": 97.974}
+{"thread": 27, "op": "step", "ms": 2665.870274999179, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 97.988}
+{"thread": 19, "op": "reset", "ms": 856.016987003386, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 98.83}
+{"thread": 8, "op": "step", "ms": 3975.178392021917, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 99.389}
+{"thread": 31, "op": "step", "ms": 3849.2877240059897, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 99.515}
+{"thread": 26, "op": "step", "ms": 3180.4702209774405, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 0.0, "t": 99.602}
+{"thread": 20, "op": "step", "ms": 2777.2620380856097, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 99.765}
+{"thread": 30, "op": "step", "ms": 2085.0324779748917, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 99.857}
+{"thread": 14, "op": "step", "ms": 2054.384290939197, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 99.985}
+{"thread": 26, "op": "release", "ms": 395.94271895475686, "status": 200, "cls": null, "t": 99.998}
+{"thread": 26, "op": "acquire", "ms": 43.01933792885393, "status": 200, "cls": null, "t": 100.041}
+{"thread": 26, "op": "reset", "ms": 1225.7802659878507, "status": 200, "cls": null, "task": "miniwob.click-button", "t": 101.267}
+{"thread": 27, "op": "step", "ms": 3328.7736229831353, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 101.317}
+{"thread": 19, "op": "step", "ms": 2615.904762991704, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 101.446}
+{"thread": 8, "op": "step", "ms": 2136.6111419629306, "status": 200, "cls": null, "task": "miniwob.choose-list", "reward": 0.0, "t": 101.526}
+{"thread": 31, "op": "step", "ms": 2107.0988660212606, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 101.622}
+{"thread": 20, "op": "step", "ms": 2451.189222978428, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 102.216}
+{"thread": 8, "op": "release", "ms": 764.4739820389077, "status": 200, "cls": null, "t": 102.29}
+{"thread": 31, "op": "release", "ms": 675.8584240451455, "status": 200, "cls": null, "t": 102.298}
+{"thread": 8, "op": "acquire", "ms": 41.81716300081462, "status": 200, "cls": null, "t": 102.332}
+{"thread": 31, "op": "acquire", "ms": 41.82461998425424, "status": 200, "cls": null, "t": 102.34}
+{"thread": 30, "op": "step", "ms": 3002.93817196507, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 102.86}
+{"thread": 14, "op": "step", "ms": 3007.754961028695, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 102.993}
+{"thread": 26, "op": "step", "ms": 1817.0636829454452, "status": 200, "cls": null, "task": "miniwob.click-button", "reward": 1.0, "t": 103.084}
+{"thread": 8, "op": "reset", "ms": 943.8847799319774, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 103.276}
+{"thread": 31, "op": "reset", "ms": 1178.577646962367, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 103.519}
+{"thread": 14, "op": "release", "ms": 1054.1034429334104, "status": 200, "cls": null, "t": 104.047}
+{"thread": 26, "op": "release", "ms": 969.0463659353554, "status": 200, "cls": null, "t": 104.053}
+{"thread": 14, "op": "acquire", "ms": 42.59119590278715, "status": 200, "cls": null, "t": 104.09}
+{"thread": 26, "op": "acquire", "ms": 42.1342650661245, "status": 200, "cls": null, "t": 104.095}
+{"thread": 27, "op": "step", "ms": 2835.666341939941, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 104.152}
+{"thread": 19, "op": "step", "ms": 2837.831910001114, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 104.284}
+{"thread": 20, "op": "step", "ms": 2170.980305992998, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 104.388}
+{"thread": 14, "op": "reset", "ms": 549.1208429448307, "status": 200, "cls": null, "task": "miniwob.enter-text", "t": 104.639}
+{"thread": 26, "op": "reset", "ms": 774.8320199316368, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "t": 104.87}
+{"thread": 30, "op": "step", "ms": 3229.168222984299, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 106.09}
+{"thread": 8, "op": "step", "ms": 2944.613375933841, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 106.221}
+{"thread": 31, "op": "step", "ms": 2792.660597944632, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 106.311}
+{"thread": 27, "op": "step", "ms": 2207.786015002057, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 106.36}
+{"thread": 19, "op": "step", "ms": 2219.799204962328, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 106.504}
+{"thread": 8, "op": "release", "ms": 803.6603990476578, "status": 200, "cls": null, "t": 107.025}
+{"thread": 20, "op": "step", "ms": 3287.3849590541795, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 107.675}
+{"thread": 14, "op": "step", "ms": 3164.0696129761636, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 107.803}
+{"thread": 26, "op": "step", "ms": 3022.5407070247456, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 107.893}
+{"thread": 30, "op": "step", "ms": 1847.1577420132235, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 107.937}
+{"thread": 31, "op": "step", "ms": 1764.0776360640302, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 108.076}
+{"thread": 27, "op": "step", "ms": 2922.507048002444, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 109.283}
+{"thread": 19, "op": "step", "ms": 2917.558190994896, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 109.422}
+{"thread": 20, "op": "step", "ms": 1797.1346080303192, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 109.472}
+{"thread": 14, "op": "step", "ms": 1796.7518749646842, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 109.601}
+{"thread": 26, "op": "step", "ms": 1803.9741649990901, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 109.697}
+{"thread": 20, "op": "release", "ms": 789.713199948892, "status": 200, "cls": null, "t": 110.262}
+{"thread": 30, "op": "step", "ms": 2430.4604890057817, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 110.368}
+{"thread": 31, "op": "step", "ms": 2423.413677024655, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 110.499}
+{"thread": 27, "op": "step", "ms": 1823.8063410390168, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 111.107}
+{"thread": 19, "op": "step", "ms": 1814.3789689056575, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 111.236}
+{"thread": 14, "op": "step", "ms": 1714.2076670425013, "status": 200, "cls": null, "task": "miniwob.enter-text", "reward": 0.0, "t": 111.315}
+{"thread": 26, "op": "step", "ms": 1706.0397330205888, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 111.403}
+{"thread": 14, "op": "release", "ms": 649.2349890759215, "status": 200, "cls": null, "t": 111.964}
+{"thread": 30, "op": "step", "ms": 1691.3220029091462, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 112.059}
+{"thread": 31, "op": "step", "ms": 1700.7747079478577, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 112.2}
+{"thread": 27, "op": "step", "ms": 1708.55722296983, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 112.816}
+{"thread": 19, "op": "step", "ms": 1709.0643589617684, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 112.945}
+{"thread": 26, "op": "step", "ms": 1665.0898969965056, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 113.069}
+{"thread": 27, "op": "release", "ms": 264.72355506848544, "status": 200, "cls": null, "t": 113.08}
+{"thread": 30, "op": "step", "ms": 1211.097510997206, "status": 200, "cls": "action_error", "task": "miniwob.choose-list", "reward": 0.0, "t": 113.27}
+{"thread": 31, "op": "step", "ms": 1201.1949609732255, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 113.402}
+{"thread": 30, "op": "release", "ms": 133.90495802741498, "status": 200, "cls": null, "t": 113.404}
+{"thread": 19, "op": "step", "ms": 781.7309300880879, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 113.727}
+{"thread": 26, "op": "step", "ms": 760.9412389574572, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 113.83}
+{"thread": 31, "op": "step", "ms": 681.1785449972376, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 114.083}
+{"thread": 19, "op": "step", "ms": 717.0434839790687, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 114.445}
+{"thread": 26, "op": "step", "ms": 706.1003040289506, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 114.536}
+{"thread": 19, "op": "release", "ms": 101.87440004665405, "status": 200, "cls": null, "t": 114.547}
+{"thread": 31, "op": "step", "ms": 687.8614090383053, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 114.771}
+{"thread": 31, "op": "release", "ms": 50.78502499964088, "status": 200, "cls": null, "t": 114.822}
+{"thread": 26, "op": "step", "ms": 677.5287829805166, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 115.214}
+{"thread": 26, "op": "step", "ms": 688.8444769429043, "status": 200, "cls": null, "task": "miniwob.click-checkboxes", "reward": 0.0, "t": 115.903}
+{"thread": 26, "op": "release", "ms": 50.59927806723863, "status": 200, "cls": null, "t": 115.954}
+{"thread": 11, "op": "release", "ms": 60049.03660505079, "status": 200, "cls": null, "t": 121.743}
+{"thread": 21, "op": "release", "ms": 60049.12060999777, "status": 200, "cls": null, "t": 122.139}
+{"thread": 22, "op": "reset", "ms": 60053.09473606758, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "t": 122.483}
+{"thread": 18, "op": "release", "ms": 60050.88483297732, "status": 200, "cls": null, "t": 122.715}
+{"thread": 9, "op": "release", "ms": 60049.93475601077, "status": 200, "cls": null, "t": 122.969}
+{"thread": 6, "op": "release", "ms": 60050.99228897598, "status": 200, "cls": null, "t": 123.313}
+{"thread": 24, "op": "reset", "ms": 60048.17520605866, "status": 503, "cls": "infra_error", "task": "miniwob.choose-list", "t": 124.211}
+{"thread": 29, "op": "reset", "ms": 60049.72208396066, "status": 503, "cls": "infra_error", "task": "miniwob.click-button", "t": 124.445}
+{"thread": 15, "op": "release", "ms": 60051.53550801333, "status": 200, "cls": null, "t": 124.683}
+{"thread": 13, "op": "release", "ms": 60050.54975405801, "status": 200, "cls": null, "t": 124.94}
+{"thread": 28, "op": "release", "ms": 60050.99432298448, "status": 200, "cls": null, "t": 125.22}
+{"thread": 16, "op": "release", "ms": 60050.818400108255, "status": 200, "cls": null, "t": 125.477}
+{"thread": 1, "op": "release", "ms": 60049.835609970614, "status": 200, "cls": null, "t": 130.401}
+{"thread": 5, "op": "release", "ms": 60051.64381104987, "status": 200, "cls": null, "t": 130.543}
+{"thread": 3, "op": "release", "ms": 60050.30348000582, "status": 200, "cls": null, "t": 130.639}
+{"thread": 7, "op": "release", "ms": 60050.687501905486, "status": 200, "cls": null, "t": 130.716}
+{"thread": 17, "op": "release", "ms": 60050.375830964185, "status": 200, "cls": null, "t": 130.751}
+{"thread": 2, "op": "release", "ms": 60050.85786106065, "status": 200, "cls": null, "t": 130.819}
+{"thread": 0, "op": "release", "ms": 60050.0852370169, "status": 200, "cls": null, "t": 130.899}

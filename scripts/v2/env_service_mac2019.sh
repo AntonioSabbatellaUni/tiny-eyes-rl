@@ -70,7 +70,7 @@ push_env_file() {
 start_env() {
   ssh -o BatchMode=yes "$MAC" "$DOCKER inspect $ENV_NAME >/dev/null 2>&1 && $DOCKER start $ENV_NAME >/dev/null || \
     $DOCKER run -d --name $ENV_NAME --init --restart unless-stopped \
-      --cpus $ENV_CPUS --memory $ENV_MEM --memory-swap $ENV_MEM --pids-limit 512 --shm-size 1g \
+      --cpus $ENV_CPUS --memory $ENV_MEM --memory-swap $ENV_MEM --pids-limit ${ENV_PIDS:-8192} --shm-size ${ENV_SHM:-2g} \
       -p 127.0.0.1:$ENV_PORT:9000 --env-file \$HOME/tey-env-server/env \
       -e TINY_EYES_V2_WEBSHOP_URL=http://host.docker.internal:3301 \
       -v \$HOME/tey-env-server/src:/pool/src:ro -v \$HOME/tey-env-server/manifests:/pool/manifests:ro \

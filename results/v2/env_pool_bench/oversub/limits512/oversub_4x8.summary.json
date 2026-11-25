@@ -1,0 +1,61 @@
+{
+  "contexts": 32,
+  "duration_s": 90.0,
+  "warmup_s": 15.0,
+  "steps_per_s": 3.6,
+  "episodes": 92,
+  "ops": {
+    "acquire": {
+      "n": 95,
+      "ok": 95,
+      "p50_ms": 42.2,
+      "p95_ms": 44.7,
+      "p99_ms": 50.3,
+      "mean_ms": 42.7
+    },
+    "reset": {
+      "n": 100,
+      "ok": 92,
+      "p50_ms": 663.3,
+      "p95_ms": 1291.1,
+      "p99_ms": 1631.7,
+      "mean_ms": 726.2
+    },
+    "step": {
+      "n": 324,
+      "ok": 308,
+      "p50_ms": 2113.6,
+      "p95_ms": 3180.5,
+      "p99_ms": 3773.6,
+      "mean_ms": 2175.7
+    },
+    "screenshot": {
+      "n": 3,
+      "ok": 3,
+      "p50_ms": 295.1,
+      "p95_ms": 727.9,
+      "p99_ms": 727.9,
+      "mean_ms": 417.1
+    },
+    "release": {
+      "n": 119,
+      "ok": 119,
+      "p50_ms": 585.1,
+      "p95_ms": 60050.8,
+      "p99_ms": 60051.5,
+      "mean_ms": 9999.3
+    }
+  },
+  "error_classes": {
+    "step:action_error": 83,
+    "reset:infra_error": 8,
+    "step:infra_error": 16
+  },
+  "resets_per_s": 1.02,
+  "infra_error_rate": 0.03744,
+  "action_error_rate": 0.2562,
+  "pool_exhausted": 0,
+  "stale_observation": 0,
+  "calls": 641,
+  "mean_reward_per_step": 0.0552
+}
