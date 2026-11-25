@@ -75,7 +75,7 @@ ARGS=(
   trainer.project_name=tiny-eyes-rl trainer.experiment_name="$NAME"
   trainer.logger='["console"]'
   trainer.val_before_train=True
-  trainer.test_freq="$PILOT_EVAL_EVERY" trainer.save_freq="$PILOT_SAVE_EVERY"
+  trainer.test_freq="$PILOT_EVAL_EVERY" trainer.save_freq="$PILOT_SAVE_EVERY" trainer.max_actor_ckpt_to_keep="${PILOT_KEEP_CKPTS:-1}"
   trainer.default_local_dir="$CKPT/$NAME"
   trainer.total_training_steps="$PILOT_UPDATES"
   "$@"
