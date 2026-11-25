@@ -647,7 +647,10 @@ class Pool:
         task_id = raw.removeprefix("browsergym/")
         split = str(req.get("split", "train"))
         if task_id.startswith("webshop/"):
-            if split not in {"train", "validation"}:
+            allowed_splits = {"train", "validation"}
+            if os.environ.get("TINY_EYES_V2_EVAL_ONLY") == "1":
+                allowed_splits.add("test")
+            if split not in allowed_splits:
                 raise PoolError(403, "reserved_task", f"WebShop {split} split is eval-only")
             try:
                 index = int(task_id.split("/", 1)[1].removeprefix("goal"))

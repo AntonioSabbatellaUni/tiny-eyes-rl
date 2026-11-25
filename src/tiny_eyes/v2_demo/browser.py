@@ -48,7 +48,7 @@ def find_chromium() -> str | None:
 class BrowserSession:
     """Owns one Playwright browser through BrowserGym. Use from a single thread."""
 
-    def __init__(self, start_url: str, goal: str, *, chromium_path: str | None = None,
+    def __init__(self, start_url: str, goal: str, *, seed: int = 0, chromium_path: str | None = None,
                  headless: bool = True, viewport: dict | None = None):
         from browsergym.core.action.highlevel import HighLevelActionSet
         from browsergym.core.env import BrowserEnv
@@ -63,7 +63,7 @@ class BrowserSession:
                               headless=headless, viewport=viewport,
                               pw_chromium_kwargs=pw_kwargs,
                               action_mapping=self.actions.to_python_code)
-        self._obs, _ = self.env.reset(seed=0)
+        self._obs, _ = self.env.reset(seed=seed)
 
     def observe(self) -> Observation:
         from tiny_eyes.v2_obs import compress_browsergym_obs
@@ -100,6 +100,103 @@ class BrowserSession:
 
     def close(self) -> None:
         self.env.close()
+
+
+class MiniWoBSession:
+    """Seeded local MiniWoB task with the same observation/action surface."""
+
+    def __init__(self, task: str, seed: int, *, chromium_path: str | None = None):
+        import browsergym.miniwob  # noqa: F401 -- registers task IDs
+        import gymnasium as gym
+        from browsergym.core.action.highlevel import HighLevelActionSet
+
+        if chromium_path:
+            ensure_playwright_alias(chromium_path)
+        actions = HighLevelActionSet(subsets=["bid"], strict=True, multiaction=False)
+        self.env = gym.make(task, action_mapping=actions.to_python_code)
+        self._obs, _ = self.env.reset(seed=seed)
+        self.goal = self._obs["goal"]
+        self.reward = 0.0
+        self.done = False
+        self.terminal_outcome = "task complete"
+
+    def observe(self) -> Observation:
+        from tiny_eyes.v2_obs import compress_browsergym_obs
+
+        out = compress_browsergym_obs(self._obs)
+        return Observation(url=self._obs.get("url", ""), title=self._obs.get("title", ""),
+                           tree=out.text, error=self._obs.get("last_action_error", ""),
+                           index=out.index)
+
+    def step(self, action: str) -> Observation:
+        self._obs, reward, terminated, truncated, _ = self.env.step(action)
+        self.reward = float(reward)
+        self.done = bool(terminated or truncated)
+        self.terminal_outcome = "task complete" if terminated else "step limit"
+        return self.observe()
+
+    def screenshot_png(self) -> bytes:
+        import io
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def probe(self) -> dict:
+        obs = self.observe()
+        return {"url": obs.url, "title": obs.title, "wob_reward": self.reward}
+
+    def close(self) -> None:
+        self.env.close()
+
+
+class RemoteWebShopSession:
+    """Text-only WebShop task through the configured v2 environment pool."""
+
+    def __init__(self, task: str, seed: int):
+        import asyncio
+        import os
+        from tiny_eyes.train.v2_env import RemoteEnv
+        from tiny_eyes.v2_obs import ObsIndex, parse_lines
+
+        self._asyncio, self._ObsIndex, self._parse_lines = asyncio, ObsIndex, parse_lines
+        self.env = RemoteEnv(os.environ.get("TINY_EYES_V2_ENV_URL", ""),
+                             token=os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None)
+        if not self.env.base:
+            raise ValueError("WebShop comparison requires TINY_EYES_V2_ENV_URL")
+        old = os.environ.get("TINY_EYES_V2_EVAL_ONLY")
+        os.environ["TINY_EYES_V2_EVAL_ONLY"] = "1"
+        try:
+            messages = asyncio.run(self.env.reset(task, seed, split="test"))
+        finally:
+            if old is None: os.environ.pop("TINY_EYES_V2_EVAL_ONLY", None)
+            else: os.environ["TINY_EYES_V2_EVAL_ONLY"] = old
+        self._message = next(m for m in messages if m["type"] == "observation")
+        self.goal = self._message.get("goal", "")
+
+    def observe(self) -> Observation:
+        tree = self._message.get("tree", "")
+        return Observation(url=self._message.get("url", ""), title="WebShop",
+                           tree=tree, error="",
+                           index=self._ObsIndex(self._parse_lines(tree)))
+
+    def step(self, action: str) -> Observation:
+        messages = self._asyncio.run(self.env.request({"kind": "action", "action": action}))
+        self._message = next((m for m in messages if m["type"] == "observation"), self._message)
+        error = next((m.get("error") for m in messages if m["type"] == "action_error"), None)
+        obs = self.observe()
+        return Observation(obs.url, obs.title, obs.tree, error or "", obs.index)
+
+    def screenshot_png(self) -> bytes:
+        raise ValueError("WebShop tasks do not provide screenshots")
+
+    def probe(self) -> dict:
+        obs = self.observe()
+        return {"url": obs.url, "title": obs.title, "wob_reward": self.env.reward}
+
+    def close(self) -> None:
+        self._asyncio.run(self.env.close())
 
 
 def ensure_playwright_alias(chromium_path: str, root: str | Path = "runs/v2-demo/pw-browsers") -> str:

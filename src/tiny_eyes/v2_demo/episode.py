@@ -29,7 +29,7 @@ from tiny_eyes.v2_policy import PROMPT_VERSION, parse_observation_call, parse_re
 from tiny_eyes.v2_prompt_variants import system_prompt
 
 MAX_SCREENSHOTS = 4       # per episode, initial one included; further requests get text only
-SCREENSHOT_POLICIES = ("on_demand", "initial+on_demand")
+SCREENSHOT_POLICIES = ("none", "on_demand", "initial+on_demand")
 HISTORY_TURNS = 4         # past (user, assistant) pairs kept in the prompt
 REPEAT_LIMIT = 3          # the same action this many times in a row ends the episode
 
@@ -46,14 +46,25 @@ class EpisodeConfig:
     max_new_tokens: int = 256
     seed: int = 0
     screenshot_policy: str = "initial+on_demand"
+    task: str = ""
 
     def __post_init__(self):
         if self.screenshot_policy not in SCREENSHOT_POLICIES:
             raise ValueError(f"screenshot_policy must be one of {SCREENSHOT_POLICIES}")
-        if urlsplit(self.url).scheme not in ("http", "https") or not urlsplit(self.url).hostname:
-            raise ValueError("Enter an HTTP(S) URL")
-        if not self.goal.strip() or len(self.goal) > 4000:
-            raise ValueError("Enter a goal (up to 4000 characters)")
+        if not 0 <= self.seed < 2**32:
+            raise ValueError("Seed must be between 0 and 4294967295")
+        if self.task:
+            miniwob = self.task.startswith("browsergym/miniwob.") and self.task.split(".", 1)[1].replace("-", "").isalnum()
+            webshop = self.task.startswith("webshop/goal") and self.task.removeprefix("webshop/goal").isdigit()
+            if not (miniwob or webshop):
+                raise ValueError("Enter a BrowserGym MiniWoB task id or webshop/goalN")
+            if webshop and self.screenshot_policy != "none":
+                raise ValueError("WebShop uses the AXTree-only screenshot policy")
+        else:
+            if urlsplit(self.url).scheme not in ("http", "https") or not urlsplit(self.url).hostname:
+                raise ValueError("Enter an HTTP(S) URL")
+            if not self.goal.strip() or len(self.goal) > 4000:
+                raise ValueError("Enter a goal (up to 4000 characters)")
         if not 1 <= self.max_steps <= 50:
             raise ValueError("max_steps must be between 1 and 50")
         if not 1 <= self.max_new_tokens <= 2048:
@@ -77,6 +88,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     summary: dict[str, Any] = {"outcome": None, "steps": 0, "actions": 0, "invalid": 0,
                                "screenshots": 0}
     obs = browser.observe()
+    goal = getattr(browser, "goal", cfg.goal)
     emit("observation", step=0, **_observed(obs))
     system = system_prompt(cfg.screenshot_policy)
     history: list[dict[str, Any]] = []
@@ -98,7 +110,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         if stop.is_set():
             summary["outcome"] = "stopped"
             break
-        shown = user_message(cfg.goal, obs.tree, obs.url, prompt_error)
+        shown = user_message(goal, obs.tree, obs.url, prompt_error)
         if tool_outputs:
             shown += "Observation tool results:\n" + "\n".join(tool_outputs) + "\n"
         text = {"type": "text", "text": shown}
@@ -131,16 +143,18 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         if action is not None and parse_observation_call(action) is not None:
             call = parse_observation_call(action)
             tool_outputs.append(obs.index.run_tool(call))  # no page change, no browser step
-            history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
+            history.extend(_past_turn(goal, obs.url, prompt_error, reply))
             prompt_error = None
         elif action is None:
             summary["invalid"] += 1
-            history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
+            history.extend(_past_turn(goal, obs.url, prompt_error, reply))
             prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
                             "from the current tree")
         elif action == "get_screenshot()":
-            history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
-            if summary["screenshots"] >= MAX_SCREENSHOTS:
+            history.extend(_past_turn(goal, obs.url, prompt_error, reply))
+            if cfg.screenshot_policy == "none":
+                prompt_error = "screenshots are unavailable for this task; choose a page action"
+            elif summary["screenshots"] >= MAX_SCREENSHOTS:
                 prompt_error = (f"screenshot limit ({MAX_SCREENSHOTS}) reached; "
                                 "choose a page action")
             else:
@@ -152,7 +166,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 pending_png, prompt_error = png, None
                 tool_outputs = []
         elif action == "done()":
-            history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
+            history.extend(_past_turn(goal, obs.url, prompt_error, reply))
             summary["outcome"] = "agent finished"
         else:
             repeats = repeats + 1 if action == last_action else 1
@@ -166,7 +180,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 tool_outputs = []
                 summary["actions"] += 1
                 record["action_error"] = obs.error or None
-                history.extend(_past_turn(cfg.goal, before, prompt_error, reply))
+                history.extend(_past_turn(goal, before, prompt_error, reply))
                 prompt_error = obs.error or None
                 emit("observation", step=step, action=action, error=obs.error or None,
                      **_observed(obs))
@@ -174,6 +188,9 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         trajectory.write(record)
         emit("step", step=step, action=action, valid=action is not None,
              screenshot=record["screenshot"], action_error=record["action_error"])
+        if getattr(browser, "done", False):
+            summary["outcome"] = getattr(browser, "terminal_outcome", "task complete")
+            break
         if summary["outcome"]:
             break
     else:
@@ -191,15 +208,23 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
 def run_free_url(cfg: EpisodeConfig, generator, *, emit: Emit, stop: threading.Event,
                  trajectory_root: str | Path, chromium_path: str | None = None) -> dict[str, Any]:
     """Open the page through BrowserGym, run the episode, always close the browser."""
-    from tiny_eyes.v2_demo.browser import BrowserSession, find_chromium
+    from tiny_eyes.v2_demo.browser import (BrowserSession, MiniWoBSession,
+                                           RemoteWebShopSession, find_chromium)
     from tiny_eyes.v2_demo.trajectory import TrajectoryWriter
 
     trajectory = TrajectoryWriter(trajectory_root, cfg.run_id)
     trajectory.write({"type": "start", "run_id": cfg.run_id, "url": cfg.url, "goal": cfg.goal,
+                      "task": cfg.task,
                       "model": cfg.model, "max_steps": cfg.max_steps,
                       "max_new_tokens": cfg.max_new_tokens, "seed": cfg.seed,
                       "prompt_version": PROMPT_VERSION})
-    browser = BrowserSession(cfg.url, cfg.goal, chromium_path=chromium_path or find_chromium())
+    if cfg.task.startswith("webshop/"):
+        browser = RemoteWebShopSession(cfg.task, cfg.seed)
+    elif cfg.task:
+        browser = MiniWoBSession(cfg.task, cfg.seed, chromium_path=chromium_path or find_chromium())
+    else:
+        browser = BrowserSession(cfg.url, cfg.goal, seed=cfg.seed,
+                                 chromium_path=chromium_path or find_chromium())
     try:
         return run_episode(cfg, generator, browser, emit=emit, stop=stop, trajectory=trajectory)
     finally:

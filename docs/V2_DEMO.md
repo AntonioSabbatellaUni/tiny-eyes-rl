@@ -1,26 +1,35 @@
-# v2 free-URL demo (M0)
+# v2 comparison demo
 
 BrowserGym observation (flattened AXTree, bids), frozen v2 prompt and parser from
-`src/tiny_eyes/v2_policy.py`, screenshot only after the model emits `get_screenshot()`.
+`src/tiny_eyes/v2_policy.py`. MiniWoB task+seed and free URL+goal episodes are supported.
+Both mode runs the original and RL-trained checkpoints sequentially with greedy decoding;
+only one checkpoint is resident. Screenshots use `initial+on_demand`.
 The v1 Mirage demo (`tiny_eyes.demo.server`, port 8090) is unchanged and still runs separately.
 
 ## Run locally (M5)
 
-Requirements: the smoke venv (`runs/v2-smoke/venv`) with `browsergym-core==0.14.3` and
-`playwright` installed, and a Chromium build. On the M5 the cached
+Requirements: the smoke venv (`runs/v2-smoke/venv`) with `browsergym-core==0.14.3`,
+`browsergym-miniwob==0.14.3`, and `playwright` installed, and a Chromium build. On the M5 the cached
 `~/Library/Caches/ms-playwright/chromium-1217` is found automatically; otherwise set
 `V2_CHROMIUM_PATH` or pass `--chromium-path`.
 
 ```sh
 cd /Users/antoniosb/projects/tiny-eyes-rl
 PYTHONPATH=src runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
-  --model qwen3.5-0.8b=runs/v2-smoke/hf --device auto
+  --model original=runs/v2-smoke/hf \
+  --model trained=runs/weights/hf_v2pilot2_step20 --device auto
 # open http://127.0.0.1:8093
 ```
 
 Models are a selector: `--model NAME=PATH` loads a local HF checkpoint (MPS/CPU); 
 `--model NAME=http://host:port/v1` points at an OpenAI-compatible server (llama.cpp, vLLM).
-Pass several `--model` flags to choose between them in the page. Only one model is resident.
+Pass two `--model` flags for Both mode. The order maps to Original then RL-trained. The loader
+releases the first checkpoint and clears MPS cache before loading the second.
+
+MiniWoB mode uses `browsergym/miniwob.<task>` and resets both runs with the same seed. URL mode
+opens the same URL and goal in two fresh BrowserGym sessions. Both runs use the same decision
+limit and greedy decoding. Use the step slider to scrub the two columns together, then **Export
+HTML** to write a self-contained file under `runs/v2-demo/compare/` (screenshots are inline WebP).
 
 Single episode from the shell (no server):
 
@@ -29,14 +38,25 @@ PYTHONPATH=src runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo.cli \
   --url https://example.com --goal "open the More information link" --run-id my-run
 ```
 
-Trajectories are written to `runs/v2-demo/trajectories/<run-id>/trajectory.jsonl`
+Batch comparison CLI accepts MiniWoB and URL/goal items. It also accepts WebShop test items
+(`{"mode":"webshop","task_id":0}`), which use the configured v2 env pool and require that
+pool to run with `TINY_EYES_V2_EVAL_ONLY=1`; WebShop uses the training-compatible AXTree-only
+policy.
+
+```sh
+PYTHONPATH=src runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo.compare_cli \
+  --items runs/v2-demo/items.json \
+  --model original=runs/v2-smoke/hf --model trained=runs/weights/hf_v2pilot2_step20
+```
+
+The command writes one static HTML comparison containing all items. Trajectories are written to `runs/v2-demo/trajectories/<run-id>/trajectory.jsonl`
 (`type` = start | step | outcome; step records hold the AXTree, thinking, reply, action,
-errors) with `screenshots/step-NNN.png` only for requested screenshots.
+errors) with `screenshots/step-NNN.png` for the initial and requested screenshots.
 
 ## Tests
 
 ```sh
-docker run --rm -v "$PWD":/w -w /w tiny-eyes-env sh -c 'pip install -q pytest; PYTHONPATH=src python -m pytest -q tests'
+PYTHONPATH=src runs/v2-smoke/venv/bin/python -m pytest -q
 ```
 
 The v2 tests use fakes for the model and browser; they need neither torch nor Playwright.
@@ -56,5 +76,5 @@ the Chromium install step (`playwright install chromium`) in that image.
   the MiniWoB `WOB_REWARD_GLOBAL` when the page exposes it.
 - The model's thinking is off by default (training used `enable_thinking=False`); pass
   `--enable-thinking` to show a thinking block, but that changes the prompt template.
-- BrowserGym captures a screenshot for every observation; only requested ones are sent to
-  the model or shown in the page.
+- BrowserGym captures a screenshot for every observation; the initial screenshot and later
+  requested screenshots are sent to the model and shown in the page. WebShop tasks are AXTree-only.

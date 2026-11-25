@@ -14,7 +14,9 @@ from tiny_eyes.v2_demo import generate as gen
 from tiny_eyes.v2_demo.browser import Observation, find_chromium
 from tiny_eyes.v2_demo.episode import (MAX_SCREENSHOTS, EpisodeConfig,
                                        run_episode)
-from tiny_eyes.v2_demo.server import ModelRegistry, episode_config, parse_model_specs
+from tiny_eyes.v2_demo.server import (ModelRegistry, comparison_configs, episode_config,
+                                      parse_model_specs)
+from tiny_eyes.v2_demo.compare import export_html
 from tiny_eyes.v2_demo.trajectory import TrajectoryWriter
 from tiny_eyes.v2_policy import SYSTEM
 from tiny_eyes.v2_prompt_variants import SYSTEM_INITIAL
@@ -261,3 +263,53 @@ def test_episode_config_from_query_uses_first_model_by_default():
 def test_find_chromium_respects_override(monkeypatch):
     monkeypatch.setenv("V2_CHROMIUM_PATH", "/opt/chromium/bin/chrome")
     assert find_chromium() == "/opt/chromium/bin/chrome"
+
+
+def test_episode_config_accepts_seeded_miniwob_and_rejects_bad_task():
+    cfg = episode_config({"id": "mw-1", "task": "browsergym/miniwob.click-button",
+                          "seed": "42", "max_steps": "9"},
+                         ModelRegistry({"original": "local"}))
+    assert cfg.task == "browsergym/miniwob.click-button"
+    assert cfg.seed == 42 and cfg.max_steps == 9
+    with pytest.raises(ValueError, match="MiniWoB"):
+        EpisodeConfig(url="", goal="", run_id="x", task="browsergym/miniwob/../bad")
+
+
+def test_comparison_configs_share_start_and_require_two_models():
+    models = ModelRegistry({"original": "base", "trained": "step20"})
+    cfgs = comparison_configs({"id": "pair", "task": "browsergym/miniwob.click-button",
+                               "seed": "42", "max_steps": "10"}, models)
+    assert [cfg.model for cfg in cfgs] == ["original", "trained"]
+    assert all(cfg.task == cfgs[0].task and cfg.seed == 42 and cfg.max_steps == 10 for cfg in cfgs)
+    with pytest.raises(ValueError, match="two configured models"):
+        comparison_configs({"id": "pair"}, ModelRegistry({"only": "base"}))
+
+
+def test_static_export_inlines_webp_screenshot(tmp_path):
+    from PIL import Image
+
+    png = io.BytesIO()
+    Image.new("RGB", (2, 2), "red").save(png, format="PNG")
+    out = tmp_path / "comparison.html"
+    export_html([{"agents": [{"name": "Original", "events": [
+        {"kind": "screenshot", "step": 0,
+         "image": base64.b64encode(png.getvalue()).decode()}]}]}], out)
+    text = out.read_text()
+    assert '"mime": "image/webp"' in text
+    assert "data:'+(e.mime||'image/webp')+';base64," in text
+    assert "https://" not in text
+
+
+def test_episode_stops_on_browsergym_task_terminal(tmp_path):
+    class TerminalBrowser(FakeBrowser):
+        done = False
+        terminal_outcome = "task complete"
+
+        def step(self, action):
+            self.actions.append(action)
+            self.done = True
+            return self._obs()
+
+    summary, _, _, _, _ = _run(tmp_path, ["click('12')"], browser=TerminalBrowser())
+    assert summary["outcome"] == "task complete"
+    assert summary["actions"] == 1

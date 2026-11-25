@@ -41,6 +41,7 @@ class HFGenerator:
         if device == "auto":
             device = "mps" if torch.backends.mps.is_available() else "cpu"
         self.name, self.device, self.enable_thinking = str(model_dir), device, enable_thinking
+        self.greedy = False
         self.torch = torch
         dtype = torch.bfloat16 if device == "mps" else torch.float32
         self.processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True)
@@ -63,7 +64,7 @@ class HFGenerator:
         if self.device == "mps":
             self.torch.mps.manual_seed(seed)
         with self.torch.inference_mode():
-            out = self.model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
+            out = self.model.generate(**batch, do_sample=not self.greedy, temperature=0.8, top_p=0.95,
                                       max_new_tokens=max_new_tokens, eos_token_id=self.stop_ids)
         # Keep special tokens: <think> tags and the stop token are needed by split_thinking.
         return self.processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=False)
@@ -96,13 +97,14 @@ class OpenAIGenerator:
         self.enable_thinking = enable_thinking
         self.api_key = api_key
         self.timeout = timeout
+        self.greedy = False
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
         body = {
             "model": self.model,
             "messages": [_openai_message(m) for m in messages],
             "max_tokens": max_new_tokens,
-            "temperature": 0.8,
+            "temperature": 0 if self.greedy else 0.8,
             "top_p": 0.95,
             "seed": seed,
             "stream": False,

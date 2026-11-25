@@ -1,86 +1,19 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tiny Eyes v2 · Free-URL browser agent</title>
-<style>
-:root{color-scheme:light dark;--bg:#f5f6f8;--panel:#fff;--ink:#172035;--muted:#5c677b;--line:#d8dfeb;--accent:#3259dd;--bad:#c63c3c;--ok:#18865b}
-*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
-main{max-width:1100px;margin:auto}h1{font-size:24px;margin:0 0 6px}p.lead{color:var(--muted);margin:0 0 18px}
-form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
-label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600}
-input,select,button{font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--panel);color:var(--ink)}
-input[name=url]{width:260px}input[name=goal]{width:280px}input[name=max_steps]{width:80px}
-button{cursor:pointer;font-weight:650}button[type=submit]{background:var(--accent);color:#fff;border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
-#notice{min-height:36px;padding:10px 0;color:var(--muted)}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
-.card h2{font-size:15px;margin:0 0 6px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
-.badge{font-size:12px;color:var(--muted);font-weight:500}
-.bad{color:var(--bad)}.ok{color:var(--ok)}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;margin:6px 0}
-details summary{cursor:pointer;color:var(--muted);font-size:13px}
-img{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:8px}
-#outcome{font-weight:700;margin-top:6px}
-footer{color:var(--muted);font-size:12px;margin:18px 0}
-@media(prefers-color-scheme:dark){:root{--bg:#10141c;--panel:#191f2a;--ink:#e7edf8;--muted:#a4b0c4;--line:#333d50;--accent:#5678ef}}
-@media(max-width:600px){body{padding:12px}input[name=url],input[name=goal]{width:100%}}
-</style></head><body><main>
-<h1>Tiny Eyes v2 <span style="font-weight:400">/ BrowserGym free-URL agent</span></h1>
-<p class="lead">Accessibility tree and BrowserGym bids; the model sees one screenshot with the first observation, and more only after it asks for one with <code>get_screenshot()</code>.</p>
-<form id="controls">
-<label>URL<input name="url" type="url" value="https://example.com" required></label>
-<label>Goal<input name="goal" value="open the More information link" required></label>
-<label>Model<select name="model" id="model"></select></label>
-<label>Max steps<input name="max_steps" type="number" min="1" max="50" value="12"></label>
-<button type="submit" id="start">Start</button><button type="button" id="stop" disabled>Stop</button>
-</form>
-<div id="notice" role="status" aria-live="polite">Ready.</div>
-<section id="log"></section>
-<div id="outcome"></div>
-<footer>Stop takes effect before the next action or model call; a call already running finishes first. Trajectories (JSONL + requested screenshots) are saved under the server's trajectory directory.</footer>
-</main>
-<script>
-const form=document.querySelector('form'),notice=document.querySelector('#notice'),log=document.querySelector('#log'),outcome=document.querySelector('#outcome'),start=document.querySelector('#start'),stop=document.querySelector('#stop');
-let source=null,runId=null;
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tiny Eyes v2 comparison</title>
+<style>:root{color-scheme:light dark;--bg:#f5f6f8;--panel:#fff;--ink:#172035;--muted:#5c677b;--line:#d8dfeb;--accent:#3259dd;--bad:#c63c3c;--ok:#18865b}*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}main{max-width:1400px;margin:auto}h1{font-size:24px;margin:0 0 6px}p{overflow-wrap:anywhere}.lead{color:var(--muted);margin:0 0 18px}form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600}input,select,button{font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--panel);color:var(--ink)}input[name=url]{width:250px}input[name=goal]{width:270px}input[name=task]{width:270px}input[name=seed],input[name=max_steps]{width:80px}button{cursor:pointer;font-weight:650}button.primary{background:var(--accent);color:white;border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}#notice{min-height:36px;padding:10px 0;color:var(--muted)}.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pane{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}.pane h2{font-size:16px;margin:0 0 8px}.badge{font-size:12px;color:var(--muted)}.bad{color:var(--bad)}.ok{color:var(--ok)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;margin:6px 0}img{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:8px}.scrub{display:flex;align-items:center;gap:12px;margin:14px 0}.scrub input{flex:1}footer{color:var(--muted);font-size:12px;margin:18px 0}@media(prefers-color-scheme:dark){:root{--bg:#10141c;--panel:#191f2a;--ink:#e7edf8;--muted:#a4b0c4;--line:#333d50;--accent:#5678ef}}@media(max-width:650px){body{padding:12px}.cols{grid-template-columns:1fr}input[name=url],input[name=goal],input[name=task]{width:100%}}</style></head>
+<body><main><h1>Tiny Eyes v2 <span style="font-weight:400">/ side-by-side browser agent</span></h1><p class="lead">Both agents use the same task or URL, greedy decoding, step limit, and initial+on-demand screenshot policy. In Both mode, agents run one after the other.</p>
+<form id="controls"><label>Mode<select name="mode"><option value="miniwob">MiniWoB task + seed</option><option value="url">URL + goal</option></select></label><label id="taskLabel">Task<input name="task" value="browsergym/miniwob.click-button"></label><label id="urlLabel" hidden>URL<input name="url" type="url" value="https://example.com"></label><label id="goalLabel" hidden>Goal<input name="goal" value="open the More information link"></label><label>Seed<input name="seed" type="number" min="0" value="42"></label><label>Agent<select name="agent"><option value="both">Both side by side</option><option value="original">Original</option><option value="trained">RL-trained</option></select></label><label id="modelLabel" hidden>Model<select name="model" id="model"></select></label><label>Max decisions<input name="max_steps" type="number" min="1" max="50" value="12"></label><button class="primary" id="start">Start</button><button type="button" id="stop" disabled>Stop</button><button type="button" id="export" disabled>Export HTML</button></form>
+<div id="notice" role="status" aria-live="polite">Ready.</div><div class="scrub"><span id="stepLabel">Step 0</span><input id="step" type="range" min="0" max="0" value="0" disabled></div><section class="cols"><article class="pane"><h2 id="head0">Original</h2><div id="col0"></div></article><article class="pane"><h2 id="head1">RL-trained</h2><div id="col1"></div></article></section>
+<footer>Stop takes effect before the next action or model call. Trajectories are saved under the server's trajectory directory.</footer></main><script>
+const form=document.querySelector('#controls'),notice=document.querySelector('#notice'),start=document.querySelector('#start'),stop=document.querySelector('#stop'),exp=document.querySelector('#export'),slider=document.querySelector('#step');let source=null,runId=null,events={Original:[],"RL-trained":[]},complete=false;
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-const cards={};
-function card(step){if(!cards[step]){const c=node('section','','card');c.append(node('h2',step?`Step ${step}`:'Initial page'));cards[step]=c;log.append(c)}return cards[step]}
-function finish(){if(source)source.close();source=null;start.disabled=false;stop.disabled=true;for(const el of form.querySelectorAll('input,select'))el.disabled=false}
-function update(d){
-  if(d.kind==='start'){notice.textContent=`Run ${d.run_id} · ${d.model} · trajectory: ${d.trajectory_dir}`;return}
-  if(d.kind==='complete'){finish();return}
-  if(d.kind==='status'){const c=card(d.step);c.querySelector('.status')?.remove();c.append(node('p',d.text,'badge status'));return}
-  if(d.kind==='observation'){
-    const c=card(d.step||0);c.querySelector('.status')?.remove();
-    const h=c.querySelector('h2');
-    if(d.step>0){h.append(node('span',`AXTree ${d.ax_lines} lines · ${d.ax_chars.toLocaleString()} chars`,'badge'))}
-    else{c.append(node('p',`${d.title||'(no title)'} · ${d.url} · AXTree ${d.ax_lines} lines · ${d.ax_chars.toLocaleString()} chars`,'badge'))}
-    if(d.step>0&&d.error)c.append(node('p','Action error: '+d.error,'bad'));
-    return}
-  if(d.kind==='decision'){
-    const c=card(d.step);c.querySelector('.status')?.remove();
-    c.querySelector('h2').append(node('span',`AXTree ${d.ax_lines} lines · ${d.ax_chars.toLocaleString()} chars · model ${d.llm_s.toFixed(1)} s`,'badge'));
-    c.append(d.thinking?details('Thinking',d.thinking):node('p','No thinking block (thinking off for this checkpoint).','badge'));
-    c.append(node('pre',d.valid?'action: '+d.action:'reply rejected: '+d.reply));
-    return}
-  if(d.kind==='screenshot'){const c=card(d.step);const img=node('img');img.alt=d.initial?'Initial screenshot':`Screenshot requested at step ${d.step}`;img.src='data:image/png;base64,'+d.image;c.append(node('p',`${d.initial?'Initial screenshot (automatic)':'Screenshot requested by model'} (${d.bytes.toLocaleString()} bytes)`,'badge'),img);return}
-  if(d.kind==='step'){const c=card(d.step);if(d.action_error)c.append(node('p','Action error: '+d.action_error,'bad'));return}
-  if(d.kind==='error'){notice.textContent='Error: '+d.error;return}
-  if(d.kind==='outcome'){
-    const cls=d.outcome==='error'||d.outcome==='stopped'?'bad':'ok';
-    outcome.className=cls;
-    outcome.textContent=`Outcome: ${d.outcome} · ${d.steps??0} steps · ${d.actions??0} actions · ${d.screenshots??0} screenshots · ${d.invalid??0} rejected replies · final: ${d.final_title||'?'} (${d.final_url||'?'})${d.wob_reward!=null?' · WOB reward '+d.wob_reward:''}${d.seconds?' · '+d.seconds.toFixed(1)+' s':''}`;
-    notice.textContent=notice.textContent.replace(/ · running$/,'')+' · finished';
-  }
-}
-function details(title,text){const d=node('details');d.append(node('summary',title),node('pre',text));return d}
-form.onsubmit=e=>{e.preventDefault();runId=(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)).slice(0,60);
-  log.replaceChildren();for(const k of Object.keys(cards))delete cards[k];outcome.textContent='';
-  const q=new URLSearchParams(new FormData(form));q.set('id',runId);
-  start.disabled=true;stop.disabled=false;for(const el of form.querySelectorAll('input,select'))el.disabled=true;
-  notice.textContent='Starting…';
-  source=new EventSource('/api/run?'+q);
-  source.onmessage=ev=>update(JSON.parse(ev.data));
-  source.onerror=()=>{notice.textContent='Connection closed or run rejected. Wait for the active run to finish, then Start again.';finish()};
-};
+function syncMode(){const mini=form.elements.mode.value==='miniwob';document.querySelector('#taskLabel').hidden=!mini;document.querySelector('#urlLabel').hidden=mini;document.querySelector('#goalLabel').hidden=mini;const both=form.elements.agent.value==='both';document.querySelector('#modelLabel').hidden=both;document.querySelector('#head0').textContent=both?'Original':form.elements.agent.value==='original'?'Original':'RL-trained';document.querySelector('#head1').hidden=!both}
+form.elements.mode.onchange=syncMode;form.elements.agent.onchange=syncMode;syncMode();
+function render(){const s=+slider.value;document.querySelector('#stepLabel').textContent=s?'Step '+s:'Initial page';for(const [i,name] of ['Original','RL-trained'].entries()){const col=document.querySelector('#col'+i);col.replaceChildren();for(const d of events[name].filter(x=>(x.kind==='outcome'||(x.step||0)===s)&&['screenshot','decision','outcome'].includes(x.kind))){if(d.kind==='screenshot'){const im=node('img');im.src='data:image/png;base64,'+d.image;im.alt=s?'Screenshot at step '+s:'Initial screenshot';col.append(im)}else if(d.kind==='decision'){col.append(node('p','Reply: '+(d.reply||'')));col.append(node('pre',d.valid?'Parsed action: '+d.action:'Invalid reply: '+d.reply,d.valid?'ok':'bad'))}else{col.append(node('p',`Outcome: ${d.outcome} · reward ${d.wob_reward??'n/a'} · ${d.steps??0} decisions · ${d.actions??0} actions`,d.outcome==='error'?'bad':'ok'))}}}}
+slider.oninput=render;
+function done(){if(source)source.close();source=null;start.disabled=false;stop.disabled=true;form.querySelectorAll('input,select').forEach(e=>e.disabled=false);exp.disabled=!complete;notice.textContent+=' · finished'}
+function update(d){if(d.kind==='agent_start'){notice.textContent=`Running ${d.agent} (${d.model})…`;return}const who=d.agent||(form.elements.agent.value==='trained'?'RL-trained':'Original');if(d.kind==='compare_complete'){complete=true;done();return}if(d.kind==='complete'){complete=true;done();return}if(d.kind==='status'){notice.textContent=`${who}: ${d.text}`;return}if(d.kind==='error'){notice.textContent='Error: '+d.error;return}events[who].push(d);const n=Math.max(0,...Object.values(events).flat().filter(x=>x.kind==='decision').map(x=>x.step||0));slider.max=n;slider.disabled=false;if(d.kind==='outcome')notice.textContent=`${who}: ${d.outcome}${d.wob_reward!=null?' · reward '+d.wob_reward:''}`;render()}
+form.onsubmit=e=>{e.preventDefault();events={Original:[],"RL-trained":[]};complete=false;render();runId=(crypto.randomUUID?crypto.randomUUID():String(Date.now())).replace(/[^a-z0-9-]/gi,'').slice(0,60);const q=new URLSearchParams(new FormData(form));q.set('id',runId);const both=q.get('agent')==='both';if(both){q.set('original',modelNames[0]);q.set('trained',modelNames[1])}else q.set('model',q.get('agent')==='original'?modelNames[0]:modelNames[1]);if(q.get('mode')==='url')q.delete('task');else{q.delete('url');q.delete('goal')}q.delete('mode');start.disabled=true;stop.disabled=false;exp.disabled=true;form.querySelectorAll('input,select').forEach(x=>x.disabled=true);notice.textContent='Starting…';source=new EventSource((both?'/api/compare':'/api/run')+'?'+q);source.onmessage=ev=>update(JSON.parse(ev.data));source.onerror=()=>{notice.textContent='Connection closed or run rejected.';done()}};
 stop.onclick=async()=>{stop.disabled=true;notice.textContent='Stopping after the current call…';try{await fetch('/api/stop?id='+encodeURIComponent(runId),{method:'POST'})}catch(e){notice.textContent='Stop request failed: '+e;stop.disabled=false}};
-fetch('/api/models').then(r=>r.json()).then(list=>{const sel=form.elements.model;for(const m of list){const o=node('option',`${m.name} (${m.kind})`);o.value=m.name;sel.append(o)}}).catch(e=>notice.textContent='Cannot load models: '+e);
+exp.onclick=async()=>{exp.disabled=true;notice.textContent='Building self-contained HTML…';const body={title:'Tiny Eyes comparison',comparisons:[{title:'Current episode',item:events.Original.find(x=>x.kind==='start')?.task||events.Original.find(x=>x.kind==='start')?.url,agents:Object.entries(events).map(([name,events])=>({name,events}))}]};try{const r=await fetch('/api/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw Error(d.error||r.status);notice.textContent='Exported '+d.path;exp.disabled=false}catch(e){notice.textContent='Export failed: '+e;exp.disabled=false}};
+let modelNames=[];fetch('/api/models').then(r=>r.json()).then(list=>{modelNames=list.map(x=>x.name);const sel=form.elements.model;for(const m of list){const o=node('option',`${m.name} (${m.kind})`);o.value=m.name;sel.append(o)}}).catch(e=>notice.textContent='Cannot load models: '+e);
 </script></body></html>

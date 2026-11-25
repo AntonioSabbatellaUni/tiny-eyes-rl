@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from tiny_eyes.v2_demo.episode import EpisodeConfig, run_free_url
+from tiny_eyes.v2_demo.compare import comparison_path, export_html
 from tiny_eyes.v2_demo.generate import HFGenerator, OpenAIGenerator
 
 DEFAULT_MODEL = "qwen3.5-0.8b=runs/v2-smoke/hf"
@@ -55,7 +56,7 @@ class ModelRegistry:
             raise ValueError("Unknown model")
         with self._lock:
             if self._name != name:
-                self._generator = None  # release the previous checkpoint before loading
+                self._release_locked()
                 target = self.specs[name]
                 if target.startswith(("http://", "https://")):
                     self._generator = OpenAIGenerator(
@@ -66,6 +67,20 @@ class ModelRegistry:
                                                   enable_thinking=self.enable_thinking)
                 self._name = name
             return self._generator
+
+    def _release_locked(self):
+        self._generator, self._name = None, None
+        import gc
+        gc.collect()
+        try:
+            import torch
+            if torch.backends.mps.is_available(): torch.mps.empty_cache()
+        except (ImportError, AttributeError):
+            pass
+
+    def release(self):
+        with self._lock:
+            self._release_locked()
 
 
 def event(data: dict) -> bytes:
@@ -85,9 +100,21 @@ def episode_config(params: dict[str, str], models: ModelRegistry) -> EpisodeConf
     if model not in models.specs:
         raise ValueError("Unknown model")
     max_steps = int(params.get("max_steps") or 12)
-    return EpisodeConfig(url=params.get("url", ""), goal=params.get("goal", "").strip(),
+    return EpisodeConfig(url=params.get("url", "https://example.com"), goal=params.get("goal", "").strip(),
                          run_id=params.get("id", ""), model=model, max_steps=max_steps,
-                         seed=int(params.get("seed") or 0))
+                         seed=int(params.get("seed") or 0), task=params.get("task", ""))
+
+
+def comparison_configs(params: dict[str, str], models: ModelRegistry) -> list[EpisodeConfig]:
+    names = [params.get("original") or next(iter(models.specs)),
+             params.get("trained") or list(models.specs)[min(1, len(models.specs)-1)]]
+    if len(models.specs) < 2 or any(name not in models.specs for name in names):
+        raise ValueError("Both mode requires two configured models")
+    common = dict(url=params.get("url", "https://example.com"),
+                  goal=params.get("goal", "").strip(), max_steps=int(params.get("max_steps") or 12),
+                  seed=int(params.get("seed") or 0), task=params.get("task", ""))
+    return [EpisodeConfig(**common, run_id=f"{params['id']}-{i}", model=name)
+            for i, name in enumerate(names)]
 
 
 class V2Demo:
@@ -103,9 +130,10 @@ class V2Demo:
 
         try:
             emit("start", run_id=cfg.run_id, url=cfg.url, goal=cfg.goal, model=cfg.model,
-                 max_steps=cfg.max_steps, trajectory_dir=str(Path(self.trajectory_dir,
+                 task=cfg.task, seed=cfg.seed, max_steps=cfg.max_steps, trajectory_dir=str(Path(self.trajectory_dir,
                                                                cfg.run_id)))
             generator = self.models.get(cfg.model)
+            generator.greedy = False
             run_free_url(cfg, generator, emit=emit, stop=stop,
                          trajectory_root=self.trajectory_dir, chromium_path=self.chromium_path)
         except Exception as exc:  # reported to the page; the server keeps running
@@ -139,12 +167,55 @@ class V2Demo:
         finally:
             stop.set()  # a disconnected viewer stops the episode before its next action
 
+    async def stream_compare(self, writer, params: dict[str, str]):
+        run_id = params["id"]
+        cfgs = comparison_configs(params, self.models)
+        q, stop = queue.Queue(), threading.Event()
+        self.active[run_id] = stop
+
+        def work():
+            try:
+                for label, cfg in zip(("Original", "RL-trained"), cfgs):
+                    if stop.is_set(): break
+                    if "generator" in locals():
+                        generator = None
+                    self.models.release()
+                    q.put({"kind": "agent_start", "agent": label, "model": cfg.model,
+                           "run_id": cfg.run_id})
+                    generator = self.models.get(cfg.model)
+                    generator.greedy = True
+                    run_free_url(cfg, generator,
+                        emit=lambda kind, **data: q.put({"kind": kind, "agent": label, **data}),
+                        stop=stop, trajectory_root=self.trajectory_dir,
+                        chromium_path=self.chromium_path)
+                q.put({"kind": "compare_complete"})
+            except Exception as exc:
+                q.put({"kind": "error", "error": f"{type(exc).__name__}: {exc}"})
+                q.put({"kind": "compare_complete"})
+            finally:
+                self.active.pop(run_id, None)
+
+        threading.Thread(target=work, daemon=True, name=f"v2-compare-{run_id}").start()
+        try:
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+            await writer.drain()
+            while True:
+                try: data = await asyncio.to_thread(q.get, True, 10)
+                except queue.Empty:
+                    writer.write(b": heartbeat\n\n"); await writer.drain(); continue
+                writer.write(event(data)); await writer.drain()
+                if data["kind"] == "compare_complete": break
+        finally:
+            stop.set()
+
     async def handle(self, reader, writer):
         try:
+            content_length = 0
             line = await asyncio.wait_for(reader.readline(), 10)
             method, target, _ = line.decode().split(" ", 2)
             while (line := await reader.readline()) not in (b"\r\n", b"\n", b""):
-                pass
+                if line.lower().startswith(b"content-length:"):
+                    content_length = int(line.split(b":", 1)[1].strip())
             path = urlsplit(target)
             params = {k: v[0] for k, v in parse_qs(path.query).items()}
             if method == "GET" and path.path == "/api/run":
@@ -157,6 +228,19 @@ class V2Demo:
                         (Path(self.trajectory_dir) / params["id"]).exists()):
                     raise ValueError("Run id already used; choose a new id")
                 await self.stream(writer, episode_config(params, self.models))
+            elif method == "GET" and path.path == "/api/compare":
+                if self.active:
+                    await response(writer, 409, {"error": "A run is active; wait or stop it"})
+                    return
+                if not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", params.get("id", "")):
+                    raise ValueError("A run id is required")
+                await self.stream_compare(writer, params)
+            elif method == "POST" and path.path == "/api/export":
+                body = await reader.readexactly(content_length)
+                payload = json.loads(body)
+                output = comparison_path(payload.get("title", "comparison"))
+                export_html(payload.get("comparisons", []), output, payload.get("title", "Tiny Eyes v2 comparison"))
+                await response(writer, 200, {"path": str(output)})
             elif method == "POST" and path.path == "/api/stop":
                 stop = self.active.get(params.get("id", ""))
                 if stop:
