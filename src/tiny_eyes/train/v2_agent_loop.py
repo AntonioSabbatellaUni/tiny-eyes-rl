@@ -168,7 +168,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 {"role": "system", "content": _environment_prompt(policy, env_type)},
                 {"role": "user", "content": _user_content(obs, first_image)},
             ], image_data=[first_image] if first_image is not None else [])
-            st.prompt_ids = await self.ct_build_initial_tokens(st.messages)
+            # veRL expands initial image placeholders only from the explicit images argument.
+            st.prompt_ids = await self.ct_build_initial_tokens(
+                st.messages, images=st.image_data or None
+            )
             im_end_id = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
 
             tool_context: list[str] = []  # tool outputs since the current observation

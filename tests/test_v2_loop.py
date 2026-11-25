@@ -70,7 +70,11 @@ class _AgentLoopBase:
         self.tokenizer = FakeTokenizer()
         self.server_manager = None
 
-    async def ct_build_initial_tokens(self, messages):
+    async def ct_build_initial_tokens(self, messages, *, images=None):
+        embedded = [part["image"] for message in messages
+                    if isinstance(message["content"], list) for part in message["content"]
+                    if part["type"] == "image"]
+        assert embedded == (images or []), "Initial image must reach veRL's tokenizer"
         ids: list[int] = []
         for message in messages:
             ids += _render(self.tokenizer, message)
