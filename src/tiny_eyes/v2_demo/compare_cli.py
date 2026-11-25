@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import threading
 import uuid
 from pathlib import Path
@@ -29,6 +30,8 @@ def main(argv=None):
     items = json.loads(Path(args.items).read_text(encoding="utf-8"))
     if not isinstance(items, list) or not items:
         parser.error("--items must contain a nonempty JSON array")
+    if any(item.get("mode") == "webshop" for item in items) and not os.environ.get("TINY_EYES_V2_ENV_URL"):
+        parser.error("WebShop items require TINY_EYES_V2_ENV_URL")
     specs = parse_model_specs(args.model or [DEFAULT_MODEL])
     if len(specs) != 2:
         parser.error("batch comparison requires exactly two --model entries")
