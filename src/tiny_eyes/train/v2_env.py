@@ -25,8 +25,11 @@ Remote calls use the env pool's lease protocol (see tiny_eyes/v2_env_server.py):
   POST /leases/<id>/release      -> released. The final reward is kept client-side; release returns none.
 
 The client waits for a slot when lease acquisition explicitly returns pool_exhausted.
-Timeouts and other 5xx errors fail the trajectory. Each mutation carries a request_id
-for server-side deduplication.
+Transport failures (timeout, reset) are resent with the SAME body and request_id: the pool serializes
+calls per lease and replays the first outcome, so an action never runs twice. HTTP 503 infra_error
+(browser lost) raises EnvInfraError; the agent loop then restarts the whole episode on a new lease.
+Release is idempotent: 404 lease_not_found on release counts as released. Other errors fail the
+trajectory.
 """
 from __future__ import annotations
 
@@ -228,6 +231,8 @@ class RemoteEnv:
                 raise _PoolBusy(message) from err
             if err.code == 503 and cls == "infra_error":
                 raise EnvInfraError(message) from err
+            if err.code == 404 and cls == "lease_not_found" and path.endswith("/release"):
+                return {"released": True, "already": True}, {}  # a resent release after a lost reply
             raise EnvError(message) from err
         except (urllib.error.URLError, TimeoutError, OSError) as err:
             raise _TransportError(f"env pool {method} {path} failed: {type(err).__name__}") from err

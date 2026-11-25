@@ -308,3 +308,56 @@ def test_remote_refuses_reserved_test_task_before_any_request():
 
         _run(go())
     assert browser.slots == {}
+
+
+def test_remote_infra_error_is_typed_for_episode_restart():
+    browser = FakeBrowser()
+    browser.fail.add("act")
+    with pool_server(token="s3cret", browser=browser) as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            with pytest.raises(v2_env.EnvInfraError):
+                await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+
+        _run(go())
+
+
+def test_remote_release_is_idempotent_after_a_lost_reply():
+    with pool_server(token="s3cret") as (url, browser, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            path = env._lease_path("release")
+            await env._acall("POST", path, {})                  # the pool released the slot...
+            out, _ = await env._acall("POST", path, {})         # ...the reply was lost, the client resends
+            return out
+
+        out = _run(go())
+    assert out["released"] is True and browser.slots == {}
+
+
+def test_remote_transport_failure_resends_the_same_request(monkeypatch):
+    with pool_server(token="s3cret") as (url, _, pool):
+        sent = []
+        real_call = v2_env.RemoteEnv._call
+
+        def flaky(self, method, path, body=None, raw=False):
+            sent.append(dict(body or {}))
+            if len(sent) == 1:
+                raise v2_env._TransportError("timeout")
+            return real_call(self, method, path, body, raw)
+
+        monkeypatch.setattr(v2_env.RemoteEnv, "_call", flaky)
+        monkeypatch.setattr(v2_env, "TRANSPORT_RETRIES", 1)
+
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.close()
+
+        _run(go())
+    assert len(sent) >= 2 and sent[0]["request_id"] == sent[1]["request_id"]

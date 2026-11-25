@@ -24,6 +24,7 @@ ENV_CPUS=${ENV_CPUS:-3}                  # the OrbStack VM has 4 CPUs shared wit
 ENV_MEM=${ENV_MEM:-8g}
 WEB_CPUS=${WEB_CPUS:-1}
 WEB_MEM=${WEB_MEM:-2g}
+SYNTH_REPLICAS=${SYNTH_REPLICAS:-3}     # tey-webshop-synth{,2,3} on 3301.. (native amd64 image; one per worker group)
 ENV_PORT=19201
 WEB_PORT=3300
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -72,11 +73,25 @@ start_env() {
     $DOCKER run -d --name $ENV_NAME --init --restart unless-stopped \
       --cpus $ENV_CPUS --memory $ENV_MEM --memory-swap $ENV_MEM --pids-limit ${ENV_PIDS:-8192} --shm-size ${ENV_SHM:-2g} \
       -p 127.0.0.1:$ENV_PORT:9000 --env-file \$HOME/tey-env-server/env \
-      -e TINY_EYES_V2_WEBSHOP_URL=${ENV_WEBSHOP_URLS:-http://host.docker.internal:3301,http://host.docker.internal:3302,http://host.docker.internal:3303} \
+      -e TINY_EYES_V2_WEBSHOP_URL=$(synth_urls) \
       -v \$HOME/tey-env-server/src:/pool/src:ro -v \$HOME/tey-env-server/manifests:/pool/manifests:ro \
       -w /pool --entrypoint sh tiny-eyes-env \
       -c 'PYTHONPATH=/pool/src exec python -m tiny_eyes.v2_env_server --host 0.0.0.0 --port 9000 --workers $ENV_WORKERS --contexts-per-worker $ENV_CONTEXTS' >/dev/null"
   echo "$ENV_NAME: started (${ENV_WORKERS} workers x ${ENV_CONTEXTS} contexts, cpus $ENV_CPUS, mem $ENV_MEM)"
+}
+
+synth_urls() { local i u=""; for i in $(seq 1 "$SYNTH_REPLICAS"); do u+="${u:+,}http://host.docker.internal:$((3300 + i))"; done; echo "${ENV_WEBSHOP_URLS:-$u}"; }
+
+start_synth() {  # every replica the pool will be pointed at (synth_urls) must be up before the pool
+  local i name
+  for i in $(seq 1 "$SYNTH_REPLICAS"); do
+    name=tey-webshop-synth$([ "$i" = 1 ] || echo "$i")
+    ssh -o BatchMode=yes "$MAC" "$DOCKER inspect $name >/dev/null 2>&1 && $DOCKER start $name >/dev/null || \
+      $DOCKER run -d --name $name --init --restart unless-stopped --cpus 1 --memory 2g \
+        -p 127.0.0.1:$((3300 + i)):3000 tiny-eyes-webshop-synth >/dev/null"
+    ssh -o BatchMode=yes "$MAC" "for t in \$(seq 1 60); do curl -sf -o /dev/null -m 5 http://127.0.0.1:$((3300 + i))/fixed_health_1 && exit 0; sleep 3; done; exit 1" \
+      && echo "$name: up on :$((3300 + i))" || { echo "$name: NOT answering on :$((3300 + i))" >&2; return 1; }
+  done
 }
 
 start_web() {
@@ -94,6 +109,7 @@ case "$cmd" in
     if want env; then
       sync_server
       push_env_file
+      start_synth
       # recreate only our container so a config change (workers, contexts) takes effect
       ssh -o BatchMode=yes "$MAC" "$DOCKER rm -f $ENV_NAME >/dev/null 2>&1 || true"
       start_env

@@ -155,7 +155,7 @@ print(i.get("actual_status"), i.get("public_ipaddr"), port, i.get("dph_total") o
 # 90 s cap: on vast boxes the start ssh used to stay open for the whole job, so nothing after it ran
 # (v2pilot2: no checkpoint pulls). The job is tracked through its .exit file, never through this ssh.
 job_start() {
-  local cmd="mkdir -p /workspace/logs /workspace/pilot && rm -f /workspace/logs/$1.exit && cd $BOX && setsid nohup bash -c 'set -a; . /workspace/pilot/$RUN.env; set +a; $2; echo \$? > /workspace/logs/$1.exit' > /workspace/logs/$1.nohup 2>&1 < /dev/null & echo started $1"
+  local cmd="mkdir -p /workspace/logs /workspace/pilot && rm -f /workspace/logs/$1.exit && cd $BOX && rm -f /workspace/logs/$1.pid && setsid nohup bash -c 'echo \$\$ > /workspace/logs/$1.pid; set -a; . /workspace/pilot/$RUN.env; set +a; $2; echo \$? > /workspace/logs/$1.exit' > /workspace/logs/$1.nohup 2>&1 < /dev/null & echo started $1"
   if [ "$DRY" = 1 ]; then rssh "$cmd"; return 0; fi
   ssh -n -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
       -o StrictHostKeyChecking=no -p "$PORT" "root@$HOST" "$cmd" &
@@ -173,7 +173,10 @@ job_wait() {
   local name=$1 hook=${2:-} fails=0 state
   if [ "$DRY" = 1 ]; then printf '   $ poll /workspace/logs/%s.exit every 2 min until it exists%s\n' "$name" "${hook:+; each round: $hook}" >&2; echo 0; return 0; fi
   while true; do
-    if state=$(rssh "if [ -f /workspace/logs/$name.exit ]; then echo DONE \$(cat /workspace/logs/$name.exit); else echo RUNNING; fi" 2>/dev/null); then
+    # A job whose process is gone without an .exit file (never started, or killed) ends as 97.
+    if state=$(rssh "if [ -f /workspace/logs/$name.exit ]; then echo DONE \$(cat /workspace/logs/$name.exit); \
+        elif [ -f /workspace/logs/$name.pid ] && kill -0 \$(cat /workspace/logs/$name.pid) 2>/dev/null; then echo RUNNING; \
+        else echo DONE 97; fi" 2>/dev/null); then
       fails=0
     else
       fails=$((fails + 1)); say "box unreachable ($fails/15) while waiting for $name"

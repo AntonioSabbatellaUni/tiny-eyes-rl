@@ -49,9 +49,10 @@ verify() {  # verify <local dir>: the SHA256SUMS copied from the box must match 
 # hf_copy <box dir> <local dir> <repo> <revision>: push on the box, download and verify here.
 hf_copy() {
   local box_dir=$1 out=$2 repo=$3 rev=$4
-  # box_sidecars.sh may have pushed it already (.pushed); push only when it has not
-  remote "test -f $box_dir/.pushed || { test -f $TOKEN_FILE && /venv/main/bin/python $BOX_REPO/scripts/v2/hf_checkpoint.py push \\
-    --folder $box_dir --repo-id $repo --revision $rev --token-file $TOKEN_FILE --run $RUN; }" > /dev/null || return 1
+  # Push only when the box exporter (box_sidecars.sh) has not pushed this exact repo@rev; same lock as it.
+  remote "test \"\$(cat $box_dir/.pushed 2>/dev/null)\" = '$repo@$rev' || flock $box_dir.lock sh -c \
+    'test \"\$(cat $box_dir/.pushed 2>/dev/null)\" = \"$repo@$rev\" || { test -f $TOKEN_FILE && /venv/main/bin/python $BOX_REPO/scripts/v2/hf_checkpoint.py push \
+    --folder $box_dir --repo-id $repo --revision $rev --token-file $TOKEN_FILE --run $RUN && echo $repo@$rev > $box_dir/.pushed; }'" > /dev/null || return 1
   HF_TOKEN="${TINY_EYES_HF_WRITE_TOKEN:-$(cat "$HOME/.config/tiny-eyes/hf_write_token" 2>/dev/null)}" \
     "${M5_PY:-$REPO/runs/v2-smoke/venv/bin/python}" "$HF_HELPER" pull --repo-id "$repo" --revision "$rev" --dest "$out" > /dev/null || return 1
 }
@@ -91,10 +92,10 @@ for n in $steps; do
   out="$DEST/hf_${RUN}_step$n"
   if [ ! -f "$out/.ok" ]; then
     say "step $n: HF merge on the box"
-    remote "[ -f /workspace/hf_${RUN}_step$n/.ok ] || ( /venv/main/bin/python -m verl.model_merger merge --backend fsdp \
+    remote "[ -f /workspace/hf_${RUN}_step$n/.ok ] || flock /workspace/hf_${RUN}_step$n.lock sh -c '[ -f /workspace/hf_${RUN}_step$n/.ok ] || ( /venv/main/bin/python -m verl.model_merger merge --backend fsdp \
       --local_dir /workspace/ckpt/$RUN/global_step_$n/actor --target_dir /workspace/hf_${RUN}_step$n \
       > /workspace/logs/merge_${RUN}_$n.log 2>&1 && cd /workspace/hf_${RUN}_step$n && \
-      find . -type f ! -name SHA256SUMS -print0 | xargs -0 sha256sum > SHA256SUMS && touch .ok )" \
+      find . -type f ! -name SHA256SUMS ! -name \".*\" -print0 | xargs -0 sha256sum > SHA256SUMS && touch .ok )'" \
       || { say "step $n: HF merge failed (see /workspace/logs/merge_${RUN}_$n.log)"; exit 1; }
     hf_repo=""; [ "$TRANSFER" = hf ] && hf_repo=$HF_REPO
     copy_box_dir "step $n HF export" "/workspace/hf_${RUN}_step$n" "$out" "$hf_repo" "step$n" || exit 1

@@ -41,9 +41,10 @@ gpu_loop() {
 }
 
 export_loop() {
-  local run=$1 repo
+  local run=$1 repo override=${PILOT_HF_REPO:-}
   # shellcheck disable=SC1091
   set -a; . "$REPO/configs/v2/pilot.env"; set +a
+  [ -n "$override" ] && PILOT_HF_REPO=$override   # the run's env file wins over the repo default
   repo=${PILOT_HF_REPO//\{run\}/$run}
   while true; do
     local done_n n src dst
@@ -53,19 +54,22 @@ export_loop() {
       n=${src##*global_step_}
       [ "$n" -le "$done_n" ] || continue
       dst=/workspace/hf_${run}_step$n
-      [ -f "$dst/.pushed" ] && continue
+      [ "$(cat "$dst/.pushed" 2>/dev/null)" = "$repo@step$n" ] && continue
+      exec 9> "/workspace/hf_${run}_step$n.lock"   # shared with pull_pilot.sh: one merge/push at a time
+      flock -n 9 || { exec 9>&-; continue; }
       if [ ! -f "$dst/.ok" ]; then
         echo "$(date +%T) step $n: merge"
         "$PY" -m verl.model_merger merge --backend fsdp --local_dir "$src/actor" --target_dir "$dst" \
           > "$LOGS/merge_${run}_$n.log" 2>&1 \
           && (cd "$dst" && find . -type f ! -name SHA256SUMS ! -name '.*' -print0 | xargs -0 sha256sum > SHA256SUMS) \
-          && touch "$dst/.ok" || { echo "$(date +%T) step $n: merge FAILED (see merge_${run}_$n.log)"; continue; }
+          && touch "$dst/.ok" || { echo "$(date +%T) step $n: merge FAILED (see merge_${run}_$n.log)"; exec 9>&-; continue; }
       fi
-      [ -f "$TOKEN_FILE" ] || { echo "$(date +%T) step $n: no HF token on the box; merged only"; continue; }
+      [ -f "$TOKEN_FILE" ] || { echo "$(date +%T) step $n: no HF token on the box; merged only"; exec 9>&-; continue; }
       echo "$(date +%T) step $n: push to $repo@step$n"
       "$PY" "$REPO/scripts/v2/hf_checkpoint.py" push --folder "$dst" --repo-id "$repo" --revision "step$n" \
-        --token-file "$TOKEN_FILE" --run "$run" && touch "$dst/.pushed" \
+        --token-file "$TOKEN_FILE" --run "$run" && echo "$repo@step$n" > "$dst/.pushed" \
         && echo "$(date +%T) step $n: pushed" || echo "$(date +%T) step $n: push FAILED, retry next round"
+      exec 9>&-
     done
     sleep 60
   done
