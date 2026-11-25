@@ -29,6 +29,12 @@ def group_rows(keys, expected_groups, expected_sessions):
     return groups
 
 
+def _plain_list(values):
+    """uid comes back as a numpy array or as tensordict's LinkedList (a list subclass)."""
+    values = values.tolist() if hasattr(values, "tolist") else list(values)
+    return [getattr(v, "data", v) for v in values]
+
+
 def mixed_groups(groups, stored_uids, rewards):
     count = 0
     for uid, rows in groups.items():
@@ -58,5 +64,5 @@ class CompleteGRPOReplayBuffer(ReplayBuffer):
         )
         rewards = [float(scores.sum().item()) for scores in data["rm_scores"].unbind()]
         metrics["grpo/groups"] = len(groups)
-        metrics["grpo/mixed_groups"] = mixed_groups(groups, data["uid"].tolist(), rewards)
+        metrics["grpo/mixed_groups"] = mixed_groups(groups, _plain_list(data["uid"]), rewards)
         return batch, metrics
