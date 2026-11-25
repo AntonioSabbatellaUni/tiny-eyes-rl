@@ -11,7 +11,6 @@ Layout (mask 1 = sampled by the policy and trained on, 0 = context we inserted):
 
 `generate(ids, max_tokens, stop_token_ids) -> list[int]` is injected (verl server or a fake).
 """
-import json
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
@@ -123,35 +122,3 @@ async def run_episode(generate: Generate, env, tok, goal: str, obs: str, cfg: Ep
 
 class EnvError(RuntimeError):
     """The env worker failed (browser crash, etc.), as opposed to an invalid action."""
-
-
-class HttpEnv:
-    """Async client for one leased env worker (tiny_eyes.server)."""
-
-    def __init__(self, url: str):
-        self.url = url.rstrip("/")
-
-    async def _post(self, path: str, body: dict) -> dict:
-        import asyncio
-        import urllib.error
-        import urllib.request
-
-        def call():
-            req = urllib.request.Request(self.url + path, json.dumps(body).encode(),
-                                         {"Content-Type": "application/json"})
-            try:
-                with urllib.request.urlopen(req, timeout=120) as r:
-                    return json.load(r)
-            except urllib.error.HTTPError as e:  # the server puts the exception in the body
-                raise EnvError(f"{path} -> {e.code}: {e.read().decode()[:300]}") from e
-        return await asyncio.to_thread(call)
-
-    async def reset(self, task: str, seed: int) -> dict:
-        return await self._post("/reset", {"task": task, "seed": seed})
-
-    async def step(self, action: str, same_reply: bool = False) -> dict:
-        """Env-side failures become an action error (wasted step), not a crashed rollout."""
-        try:
-            return await self._post("/step", {"action": action, "same_reply": same_reply})
-        except EnvError as e:
-            return {"obs": "", "reward": 0.0, "done": True, "error": f"env failure: {e}"}

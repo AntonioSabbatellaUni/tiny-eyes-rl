@@ -3,7 +3,7 @@
 Date: 2026-11-24 · Host: Apple Silicon (M5), Docker Desktop, linux/arm64 container
 Final run: `runs/v2-webshop/smoke-run3.log` · raw rows: `results/v2/webshop_smoke.jsonl` (10 rows: good + bad per index; every HTTP action with its time)
 
-## Reproduce
+## Start the WebShop server
 
 ```bash
 cd /Users/antoniosb/projects/tiny-eyes-rl
@@ -11,11 +11,10 @@ cd /Users/antoniosb/projects/tiny-eyes-rl
 DOCKER_BUILDKIT=1 docker build -f docker/env/Dockerfile.webshop-small -t tiny-eyes-webshop-small docker/env
 # 2. start the server container (loopback port 3300)
 docker run -d --name tey-webshop-server -p 127.0.0.1:3300:3000 tiny-eyes-webshop-small
-# 3. smoke: 5 indices, good + bad trajectories, determinism check (stdlib only, runs on the host)
-python3 scripts/v2/webshop_smoke.py --base http://127.0.0.1:3300 --indices 0,1,2,3,4
-# 4. stop our container
-docker rm -f tey-webshop-server
 ```
+
+Use `http://127.0.0.1:3300` as the rollout runner's `--base`. Stop the server afterward with
+`docker rm -f tey-webshop-server`.
 
 ## Setup decisions (what changed from the draft)
 

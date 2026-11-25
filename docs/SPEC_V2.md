@@ -6,8 +6,8 @@
 2. **WebArena-Verified resta nel mix di training.** Se lo screening dà zero segnale, aumentare il thinking budget e il contesto (la 3090 ha margine) prima di ridurne la quota.
 3. **Mac 2019 come host degli ambienti:** si possono fermare gli altri carichi (container harness-rsi, llama-server dell'utente) per i benchmark e le run. Prima di fermarli: elencarli e annotare come riavviarli. Dopo: riavviarli per i test umani.
 4. **Testare la visione presto:** è un gate da fare subito, non rimandarlo. Verificare che i pesi HF abbiano il vision encoder, che vLLM serva l'immagine, che il modello legga uno screenshot reale e che veRL gestisca un turno multi-step con immagine nella risposta del tool.
-5. **La v1 è chiusa** con il tag `v1` (commit 347666c). Il bench sui siti reali v1→v5b è in `results/2026-11-24_realsite_bench_v2.md`.
-6. **Screenshot (decisione serale 24/11/2026): initial screenshot + on demand.** Override di §0 e §4.3 per la variante mm: la policy riceve UNO screenshot automaticamente insieme alla PRIMA osservazione di ogni episodio, poi altri solo dopo `get_screenshot()`. Il budget `max_screenshots` (4 per episodio) conta anche quello iniziale. Config `screenshot_policy: initial+on_demand`; restano `on_demand` e `none` (variante AXTree). Evidenza: `results/v2/2026-11-24_image_action_probe.md` (screenshot+AXTree 12/15 contro AXTree-only 10/15). Resta vietato inviare pixel a ogni step o dopo reset/errori senza richiesta; l'immagine iniziale non entra mai nella loss mask.
+5. **La v1 è chiusa** con il tag `v1` (commit 347666c). Il bench sui siti reali v1→v5b è in [tag v1](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/v1/results/2026-11-24_realsite_bench_v2.md).
+6. **Screenshot (decisione serale 24/11/2026): initial screenshot + on demand.** Override di §0 e §4.3 per la variante mm: la policy riceve UNO screenshot automaticamente insieme alla PRIMA osservazione di ogni episodio, poi altri solo dopo `get_screenshot()`. Il budget `max_screenshots` (4 per episodio) conta anche quello iniziale. Config `screenshot_policy: initial+on_demand`; restano `on_demand` e `none` (variante AXTree). Evidenza: [image action probe](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/3181e571ce304f011034f60ba21180dd3a09aa5e/results/v2/2026-11-24_image_action_probe.md) (screenshot+AXTree 12/15 contro AXTree-only 10/15). Resta vietato inviare pixel a ogni step o dopo reset/errori senza richiesta; l'immagine iniziale non entra mai nella loss mask.
 
 ---
 
@@ -36,7 +36,7 @@ Obiettivo: addestrare un web agent generalizzabile e leggero, basato su Qwen3.5-
 
 ## 1. Baseline, stato e principi di comparazione
 
-Dai file DIARY.md, TODO.md e STATUS.log del 24/11:
+Dai file DIARY.md e STATUS.log del 24/11:
 - v1: 3 famiglie MiniWoB, Qwen3.5-0.8B, GRPO, fino a step40. Held-out: 125/300 base con merge percettivo vs 210/300 step40 (95 button, 59 link, 56 text). Step30 = 203/300; step40 non significativamente migliore. Step40 è un ramo da step20 con optimizer reinizializzato.
 - Real-site v1: 0/6 base, 1/6 trained. Tra i problemi: azioni stale dopo navigazione, `done` scartato, verificatore URL. Il v2 di quel benchmark non è concluso nei log consegnati.
 - FastEnv v2: browser persistenti e context isolati già esplorati. Mirage su x86 era molto più lento di ARM: circa 7 s/call sul Mac Intel (misura sotto contesa); sullo Xeon vast ~6 s/call. Browser-only Intel: goto+seed 127 ms, screenshot hi-res 221 ms, da rimisurare a macchina idle.
@@ -374,8 +374,7 @@ Nomi indicativi da adattare al repo:
 SPEC_V2.md / README.md                 # architettura e setup
 configs/v2/{env,rollout,train}.yaml    # versionati
 manifests/{versions,tasks,splits}.json # provenance
-scripts/bench_env_pool.py              # scaling
-scripts/bench_remote.py                # transport
+scripts/v2/bench_env_pool.py              # scaling
 scripts/eval_policy.py                 # paired eval
 scripts/profile_training.py            # throughput
 results/v2/{baseline,pilot,infra}/     # raw JSONL/CSV + summary
@@ -399,7 +398,7 @@ Definition of done: test automatici (parser, observation, screenshot gate, task 
 
 ## 17. Fonti e punti ancora da verificare
 
-Contesto di progetto: DIARY.md (soprattutto righe 42–90), TODO.md, STATUS.log (ultime righe 50–58), decisioni utente del 24/11/2026. I risultati e numeri storici derivano da quei log, non da nuove esecuzioni.
+Contesto di progetto: DIARY.md (soprattutto righe 42–90), STATUS.log (ultime righe 50–58), decisioni utente del 24/11/2026. I risultati e numeri storici derivano da quei log, non da nuove esecuzioni.
 
 Riferimenti upstream consultati il 24/11/2026:
 - BrowserGym repository: https://github.com/ServiceNow/BrowserGym

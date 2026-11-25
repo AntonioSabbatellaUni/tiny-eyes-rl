@@ -3,11 +3,11 @@
 # No volume on the instance: everything here must be reproducible from this script.
 #
 #   /venv/main  vLLM 0.32 (template) + verl + transformers 5.16.x   -> trainer / rollout
-#   /venv/env   BrowserGym MiniWoB + Playwright Chromium + Mirage    -> env HTTP workers
+#   /venv/env   BrowserGym MiniWoB + Playwright Chromium    -> env HTTP workers
 set -euo pipefail
 REPO=${REPO:-/workspace/tiny-eyes-rl}
 VERL_SHA=453954b3cb68575803ba4ff769032dda655b8f99   # verl main, 2026-11-22
-export CACTUS_TELEMETRY=0 HF_HUB_DISABLE_TELEMETRY=1
+export HF_HUB_DISABLE_TELEMETRY=1
 
 # Free the GPU: the template auto-serves a model we don't need for training. Removing
 # VLLM_MODEL makes the service refuse to start on later reboots too.
@@ -17,7 +17,7 @@ pkill -9 -f "VLLM::EngineCore|vllm[ ]serve" || true
 
 # --- env venv (isolated: BrowserGym pins playwright==1.44) ---
 if [ ! -d /venv/env ]; then uv venv /venv/env --python 3.12; fi
-uv pip install --python /venv/env/bin/python browsergym-miniwob==0.14.3 cactus-compute==4.2.3 -e "$REPO"
+uv pip install --python /venv/env/bin/python browsergym-miniwob==0.14.3 -e "$REPO"
 # playwright 1.44 --with-deps predates Ubuntu 24.04's t64 package renames: install deps by hand
 apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
   libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libxkbcommon0 \
@@ -28,7 +28,6 @@ if [ ! -d /opt/miniwob-plusplus ]; then
   git clone -q --filter=blob:none https://github.com/Farama-Foundation/miniwob-plusplus.git /opt/miniwob-plusplus
   git -C /opt/miniwob-plusplus checkout -q 7fd85d71a4b60325c6585396ec4f48377d049838
 fi
-/venv/env/bin/python -c "import cactus; cactus.Mirage()"   # cache engine + weights
 
 # --- trainer venv: verl on top of the template's vLLM ---
 uv pip install --python /venv/main/bin/python "transformers>=5.16.1,<5.17" \
@@ -36,7 +35,6 @@ uv pip install --python /venv/main/bin/python "transformers>=5.16.1,<5.17" \
 
 cat >> /etc/environment <<ENV
 MINIWOB_URL=file:///opt/miniwob-plusplus/miniwob/html/miniwob/
-CACTUS_TELEMETRY=0
 HF_HUB_DISABLE_TELEMETRY=1
 ENV
 echo "setup done"
