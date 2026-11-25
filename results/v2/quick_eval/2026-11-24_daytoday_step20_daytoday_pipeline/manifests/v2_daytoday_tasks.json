@@ -1,0 +1,457 @@
+{
+ "name": "v2_daytoday_tasks",
+ "created": "2026-11-24",
+ "purpose": "Day-to-day live-web benchmark: real public sites, read-only tasks, automatic checkers. Run before and after every checkpoint. Product metric = task success on sites the model never saw in training.",
+ "policy": "Read-only. No logins, no forms that write, no purchases. Dev tasks (20) may be used for debugging. Test tasks (10) are for aggregate reporting only: never inspect their failures in detail. Answers were checked against the live pages on 2026-11-24 (curl), except where verified_by says otherwise; sites change, so re-verify an answer before a result is quoted.",
+ "answer_protocol": "Answer tasks: the goal gets the suffix 'reply with exactly send_msg_to_user(<answer>)'. The runner captures that reply (tiny_eyes.v2_daytoday.AnswerCapture) and the checker matches the captured answer. Navigation tasks: no answer; the checker matches the final URL.",
+ "checkers": {
+  "normalized": "casefold, NFKC, collapse whitespace, strip surrounding quotes and one trailing period, then equality",
+  "regex": "re.fullmatch on the normalized answer, IGNORECASE",
+  "url": "re.search on the final URL of the episode"
+ },
+ "sites": [
+  "en.wikipedia.org",
+  "de.wikipedia.org",
+  "github.com",
+  "huggingface.co",
+  "arxiv.org",
+  "docs.python.org",
+  "www.openstreetmap.org",
+  "pypi.org",
+  "books.toscrape.com",
+  "quotes.toscrape.com",
+  "www.rfc-editor.org",
+  "developer.mozilla.org",
+  "example.com",
+  "european-union.europa.eu"
+ ],
+ "excluded": {
+  "duckduckgo": "blocks headless browsers (403/418 in results/2026-11-24_realsite_bench_v2.md)",
+  "news.ycombinator.com": "left the site / challenge pages in the Phase D bench",
+  "old.reddit.com": "302 to a login/redirect page on non-browser clients; not used",
+  "admin.ch": "403 to plain HTTP clients; not used",
+  "example.com 'More information' link": "link no longer exists on the live page (2026-11-24); the task uses the first body sentence instead"
+ },
+ "tasks": [
+  {
+   "id": "d01",
+   "split": "dev",
+   "site": "en.wikipedia.org",
+   "start_url": "https://en.wikipedia.org/wiki/Main_Page",
+   "kind": "answer",
+   "answer_type": "date",
+   "goal": "Find the birth date of Alan Turing on English Wikipedia. Reply with the date in YYYY-MM-DD format.",
+   "check": {
+    "type": "normalized",
+    "expected": "1912-06-23"
+   },
+   "verified_by": "curl 2026-11-24 (infobox: 23 June 1912)"
+  },
+  {
+   "id": "d02",
+   "split": "dev",
+   "site": "en.wikipedia.org",
+   "start_url": "https://en.wikipedia.org/wiki/Main_Page",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "Open the English Wikipedia article for Australia and reply with the capital city named in its infobox.",
+   "check": {
+    "type": "normalized",
+    "expected": "Canberra"
+   },
+   "verified_by": "curl 2026-11-24 (infobox: Capital Canberra)"
+  },
+  {
+   "id": "d03",
+   "split": "dev",
+   "site": "de.wikipedia.org",
+   "start_url": "https://de.wikipedia.org/wiki/Hauptseite",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "On German Wikipedia, open the article for Deutschland (Germany) and reply with the capital named in its infobox.",
+   "check": {
+    "type": "normalized",
+    "expected": "Berlin"
+   },
+   "verified_by": "curl 2026-11-24 (Hauptstadt Berlin)"
+  },
+  {
+   "id": "d04",
+   "split": "dev",
+   "site": "en.wikipedia.org",
+   "start_url": "https://en.wikipedia.org/wiki/Main_Page",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the English Wikipedia article about the Eiffel Tower.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://en\\.wikipedia\\.org/wiki/Eiffel_Tower"
+   },
+   "verified_by": "by construction (article title)"
+  },
+  {
+   "id": "d05",
+   "split": "dev",
+   "site": "github.com",
+   "start_url": "https://github.com/pallets/flask",
+   "kind": "answer",
+   "answer_type": "license",
+   "goal": "Find the license of this repository and reply with its license name, such as MIT or BSD-3-Clause.",
+   "check": {
+    "type": "regex",
+    "pattern": "bsd-3-clause( license)?"
+   },
+   "verified_by": "curl 2026-11-24 (BSD-3-Clause license)"
+  },
+  {
+   "id": "d06",
+   "split": "dev",
+   "site": "github.com",
+   "start_url": "https://github.com/psf/requests",
+   "kind": "answer",
+   "answer_type": "license",
+   "goal": "Find the license of this repository and reply with its license name, such as MIT or Apache-2.0.",
+   "check": {
+    "type": "regex",
+    "pattern": "apache-2\\.0( license)?"
+   },
+   "verified_by": "curl 2026-11-24 (Apache-2.0 license)"
+  },
+  {
+   "id": "d07",
+   "split": "dev",
+   "site": "github.com",
+   "start_url": "https://github.com/pallets/flask",
+   "kind": "answer",
+   "answer_type": "version",
+   "goal": "Find the latest release of this project and reply with its version number only.",
+   "check": {
+    "type": "regex",
+    "pattern": "v?\\d+\\.\\d+\\.\\d+"
+   },
+   "verified_by": "curl 2026-11-24 (releases/latest -> 3.1.3); regex because the release moves"
+  },
+  {
+   "id": "d08",
+   "split": "dev",
+   "site": "github.com",
+   "start_url": "https://github.com/psf/requests",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the Issues page of this repository.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://github\\.com/psf/requests/issues/?(\\?.*)?$"
+   },
+   "verified_by": "by construction"
+  },
+  {
+   "id": "d09",
+   "split": "dev",
+   "site": "huggingface.co",
+   "start_url": "https://huggingface.co/",
+   "kind": "answer",
+   "answer_type": "license",
+   "goal": "Open the model card for google-bert/bert-base-uncased and reply with the license identifier it lists.",
+   "check": {
+    "type": "regex",
+    "pattern": "apache-2\\.0"
+   },
+   "verified_by": "curl 2026-11-24 (License: apache-2.0)"
+  },
+  {
+   "id": "d10",
+   "split": "dev",
+   "site": "huggingface.co",
+   "start_url": "https://huggingface.co/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the model page for google-bert/bert-base-uncased.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://huggingface\\.co/google-bert/bert-base-uncased/?$"
+   },
+   "verified_by": "curl 2026-11-24 (200)"
+  },
+  {
+   "id": "d11",
+   "split": "dev",
+   "site": "arxiv.org",
+   "start_url": "https://arxiv.org/",
+   "kind": "answer",
+   "answer_type": "title",
+   "goal": "Reply with the exact title of arXiv paper 1810.04805.",
+   "check": {
+    "type": "normalized",
+    "expected": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding"
+   },
+   "verified_by": "curl 2026-11-24 (abs page title)"
+  },
+  {
+   "id": "d12",
+   "split": "dev",
+   "site": "arxiv.org",
+   "start_url": "https://arxiv.org/",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "Reply with the name of the first author of arXiv paper 1706.03762.",
+   "check": {
+    "type": "normalized",
+    "expected": "Ashish Vaswani"
+   },
+   "verified_by": "curl 2026-11-24 (Authors: Ashish Vaswani, ...)"
+  },
+  {
+   "id": "d13",
+   "split": "dev",
+   "site": "arxiv.org",
+   "start_url": "https://arxiv.org/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the abstract page of arXiv paper 1810.04805.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://arxiv\\.org/abs/1810\\.04805"
+   },
+   "verified_by": "by construction"
+  },
+  {
+   "id": "d14",
+   "split": "dev",
+   "site": "docs.python.org",
+   "start_url": "https://docs.python.org/3/",
+   "kind": "answer",
+   "answer_type": "value",
+   "goal": "In the Python 3 documentation, find math.isclose and reply with the default value of its abs_tol parameter.",
+   "check": {
+    "type": "regex",
+    "pattern": "0\\.0"
+   },
+   "verified_by": "curl 2026-11-24 (abs_tol=0.0)"
+  },
+  {
+   "id": "d15",
+   "split": "dev",
+   "site": "docs.python.org",
+   "start_url": "https://docs.python.org/3/",
+   "kind": "answer",
+   "answer_type": "signature",
+   "goal": "In the Python 3 documentation, find the signature of math.isclose and reply with it exactly as shown.",
+   "check": {
+    "type": "regex",
+    "pattern": "(math\\.)?isclose\\(a, ?b, ?\\*, ?rel_tol ?= ?1e-09, ?abs_tol ?= ?0\\.0\\)"
+   },
+   "verified_by": "curl 2026-11-24 (math.isclose(a, b, *, rel_tol=1e-09, abs_tol=0.0))"
+  },
+  {
+   "id": "d16",
+   "split": "dev",
+   "site": "docs.python.org",
+   "start_url": "https://docs.python.org/3/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the Python 3 documentation page for the json module.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://docs\\.python\\.org/3/library/json\\.html"
+   },
+   "verified_by": "by construction"
+  },
+  {
+   "id": "d17",
+   "split": "dev",
+   "site": "www.openstreetmap.org",
+   "start_url": "https://www.openstreetmap.org/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Search OpenStreetMap for 'Eiffel Tower' using the search box, so that the search results are shown.",
+   "check": {
+    "type": "url",
+    "pattern": "openstreetmap\\.org/.*Eiffel"
+   },
+   "verified_by": "browser preflight: start page loads; search URL pattern by construction (search?query=...)"
+  },
+  {
+   "id": "d18",
+   "split": "dev",
+   "site": "pypi.org",
+   "start_url": "https://pypi.org/",
+   "kind": "answer",
+   "answer_type": "version",
+   "goal": "Find the requests project on PyPI and reply with its latest version number only.",
+   "check": {
+    "type": "regex",
+    "pattern": "\\d+\\.\\d+(\\.\\d+)?"
+   },
+   "verified_by": "browser preflight pending (curl gets a JS challenge page); regex because the version moves"
+  },
+  {
+   "id": "d19",
+   "split": "dev",
+   "site": "books.toscrape.com",
+   "start_url": "https://books.toscrape.com/",
+   "kind": "answer",
+   "answer_type": "price",
+   "goal": "Find the book 'A Light in the Attic' and reply with its price.",
+   "check": {
+    "type": "regex",
+    "pattern": "£51\\.77"
+   },
+   "verified_by": "curl 2026-11-24 (£51.77)"
+  },
+  {
+   "id": "d20",
+   "split": "dev",
+   "site": "quotes.toscrape.com",
+   "start_url": "https://quotes.toscrape.com/",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "Reply with the author of the first quote on the home page.",
+   "check": {
+    "type": "normalized",
+    "expected": "Albert Einstein"
+   },
+   "verified_by": "curl 2026-11-24 (first quote by Albert Einstein)"
+  },
+  {
+   "id": "t01",
+   "split": "test",
+   "site": "www.rfc-editor.org",
+   "start_url": "https://www.rfc-editor.org/",
+   "kind": "answer",
+   "answer_type": "title",
+   "goal": "Find RFC 9110 and reply with its title.",
+   "check": {
+    "type": "normalized",
+    "expected": "HTTP Semantics"
+   },
+   "verified_by": "curl 2026-11-24 (RFC 9110: HTTP Semantics)"
+  },
+  {
+   "id": "t02",
+   "split": "test",
+   "site": "developer.mozilla.org",
+   "start_url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status",
+   "kind": "answer",
+   "answer_type": "phrase",
+   "goal": "Find HTTP status code 404 and reply with its reason phrase.",
+   "check": {
+    "type": "normalized",
+    "expected": "Not Found"
+   },
+   "verified_by": "curl 2026-11-24 (404 Not Found)"
+  },
+  {
+   "id": "t03",
+   "split": "test",
+   "site": "example.com",
+   "start_url": "https://example.com/",
+   "kind": "answer",
+   "answer_type": "sentence",
+   "goal": "Reply with the first sentence of the body text of this page.",
+   "check": {
+    "type": "normalized",
+    "expected": "This domain is for use in documentation examples without needing permission."
+   },
+   "verified_by": "curl 2026-11-24"
+  },
+  {
+   "id": "t04",
+   "split": "test",
+   "site": "quotes.toscrape.com",
+   "start_url": "https://quotes.toscrape.com/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the author page for Albert Einstein.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://quotes\\.toscrape\\.com/author/Albert-Einstein/?$"
+   },
+   "verified_by": "curl 2026-11-24 (200)"
+  },
+  {
+   "id": "t05",
+   "split": "test",
+   "site": "en.wikipedia.org",
+   "start_url": "https://en.wikipedia.org/wiki/Main_Page",
+   "kind": "answer",
+   "answer_type": "year",
+   "goal": "Reply with the year the Eiffel Tower was completed, according to its English Wikipedia article.",
+   "check": {
+    "type": "normalized",
+    "expected": "1889"
+   },
+   "verified_by": "curl 2026-11-24 (1889 exposition / completion)"
+  },
+  {
+   "id": "t06",
+   "split": "test",
+   "site": "books.toscrape.com",
+   "start_url": "https://books.toscrape.com/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Open the Mystery category and reply with the number of books it lists.",
+   "check": {
+    "type": "regex",
+    "pattern": "32( books?)?"
+   },
+   "verified_by": "curl 2026-11-24 (32 results)"
+  },
+  {
+   "id": "t07",
+   "split": "test",
+   "site": "european-union.europa.eu",
+   "start_url": "https://european-union.europa.eu/principles-countries-history/eu-countries_en",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "Find which country has been an EU member state since 2013 and reply with its name.",
+   "check": {
+    "type": "normalized",
+    "expected": "Croatia"
+   },
+   "verified_by": "curl 2026-11-24 (Croatia EU Member State since 2013)"
+  },
+  {
+   "id": "t08",
+   "split": "test",
+   "site": "arxiv.org",
+   "start_url": "https://arxiv.org/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the abstract page of arXiv paper 1706.03762.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://arxiv\\.org/abs/1706\\.03762"
+   },
+   "verified_by": "by construction"
+  },
+  {
+   "id": "t09",
+   "split": "test",
+   "site": "pypi.org",
+   "start_url": "https://pypi.org/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the PyPI project page for numpy.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://pypi\\.org/project/numpy/?$"
+   },
+   "verified_by": "browser preflight pending"
+  },
+  {
+   "id": "t10",
+   "split": "test",
+   "site": "docs.python.org",
+   "start_url": "https://docs.python.org/3/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the Python 3 documentation page for the os module.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://docs\\.python\\.org/3/library/os\\.html"
+   },
+   "verified_by": "by construction"
+  }
+ ]
+}

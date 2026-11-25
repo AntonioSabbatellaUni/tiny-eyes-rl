@@ -1,0 +1,113 @@
+{
+  "env": {
+    "kiwix": "http://100.82.143.17:8895/content/wikipedia_en_top_maxi_2026-09",
+    "zim": "wikipedia_en_top_maxi_2026-09.zim"
+  },
+  "axtree": [
+    {
+      "article": "Christopher_Nolan",
+      "url": "http://100.82.143.17:8895/content/wikipedia_en_top_maxi_2026-09/Christopher_Nolan",
+      "axtree_chars": 292928,
+      "axtree_approx_tokens": 73232,
+      "seconds": 1.16
+    },
+    {
+      "article": "Stephen_King",
+      "url": "http://100.82.143.17:8895/content/wikipedia_en_top_maxi_2026-09/Stephen_King",
+      "axtree_chars": 282427,
+      "axtree_approx_tokens": 70607,
+      "seconds": 0.44
+    },
+    {
+      "article": "Philadelphia_76ers",
+      "url": "http://100.82.143.17:8895/content/wikipedia_en_top_maxi_2026-09/Philadelphia_76ers",
+      "axtree_chars": 260599,
+      "axtree_approx_tokens": 65150,
+      "seconds": 0.59
+    }
+  ],
+  "native_answer_rewards": [
+    {
+      "task_id": 97,
+      "intent": "Get the driving distance from Carnegie Mellon University to the 3rd ranked university worldwide by SCImago Institutions Rankings in 2019. Return the value as a ",
+      "expected": [
+        "914km"
+      ],
+      "correct": {
+        "answer": [
+          "914km"
+        ],
+        "score": 1.0,
+        "status": "success"
+      },
+      "wrong": {
+        "answer": [
+          "0km"
+        ],
+        "score": 0.0,
+        "status": "failure"
+      }
+    },
+    {
+      "task_id": 265,
+      "intent": "Get the relation ID of the closest national park to Boston and the distance to drive there. Return a list of objects with keys \"relation_id\" (integer) and \"dist",
+      "expected": [
+        {
+          "relation_id": 2176999,
+          "distance": "459km"
+        }
+      ],
+      "correct": {
+        "answer": [
+          {
+            "relation_id": 2176999,
+            "distance": "459km"
+          }
+        ],
+        "score": 1.0,
+        "status": "success"
+      },
+      "wrong": {
+        "answer": [
+          {
+            "relation_id": 2177000,
+            "distance": "0km"
+          }
+        ],
+        "score": 0.0,
+        "status": "failure"
+      }
+    },
+    {
+      "task_id": 267,
+      "intent": "Get the relation ID of the closest national park to the hometown of Stephen King and the time to drive there. Return a list of objects with keys \"relation_id\" (",
+      "expected": [
+        {
+          "relation_id": 2176999,
+          "duration": "01:33:00"
+        }
+      ],
+      "correct": {
+        "answer": [
+          {
+            "relation_id": 2176999,
+            "duration": "01:33:00"
+          }
+        ],
+        "score": 1.0,
+        "status": "success"
+      },
+      "wrong": {
+        "answer": [
+          {
+            "relation_id": 2177000,
+            "duration": "00:00:01"
+          }
+        ],
+        "score": 0.0,
+        "status": "failure"
+      }
+    }
+  ],
+  "note": "Reward = native AgentResponseEvaluator only; NetworkEventEvaluator needs map/gitlab, not served here."
+}

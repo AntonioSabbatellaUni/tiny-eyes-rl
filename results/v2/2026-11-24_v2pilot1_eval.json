@@ -1,0 +1,36 @@
+{
+ "run": "v2pilot1",
+ "results": {
+  "base": {
+   "miniwob_test": {
+    "episodes": 104,
+    "completed": 104,
+    "success_rate": 0.2403846153846154,
+    "invalid_per_episode": 1.3557692307692308,
+    "tokens_per_task": 159.26923076923077,
+    "latency_per_task": 24.345423076923076
+   }
+  },
+  "step10": {},
+  "step20": {}
+ },
+ "skipped": {
+  "base": {
+   "webshop_heldout": "no output in results/v2/v2pilot1/base",
+   "webarena_heldout": "no output in results/v2/v2pilot1/base",
+   "daytoday_test": "no output in results/v2/v2pilot1/base"
+  },
+  "step10": {
+   "miniwob_test": "no output in results/v2/v2pilot1/step10",
+   "webshop_heldout": "no output in results/v2/v2pilot1/step10",
+   "webarena_heldout": "no output in results/v2/v2pilot1/step10",
+   "daytoday_test": "no output in results/v2/v2pilot1/step10"
+  },
+  "step20": {
+   "miniwob_test": "no output in results/v2/v2pilot1/step20",
+   "webshop_heldout": "no output in results/v2/v2pilot1/step20",
+   "webarena_heldout": "no output in results/v2/v2pilot1/step20",
+   "daytoday_test": "no output in results/v2/v2pilot1/step20"
+  }
+ }
+}

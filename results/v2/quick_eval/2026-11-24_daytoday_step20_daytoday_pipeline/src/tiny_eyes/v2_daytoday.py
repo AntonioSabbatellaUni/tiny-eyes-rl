@@ -1,0 +1,192 @@
+"""Day-to-day live-web benchmark (v2): manifest validation, automatic checkers, failure tags.
+
+Pure logic (no browser, no model, no network) so the unit tests run in the tiny-eyes-env image.
+
+* Answer tasks: the frozen v2 grammar has no answer action. The runner appends ANSWER_SUFFIX to
+  the goal, and AnswerCapture wraps the generator: a reply ``send_msg_to_user('<answer>')`` is
+  captured and handed to the unchanged episode loop as ``done()``.
+* Navigation tasks: no answer; success is the episode's final URL matching the task pattern.
+"""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+from tiny_eyes.v2_demo.generate import split_thinking
+
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = ROOT / "manifests" / "v2_daytoday_tasks.json"
+ANSWER_SUFFIX = ("\nWhen you have the final answer, reply with exactly "
+                 "send_msg_to_user('<answer>') and nothing else.")
+KINDS = ("answer", "navigation")
+SPLITS = ("dev", "test")
+REQUIRED = ("id", "split", "site", "start_url", "goal", "kind", "answer_type", "check")
+# Substrings of the final URL or title that mean the site served a bot/challenge/error page.
+BLOCK_MARKERS = ("just a moment", "access denied", "attention required", "captcha",
+                 "403 forbidden", "are you a robot", "verify you are human",
+                 "client challenge", "unusual traffic", "/home-error/")
+
+
+_FINAL_ANY = re.compile(r"\s*send_msg_to_user\((['\"])(.*)\1\)\s*")
+
+
+def final_answer(reply: str) -> str | None:
+    """Answer inside a send_msg_to_user line; single or double quotes (the model uses both)."""
+    for line in reply.splitlines():
+        m = _FINAL_ANY.fullmatch(line)
+        if m:
+            return m.group(2)
+    return None
+
+
+def load_manifest(path: str | Path = MANIFEST) -> dict[str, Any]:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def validate_manifest(manifest: dict[str, Any]) -> list[str]:
+    """Return a list of problems; an empty list means the manifest is usable."""
+    errors: list[str] = []
+    tasks = manifest.get("tasks", [])
+    if len(tasks) != 30:
+        errors.append(f"expected 30 tasks, found {len(tasks)}")
+    ids = [t.get("id") for t in tasks]
+    if len(set(ids)) != len(ids):
+        errors.append("task ids are not unique")
+    splits = [t.get("split") for t in tasks]
+    if splits.count("dev") != 20 or splits.count("test") != 10:
+        errors.append(f"split must be 20 dev + 10 test, found {splits.count('dev')} dev, "
+                      f"{splits.count('test')} test")
+    sites = {t.get("site") for t in tasks}
+    if len(sites) < 10:
+        errors.append(f"need at least 10 sites, found {len(sites)}")
+    for task in tasks:
+        tid = task.get("id", "?")
+        missing = [k for k in REQUIRED if k not in task]
+        if missing:
+            errors.append(f"{tid}: missing {missing}")
+            continue
+        if task["split"] not in SPLITS:
+            errors.append(f"{tid}: bad split {task['split']!r}")
+        if task["kind"] not in KINDS:
+            errors.append(f"{tid}: bad kind {task['kind']!r}")
+        if not task["start_url"].startswith("https://"):
+            errors.append(f"{tid}: start_url must be https")
+        check = task["check"]
+        if task["kind"] == "answer" and check.get("type") not in ("normalized", "regex"):
+            errors.append(f"{tid}: answer check must be normalized or regex")
+        if task["kind"] == "navigation" and check.get("type") != "url":
+            errors.append(f"{tid}: navigation check must be url")
+        if check.get("type") == "regex" or check.get("type") == "url":
+            try:
+                re.compile(check["pattern"])
+            except (KeyError, re.error) as exc:
+                errors.append(f"{tid}: bad pattern ({exc})")
+        if check.get("type") == "normalized" and not check.get("expected"):
+            errors.append(f"{tid}: normalized check needs expected")
+    return errors
+
+
+def tasks_for(manifest: dict[str, Any], split: str = "all") -> list[dict[str, Any]]:
+    return [t for t in manifest["tasks"] if split == "all" or t["split"] == split]
+
+
+def goal_text(task: dict[str, Any]) -> str:
+    return task["goal"] + (ANSWER_SUFFIX if task["kind"] == "answer" else "")
+
+
+def normalize(text: str | None) -> str:
+    """Case, Unicode form, whitespace, surrounding quotes and one trailing period are ignored."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = " ".join(text.split()).strip().strip("\"'`“”‘’").strip()
+    if text.endswith("."):
+        text = text[:-1].rstrip()
+    return text.casefold()
+
+
+def answer_matches(check: dict[str, Any], answer: str | None) -> bool:
+    if answer is None:
+        return False
+    if check["type"] == "normalized":
+        return normalize(answer) == normalize(check["expected"])
+    if check["type"] == "regex":
+        return re.fullmatch(check["pattern"], normalize(answer), flags=re.IGNORECASE) is not None
+    raise ValueError(f"not an answer check: {check['type']!r}")
+
+
+def url_matches(check: dict[str, Any], final_url: str | None) -> bool:
+    if check["type"] != "url":
+        raise ValueError(f"not a url check: {check['type']!r}")
+    return re.search(check["pattern"], final_url or "") is not None
+
+
+def is_blocked(final_url: str | None, final_title: str | None) -> bool:
+    text = f"{final_url or ''} {final_title or ''}".casefold()
+    return any(marker in text for marker in BLOCK_MARKERS)
+
+
+class AnswerCapture:
+    """Generator wrapper: a send_msg_to_user('<answer>') reply becomes done() for the episode.
+
+    ``inner.generate(messages, max_new_tokens=, seed=)`` is called unchanged for every other
+    reply. ``inner`` may expose ``last_prompt_tokens`` / ``last_user_tokens`` (set per call).
+    """
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.answer: str | None = None
+        self.replies: list[str] = []
+        self.prompt_tokens: list[int] = []
+        self.user_tokens: list[int] = []
+
+    def generate(self, messages, *, max_new_tokens: int, seed: int) -> str:
+        raw = self.inner.generate(messages, max_new_tokens=max_new_tokens, seed=seed)
+        if hasattr(self.inner, "last_prompt_tokens"):
+            self.prompt_tokens.append(self.inner.last_prompt_tokens)
+            self.user_tokens.append(self.inner.last_user_tokens)
+        _, reply = split_thinking(raw)
+        self.replies.append(reply[:400])
+        answer = final_answer(reply)
+        if answer is not None:
+            self.answer = answer
+            return "done()"
+        return raw
+
+
+def judge(task: dict[str, Any], *, answer: str | None, final_url: str | None,
+          final_title: str | None, outcome: str | None, invalid: int, action_errors: int,
+          urls_seen: list[str] | None = None) -> dict[str, Any]:
+    """Success flag, one primary failure tag, secondary tags and a visited-target flag."""
+    done = outcome == "agent finished"
+    if task["kind"] == "answer":
+        success = answer_matches(task["check"], answer)
+    else:
+        success = url_matches(task["check"], final_url)
+    if success:
+        tag = "ok"
+    elif is_blocked(final_url, final_title):
+        tag = "site-blocked"
+    elif (outcome or "").startswith("stuck"):
+        tag = "stuck-repeat"
+    elif outcome == "stopped":
+        tag = "stopped"
+    elif task["kind"] == "answer":
+        if answer is not None:
+            tag = "wrong-answer"
+        elif done:
+            tag = "done-without-answer"
+        else:
+            tag = "step-limit"
+    else:
+        tag = "premature-done" if done else "step-limit-wrong-page"
+    secondary = []
+    if invalid >= 3:
+        secondary.append("invalid-replies")
+    if action_errors >= 3:
+        secondary.append("action-errors")
+    visited_target = task["kind"] == "navigation" and not success and any(
+        url_matches(task["check"], url) for url in (urls_seen or []))
+    return {"success": success, "tag": tag, "secondary": secondary,
+            "visited_target": visited_target, "done": done}
