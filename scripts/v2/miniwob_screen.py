@@ -12,7 +12,9 @@ import asyncio
 import base64
 import hashlib
 import io
+import concurrent.futures
 import json
+import threading
 import os
 import re
 import subprocess
@@ -284,11 +286,17 @@ def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
     return generate, client.served_model()
 
 
+def _w(records, lock, text):
+    with lock:
+        records.write(text)
+        records.flush()
+
+
 def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int], max_steps: int,
          max_new_tokens: int, tasks: list[str], env_url: str | None = None,
          screenshot_policy: str = "initial+on_demand", model_url: str | None = None,
          model_name: str | None = None, worker_mode: str = "docker",
-         temperature: float = 0.8) -> None:
+         temperature: float = 0.8, concurrency: int = 1) -> None:
     from PIL import Image
 
     if model_url:  # the shared model server: no torch on this host
@@ -332,147 +340,163 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         worker_ctx = _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None)
     else:
         worker_ctx = _managed_worker(command)
-    with worker_ctx as worker, out_path.open("w") as records:
-        for task in tasks:
-            for seed in seeds:
-                for group_idx in range(group_size):
-                    sample_seed = seed * 100000 + group_idx * 997
-                    episode = {"task": task, "seed": seed, "group_index": group_idx,
-                               "split": TASK_SPLITS.get(task, "unassigned"),
-                               "transport": transport_name,
-                               "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
-                               "temperature": temperature if model_url else 0.8, "top_p": 0.95,
-                               "generator": generator_name, "served_model": served_model,
-                               "actions": [],
-                               "screenshots": [], "start_time": time.time()}
-                    worker.stdin.write(json.dumps({"task": task, "seed": seed}) + "\n")
-                    worker.stdin.flush()
-                    obs = json.loads(worker.stdout.readline())
-                    if obs.get("type") != "observation":
-                        episode["result"] = obs
-                        records.write(json.dumps(episode, ensure_ascii=False) + "\n")
-                        records.flush()
-                        print(json.dumps({"task": task, "seed": seed, "group": group_idx,
-                                          "result": obs}), flush=True)
-                        continue
-                    episode["screenshot_policy"] = screenshot_policy
-                    pending_image = None  # the automatic screenshot, if the policy takes one
-                    if screenshot_policy == "initial+on_demand":
-                        worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
-                        worker.stdin.flush()
-                        shot = json.loads(worker.stdout.readline())
-                        obs = json.loads(worker.stdout.readline())
-                        if "png" not in shot:
-                            episode["result"] = {"type": "result", "error":
-                                                 f"initial screenshot unavailable: {shot.get('error')}"}
-                            records.write(json.dumps(episode, ensure_ascii=False) + "\n")
-                            records.flush()
-                            continue
-                        raw = base64.b64decode(shot.pop("png"))
-                        pending_image = Image.open(io.BytesIO(raw)).convert("RGB")
-                        shot["sha256"] = hashlib.sha256(raw).hexdigest()
-                        episode["screenshots"].append({**shot, "bytes": len(raw), "initial": True})
-                    history: list[dict] = []
-                    last_error = None
-                    tool_context: list[str] = []  # read_element/find_text output since the observation
-                    for _ in range(max_steps):
-                        user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
-                        if tool_context:
-                            user += "Observation tool results:\n" + "\n".join(tool_context) + "\n"
-                        content = _user_content(user, pending_image)
-                        pending_image = None
-                        messages = [{"role": "system", "content": system_prompt(screenshot_policy)},
-                                    *cap_history(history, os.environ.get(
-                                        "TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT)),
-                                    {"role": "user", "content": content}]
-                        action_seed = sample_seed + len(episode["actions"])
-                        if torch is not None:
-                            torch.manual_seed(action_seed)
-                            if hasattr(torch.backends, "mps"):
-                                torch.mps.manual_seed(action_seed)
-                        reply, ntokens = generate(messages, action_seed)
-                        parsed_action, dropped = select_action(
-                            reply, "\n".join([obs["tree"], *tool_context]))
-                        action = parsed_action if parsed_action is not None else reply.strip()
-                        item = {"reply": reply, "action": action, "generated_tokens": ntokens,
-                                "dropped": dropped}
-                        if parsed_action == "get_screenshot()":
-                            item["kind"] = "screenshot_request"
-                            episode["actions"].append(item)
-                            worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
-                            worker.stdin.flush()
-                            screenshot = json.loads(worker.stdout.readline())
-                            raw = None
-                            if "png" in screenshot:
-                                raw = base64.b64decode(screenshot.pop("png"))
-                                screenshot_image = Image.open(io.BytesIO(raw)).convert("RGB")
-                                screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
-                                screenshot.update(width=screenshot["width"], height=screenshot["height"])
-                                episode["screenshots"].append({**screenshot, "bytes": len(raw)})
-                            history.extend([{"role": "user", "content": content},
-                                            {"role": "assistant", "content": action}])
-                            obs = json.loads(worker.stdout.readline())
-                            tool_context = []
-                            if raw is not None:
-                                history.append({"role": "tool", "content": [
-                                    {"type": "text", "text": "Requested screenshot."},
-                                    {"type": "image", "image": screenshot_image}]})
-                            else:
-                                history.append({"role": "tool", "content": screenshot.get("error", "screenshot unavailable")})
-                            history.append({"role": "user", "content":
-                                            f"Current accessibility tree:\n{obs.get('tree','')}"})
-                            continue
-                        if parsed_action is not None and parse_observation_call(parsed_action):
-                            item["kind"] = "observation_tool"
-                            episode["actions"].append(item)
-                            worker.stdin.write(json.dumps({"kind": "action", "action": parsed_action})
-                                               + "\n")
-                            worker.stdin.flush()
-                            tool_result = json.loads(worker.stdout.readline())
-                            tool_context.append(str(tool_result.get("text", tool_result.get("error", ""))))
-                            continue
-                        if parsed_action == "done()":
-                            item["kind"] = "done"
-                            episode["actions"].append(item)
-                            worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
-                            worker.stdin.flush()
-                            episode["result"] = json.loads(worker.stdout.readline())
-                            break
-                        if parsed_action is not None:
-                            item["kind"] = "native_bid"
-                        else:
-                            item["kind"] = "invalid"
-                        episode["actions"].append(item)
-                        worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
-                        worker.stdin.flush()
-                        response = json.loads(worker.stdout.readline())
-                        if response["type"] == "result":
-                            episode["result"] = response
-                            break
-                        if response["type"] == "action_error":
-                            history.extend([{"role": "user", "content": content},
-                                            {"role": "assistant", "content": reply},
-                                            {"role": "tool", "content": "Rejected invalid/stale BID action."}])
-                            last_error = response["error"]
-                            obs = json.loads(worker.stdout.readline())
-                            tool_context = []
-                        else:
-                            history.extend([{"role": "user", "content": content},
-                                            {"role": "assistant", "content": reply},
-                                            {"role": "tool", "content": "Action executed."}])
-                            last_error = None
-                            obs = response
-                            tool_context = []
-                    else:
-                        worker.stdin.write(json.dumps({"kind":"stop"})+"\n")
-                        worker.stdin.flush()
-                        episode["result"] = json.loads(worker.stdout.readline())
-                    episode["duration_s"] = round(time.time() - episode.pop("start_time"), 3)
-                    records.write(json.dumps(episode, ensure_ascii=False) + "\n")
-                    records.flush()
-                    print(json.dumps({"task":task, "split":episode["split"], "seed":seed,
-                                      "group":group_idx, "result":episode.get("result"),
-                                      "duration_s":episode["duration_s"]}), flush=True)
+    def run_one(worker, records, lock, task, seed, group_idx):
+        sample_seed = seed * 100000 + group_idx * 997
+        episode = {"task": task, "seed": seed, "group_index": group_idx,
+                   "split": TASK_SPLITS.get(task, "unassigned"),
+                   "transport": transport_name,
+                   "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
+                   "temperature": temperature if model_url else 0.8, "top_p": 0.95,
+                   "generator": generator_name, "served_model": served_model,
+                   "actions": [],
+                   "screenshots": [], "start_time": time.time()}
+        worker.stdin.write(json.dumps({"task": task, "seed": seed}) + "\n")
+        worker.stdin.flush()
+        obs = json.loads(worker.stdout.readline())
+        if obs.get("type") != "observation":
+            episode["result"] = obs
+            _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
+            records.flush()
+            print(json.dumps({"task": task, "seed": seed, "group": group_idx,
+                              "result": obs}), flush=True)
+            return
+        episode["screenshot_policy"] = screenshot_policy
+        pending_image = None  # the automatic screenshot, if the policy takes one
+        if screenshot_policy == "initial+on_demand":
+            worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
+            worker.stdin.flush()
+            shot = json.loads(worker.stdout.readline())
+            obs = json.loads(worker.stdout.readline())
+            if "png" not in shot:
+                episode["result"] = {"type": "result", "error":
+                                     f"initial screenshot unavailable: {shot.get('error')}"}
+                _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
+                records.flush()
+                return
+            raw = base64.b64decode(shot.pop("png"))
+            pending_image = Image.open(io.BytesIO(raw)).convert("RGB")
+            shot["sha256"] = hashlib.sha256(raw).hexdigest()
+            episode["screenshots"].append({**shot, "bytes": len(raw), "initial": True})
+        history: list[dict] = []
+        last_error = None
+        tool_context: list[str] = []  # read_element/find_text output since the observation
+        for _ in range(max_steps):
+            user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
+            if tool_context:
+                user += "Observation tool results:\n" + "\n".join(tool_context) + "\n"
+            content = _user_content(user, pending_image)
+            pending_image = None
+            messages = [{"role": "system", "content": system_prompt(screenshot_policy)},
+                        *cap_history(history, os.environ.get(
+                            "TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT)),
+                        {"role": "user", "content": content}]
+            action_seed = sample_seed + len(episode["actions"])
+            if torch is not None:
+                torch.manual_seed(action_seed)
+                if hasattr(torch.backends, "mps"):
+                    torch.mps.manual_seed(action_seed)
+            reply, ntokens = generate(messages, action_seed)
+            parsed_action, dropped = select_action(
+                reply, "\n".join([obs["tree"], *tool_context]))
+            action = parsed_action if parsed_action is not None else reply.strip()
+            item = {"reply": reply, "action": action, "generated_tokens": ntokens,
+                    "dropped": dropped}
+            if parsed_action == "get_screenshot()":
+                item["kind"] = "screenshot_request"
+                episode["actions"].append(item)
+                worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
+                worker.stdin.flush()
+                screenshot = json.loads(worker.stdout.readline())
+                raw = None
+                if "png" in screenshot:
+                    raw = base64.b64decode(screenshot.pop("png"))
+                    screenshot_image = Image.open(io.BytesIO(raw)).convert("RGB")
+                    screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
+                    screenshot.update(width=screenshot["width"], height=screenshot["height"])
+                    episode["screenshots"].append({**screenshot, "bytes": len(raw)})
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": action}])
+                obs = json.loads(worker.stdout.readline())
+                tool_context = []
+                if raw is not None:
+                    history.append({"role": "tool", "content": [
+                        {"type": "text", "text": "Requested screenshot."},
+                        {"type": "image", "image": screenshot_image}]})
+                else:
+                    history.append({"role": "tool", "content": screenshot.get("error", "screenshot unavailable")})
+                history.append({"role": "user", "content":
+                                f"Current accessibility tree:\n{obs.get('tree','')}"})
+                continue
+            if parsed_action is not None and parse_observation_call(parsed_action):
+                item["kind"] = "observation_tool"
+                episode["actions"].append(item)
+                worker.stdin.write(json.dumps({"kind": "action", "action": parsed_action})
+                                   + "\n")
+                worker.stdin.flush()
+                tool_result = json.loads(worker.stdout.readline())
+                tool_context.append(str(tool_result.get("text", tool_result.get("error", ""))))
+                continue
+            if parsed_action == "done()":
+                item["kind"] = "done"
+                episode["actions"].append(item)
+                worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
+                worker.stdin.flush()
+                episode["result"] = json.loads(worker.stdout.readline())
+                break
+            if parsed_action is not None:
+                item["kind"] = "native_bid"
+            else:
+                item["kind"] = "invalid"
+            episode["actions"].append(item)
+            worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
+            worker.stdin.flush()
+            response = json.loads(worker.stdout.readline())
+            if response["type"] == "result":
+                episode["result"] = response
+                break
+            if response["type"] == "action_error":
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": reply},
+                                {"role": "tool", "content": "Rejected invalid/stale BID action."}])
+                last_error = response["error"]
+                obs = json.loads(worker.stdout.readline())
+                tool_context = []
+            else:
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": reply},
+                                {"role": "tool", "content": "Action executed."}])
+                last_error = None
+                obs = response
+                tool_context = []
+        else:
+            worker.stdin.write(json.dumps({"kind":"stop"})+"\n")
+            worker.stdin.flush()
+            episode["result"] = json.loads(worker.stdout.readline())
+        episode["duration_s"] = round(time.time() - episode.pop("start_time"), 3)
+        _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
+        records.flush()
+        print(json.dumps({"task":task, "split":episode["split"], "seed":seed,
+                          "group":group_idx, "result":episode.get("result"),
+                          "duration_s":episode["duration_s"]}), flush=True)
+    jobs = [(t, s, g) for t in tasks for s in seeds for g in range(group_size)]
+    out = out_path.open("w")
+    lock = threading.Lock()
+    if env_url and concurrency > 1:
+        # one remote lease per thread; the model server batches concurrent requests
+        def worker_thread(chunk):
+            with _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None) as w:
+                for job in chunk:
+                    run_one(w, out, lock, *job)
+        chunks = [jobs[i::concurrency] for i in range(concurrency)]
+        with concurrent.futures.ThreadPoolExecutor(concurrency) as ex:
+            for f in [ex.submit(worker_thread, c) for c in chunks if c]:
+                f.result()
+        out.close()
+        return
+    with worker_ctx as worker:
+        for job in jobs:
+            run_one(worker, out, lock, *job)
+        out.close()
         worker.stdin.close()
         return_code = worker.wait()
         if return_code != 0:
@@ -513,6 +537,9 @@ def main() -> None:
     parser.add_argument("--purpose", choices=["screen", "eval"], default="screen",
                         help="screen (default): training candidates, test split refused. eval: frozen "
                              "evaluation, test split only.")
+    parser.add_argument("--concurrency", type=int, default=int(
+        os.environ.get("TINY_EYES_V2_ENV_SLOTS", "1")),
+                        help="parallel episodes (remote env pool only); one lease each")
     parser.add_argument("--temperature", type=float, default=0.8,
                         help="sampling temperature for --model-url (eval uses 0: greedy)")
     args = parser.parse_args()
@@ -525,13 +552,15 @@ def main() -> None:
             parser.error("test-split tasks are reserved and cannot be screened (use --purpose eval)")
         if args.purpose == "eval" and any(TASK_SPLITS.get(t) != "test" for t in args.tasks):
             parser.error("--purpose eval runs the MiniWoB test split only (manifests/v2_miniwob_tasks.json)")
+        if args.purpose == "eval":
+            os.environ["TINY_EYES_V2_EVAL_ONLY"] = "1"
         if not _manifest:
             parser.error(f"manifest not found, refusing to screen without split guard: {MANIFEST}")
         _run(args.checkpoint, args.output, args.group_size, args.seeds,
              args.max_steps, args.max_new_tokens, args.tasks, env_url=args.env_url,
              model_url=args.model_url, model_name=args.model_name,
              screenshot_policy=args.screenshot_policy, worker_mode=args.worker,
-             temperature=args.temperature)
+             temperature=args.temperature, concurrency=args.concurrency)
 
 
 if __name__ == "__main__":

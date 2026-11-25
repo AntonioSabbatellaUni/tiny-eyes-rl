@@ -10,11 +10,11 @@
 # (--override-generation-config). Without it the model writes a fake next turn into its reply.
 # The ids are read from the model's own tokenizer (EOS_IDS=a,b overrides, for tests).
 #
-# Env: PORT (8000), MAX_LEN (8192), MM_IMAGES (8, screenshot policy initial+on_demand needs >= 5),
+# Env: PORT (18010; 8000 is taken by the vast template caddy proxy), MAX_LEN (8192), MM_IMAGES (8, screenshot policy initial+on_demand needs >= 5),
 #      VLLM (/venv/main/bin/vllm), PY (/venv/main/bin/python), STATE (/workspace/vllm), LOGS (/workspace/logs),
 #      PRINT_ONLY=1 prints the command and starts nothing.
 set -euo pipefail
-PORT=${PORT:-8000}
+PORT=${PORT:-18010}
 MAX_LEN=${MAX_LEN:-8192}
 MM_IMAGES=${MM_IMAGES:-8}
 VLLM=${VLLM:-/venv/main/bin/vllm}

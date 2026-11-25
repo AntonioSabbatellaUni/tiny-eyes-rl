@@ -51,7 +51,7 @@ def test_pilot_settings_match_the_owner_spec():
     assert env["PILOT_MINI_BATCH_PROMPTS"] == env["PILOT_PROMPTS_PER_UPDATE"]  # one step per update
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
     assert env["PILOT_SAVE_EVERY"] == "10" and env["PILOT_EVAL_EVERY"] == "10"
-    assert env["PILOT_OPTIMIZER_OFFLOAD"] == "True"                 # v1 OOM lesson
+    assert env["PILOT_OPTIMIZER_OFFLOAD"] == "True"                 # v1 OOM lesson; confirmed again 24/11 (entropy OOM at step 5 on L40 without it)
     assert env["PILOT_MAX_HOURS"] and float(env["PILOT_MAX_HOURS"]) > 0
 
 
@@ -135,7 +135,7 @@ def test_launcher_dry_run_prints_every_step_and_touches_nothing(tmp_path):
     assert "PUT https://console.vast.ai/api/v0/instances/424242/" in out
     assert "HARD_STOP_HOURS=8" in out
     assert "values never printed): TINY_EYES_V2_ENV_PYTHON TINY_EYES_V2_ENV_URL TINY_EYES_V2_ENV_TOKEN" in out
-    assert "starts with 0.32" in out
+    assert "v1 template build 0.23.1rc" in out
     assert not calls.exists(), calls.read_text() if calls.exists() else ""  # no curl/ssh/rsync ran
 
 

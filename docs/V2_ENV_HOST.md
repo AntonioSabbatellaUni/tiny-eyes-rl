@@ -9,20 +9,23 @@ Only model inference stays on the M5. The live v1 demo (`tey-demo-app`, llama-se
 | Where | What | Port (Mac side → local) | Restart | Notes |
 |---|---|---|---|---|
 | Mac, `tey-env-server` | MiniWoB env pool, `tiny_eyes.v2_env_server`, 2 Chromium workers × 8 contexts (N=16) | `127.0.0.1:19201` → `127.0.0.1:19201` | `unless-stopped` | bearer token, `--cpus 3 --mem 2g` |
-| Mac, `tey-webshop-server` | WebShop Small (1000 products), image `tiny-eyes-webshop-small` | `127.0.0.1:3300` → `127.0.0.1:3310` | `unless-stopped` | `--cpus 1 --mem 2g`; **arm64 image running under emulation on x86** |
+| Mac, `tey-webshop-server` | WebShop human goals (eval only) | `127.0.0.1:3300` → `127.0.0.1:3310` | existing service | Never used for training |
+| Mac, `tey-webshop-synth` | WebShop synthetic goals (training) | `127.0.0.1:3301` → `127.0.0.1:3311` | existing service | Train indices are checked against the manifest |
 | Mac, `~/tey-driver` | episode driver (`miniwob_screen.py`) run via `run_screen_mac2019.sh` | none (loopback only) | on demand | venv with Pillow; stdlib otherwise |
 | M5, shared model server | OpenAI-compatible policy endpoint | Mac `127.0.0.1:8100` ← reverse tunnel | owned by the model-server session | not created here |
 | M5, `scripts/v2/miniwob_screen.py` | local driver with a local checkpoint (fallback) | none | on demand | local Docker worker mode, default |
 
-Local port `3300` on the M5 is held by OrbStack, so the WebShop tunnel uses `3310`. The Mac-side port is
-still `3300`.
+Local port `3300` on the M5 is held by OrbStack, so the WebShop tunnels use `3310` for human goals and
+`3311` for synthetic training goals. The Mac-side ports are `3300` and `3301` respectively.
+The env-server container proxies WebShop actions to `TINY_EYES_V2_WEBSHOP_URL` (default
+`http://host.docker.internal:3301`); the synthetic container stays on its existing Docker network.
 
 ## Tunnel (M5 → Mac)
 
 ```sh
-scripts/v2/tunnel_mac2019.sh up       # forwards 19201 and 3310; prints health
+scripts/v2/tunnel_mac2019.sh up       # forwards 19201, 3310 and 3311; prints health
 scripts/v2/tunnel_mac2019.sh status
-scripts/v2/tunnel_mac2019.sh down     # kills only the ssh process with these two forwards
+scripts/v2/tunnel_mac2019.sh down     # kills only the SSH processes with these service forwards
 ```
 
 The bearer token lives at `~/.config/tiny-eyes/env_pool_token` (outside the repo, chmod 600, created on first

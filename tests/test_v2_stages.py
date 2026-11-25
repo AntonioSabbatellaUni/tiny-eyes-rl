@@ -56,10 +56,9 @@ def test_full_dry_run_lists_every_stage_in_order_and_calls_nothing(tmp_path):
     assert order == sorted(order)
     assert "box_vllm.sh start /workspace/models/qwen3.5-0.8b-original base" in out
     assert "box_vllm.sh start /workspace/hf_t-stage_step10 step10" in out
-    assert "webshop_rollouts.py" in out and "webarena_rollouts.py" in out and "daytoday_bench.py" in out
+    assert "--concurrency" in out  # M5-side suites are off by default during paid runs (PILOT_EVAL_M5_SUITES)
     assert "--purpose eval" in out and "--temperature 0" in out
     assert "--purpose screen" in out
-    assert "TINY_EYES_WA_RUN_ROOT" in out and "results/v2/t-stage/step10/webarena_eval" in out
 
 
 def test_single_stage_runs_only_that_stage(tmp_path):
@@ -134,7 +133,7 @@ def test_tunnel_forwards_only_the_two_fixed_ports_over_one_ssh_and_binds_loopbac
                          env={**os.environ, "PRINT_ONLY": "1"}, capture_output=True, text=True, check=True).stdout
     ssh_line = [ln for ln in out.splitlines() if ln.startswith("ssh -f -N")][0]
     assert "-R 127.0.0.1:19201:127.0.0.1:19201" in ssh_line    # box env pool <- M5 <- 2019 Mac
-    assert "-L 127.0.0.1:18000:127.0.0.1:8000" in ssh_line     # M5 <- box vLLM
+    assert "-L 127.0.0.1:18000:127.0.0.1:18010" in ssh_line     # M5 <- box vLLM
     assert ssh_line.count("-R ") == 1 and ssh_line.count("-L ") == 1
     assert "0.0.0.0" not in out and "GatewayPorts" not in out
 

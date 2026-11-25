@@ -76,6 +76,9 @@ def guard_task(task: str, split: str = "train") -> None:
         return
     if not MANIFEST.exists():
         return
+    # Frozen evaluation (miniwob_screen.py --purpose eval) may run the test split; training never sets it.
+    if os.environ.get("TINY_EYES_V2_EVAL_ONLY") == "1":
+        return
     test_tasks = {item["task_id"] for item in json.loads(MANIFEST.read_text()).get("test", [])}
     if task in test_tasks:
         raise EnvError(f"refusing to train on reserved test-split task {task}")

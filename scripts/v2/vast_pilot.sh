@@ -308,7 +308,7 @@ run rsync -a --exclude runs/ --exclude results/ --exclude .venv/ --exclude .git/
     "$REPO/" "root@$HOST:$BOX/"
 
 # ---------------------------------------------------------------------------------------------
-step "setup once (scripts/vast/setup.sh: veRL pin 453954b3, Playwright, env venv); vLLM must be 0.32.x as in v1"
+step "setup once (scripts/vast/setup.sh: veRL pin 453954b3, Playwright, env venv); vLLM must be the v1 template build (0.23.1rc)"
 if [ "$SKIP_SETUP" = 1 ]; then
   show "# --skip-setup: setup not run"
 else
@@ -317,11 +317,11 @@ fi
 vllm_check='import vllm, verl, transformers; print("vllm", vllm.__version__, "transformers", transformers.__version__)'
 if [ "$DRY" = 1 ]; then
   rssh "/venv/main/bin/python -c '$vllm_check'"
-  show "# abort unless vllm starts with 0.32 (v1 template version)"
+  show "# abort unless vllm is the v1 template build 0.23.1rc"
 else
   versions=$(rssh "/venv/main/bin/python -c '$vllm_check'") || die "trainer env check failed"
   say "$versions"
-  case "$versions" in "vllm 0.32."*) ;; *) die "expected vLLM 0.32.x as in v1; got: $versions" ;; esac
+  case "$versions" in "vllm 0.23.1rc"*) ;; *) die "expected the v1 template vLLM 0.23.1rc; got: $versions" ;; esac
 fi
 if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
   rssh "/venv/main/bin/python -c 'import hf_transfer' 2>/dev/null || uv pip install --python /venv/main/bin/python -q hf_transfer || echo 'hf_transfer not installed: HF copies use the plain HTTP path'"
@@ -329,7 +329,7 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 step "stage the original Qwen3.5-0.8B at the pinned revision; box sha256 must equal the local hash"
-rssh "mkdir -p /workspace/models/qwen3.5-0.8b-original && /venv/main/bin/python -c 'from huggingface_hub import snapshot_download as s; s(\"$PILOT_MODEL_REPO\", revision=\"$PILOT_MODEL_REVISION\", local_dir=\"/workspace/models/qwen3.5-0.8b-original\")' && sha256sum /workspace/models/qwen3.5-0.8b-original/model.safetensors | cut -c1-64 | grep -qx $PILOT_MODEL_SHA256 && echo model sha256 ok"
+rssh "mkdir -p /workspace/models/qwen3.5-0.8b-original && /venv/main/bin/python -c 'from huggingface_hub import snapshot_download as s; s(\"$PILOT_MODEL_REPO\", revision=\"$PILOT_MODEL_REVISION\", local_dir=\"/workspace/models/qwen3.5-0.8b-original\")' && sha256sum /workspace/models/qwen3.5-0.8b-original/model.safetensors-00001-of-00001.safetensors | cut -c1-64 | grep -qx $PILOT_MODEL_SHA256 && echo model sha256 ok"
 
 # ---------------------------------------------------------------------------------------------
 step "env and token for the box (over ssh stdin, mode 600; values never printed or put on a command line)"
@@ -351,6 +351,10 @@ if [ "$DRY" = 0 ]; then
   ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -p "$PORT" "root@$HOST" \
       "umask 077; mkdir -p /workspace/pilot /workspace/logs; cat > /workspace/pilot/$RUN.env" < "$ENV_FILE"
   rm -f "$ENV_FILE"
+  # The vast vLLM template restarts its own vLLM on every boot (42 GB): stop it even with --skip-setup
+  [ "$DRY" = 1 ] || rssh "supervisorctl stop vllm model-ui >/dev/null 2>&1; sed -i 's/^autostart=true/autostart=false/' /etc/supervisor/conf.d/vllm*.conf 2>/dev/null; pkill -9 -f 'VLLM::EngineCore' || true" || true
+  # GPU log every 5 s for the whole life of the box (charts later): timestamp, util %, mem used/total MiB, power W
+  [ "$DRY" = 1 ] || rssh "pgrep -f gpulog.sh >/dev/null || { printf '%s\\n' '#!/bin/sh' 'while true; do nvidia-smi --query-gpu=timestamp,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw --format=csv,noheader >> /workspace/logs/gpu_util.csv; sleep 5; done' > /workspace/gpulog.sh; chmod +x /workspace/gpulog.sh; setsid nohup /workspace/gpulog.sh > /dev/null 2>&1 < /dev/null & }" || true
   if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
     TOK_FILE=$(mktemp); chmod 600 "$TOK_FILE"; printf '%s' "$TINY_EYES_HF_WRITE_TOKEN" > "$TOK_FILE"
     if ! ssh -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -p "$PORT" "root@$HOST" \
@@ -374,10 +378,16 @@ stage_eval() {
     curl -sf -m 10 "$VLLM_M5/models" > /dev/null || die "M5 cannot reach box vLLM through $VLLM_M5 (tunnel down?)"
   fi
   local tasks; tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-test)
-  job_start "eval-$RUN-$label" "mkdir -p $BOXRES/$label && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose eval --model-url $VLLM_BOX --model-name $label --env-url $ENV_BOX_URL --tasks $tasks --seeds $seeds --group-size 1 --temperature 0 --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --output $BOXRES/$label/miniwob_test.jsonl"
+  job_start "eval-$RUN-$label" "mkdir -p $BOXRES/$label && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose eval --model-url $VLLM_BOX --model-name $label --env-url $ENV_BOX_URL --tasks ${tasks//,/ } --seeds $seeds --group-size 1 --concurrency ${PILOT_EVAL_CONCURRENCY:-12} --temperature 0 --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --output $BOXRES/$label/miniwob_test.jsonl"
   local rc; rc=$(job_wait "eval-$RUN-$label") || die "eval $label: box lost"
   [ "$rc" = 0 ] || die "MiniWoB test eval [$label] exited $rc (see /workspace/logs/eval-$RUN-$label.nohup)"
   pull_dir "$BOXRES/$label" "$RES/$label"
+  # M5-side suites run one episode at a time and leave the GPU idle: off by default during a paid run
+  # (run them afterwards on the M5 against the downloaded checkpoint). PILOT_EVAL_M5_SUITES=1 restores.
+  if [ "${PILOT_EVAL_M5_SUITES:-0}" != 1 ]; then
+    rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
+    return 0
+  fi
   local wshop_test; wshop_test=$(python3 "$REPO/scripts/v2/suite_args.py" webshop-test)
   local wa_ids; wa_ids=$(python3 "$REPO/scripts/v2/suite_args.py" webarena-eval "$PILOT_EVAL_WEBARENA_N")
   run mkdir -p "$RES/$label"
@@ -424,7 +434,7 @@ if want screen; then
   step "stage screen: vLLM on the original model; MiniWoB 7 train families x seeds x group, WebShop train goals (M5), then the curriculum manifest"
   rssh "$BOX/scripts/v2/box_vllm.sh start /workspace/models/qwen3.5-0.8b-original base $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
   scr_tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-screen)
-  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name base --env-url $ENV_BOX_URL --tasks $scr_tasks --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
+  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name base --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-12} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
   rc=$(job_wait "screen-$RUN") || die "screen: box lost"
   [ "$rc" = 0 ] || { say "screen: MiniWoB screen exited $rc"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
   pull_dir "$BOXRES/screen" "$RES/screen"

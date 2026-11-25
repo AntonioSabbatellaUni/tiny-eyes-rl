@@ -18,10 +18,10 @@ set -euo pipefail
 
 MAC=${MAC:-100.82.143.17}
 DOCKER=/usr/local/bin/docker
-ENV_WORKERS=${ENV_WORKERS:-2}
-ENV_CONTEXTS=${ENV_CONTEXTS:-8}          # per worker; 2 x 8 = 16 contexts
+ENV_WORKERS=${ENV_WORKERS:-8}
+ENV_CONTEXTS=${ENV_CONTEXTS:-8}          # per worker; 8 x 8 = 64 contexts (results/v2/env_pool_bench/oversub)
 ENV_CPUS=${ENV_CPUS:-3}                  # the OrbStack VM has 4 CPUs shared with llama-server (live demo)
-ENV_MEM=${ENV_MEM:-2g}
+ENV_MEM=${ENV_MEM:-8g}
 WEB_CPUS=${WEB_CPUS:-1}
 WEB_MEM=${WEB_MEM:-2g}
 ENV_PORT=19201
