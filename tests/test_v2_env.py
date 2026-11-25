@@ -43,6 +43,22 @@ def test_guard_refuses_reserved_test_tasks():
     v2_env.guard_task(TASK)  # train split passes
 
 
+def test_webshop_guard_refuses_generalization_and_test_splits():
+    import json
+    from pathlib import Path
+
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "manifests/v2_webshop_tasks.json").read_text())
+    train = f"webshop/goal{manifest['train'][0]['task_id']}"
+    validation = f"webshop/goal{manifest['validation'][0]['task_id']}"
+    generalization = manifest["generalization_test"][0]["task_id"]
+    v2_env.guard_task(train)
+    v2_env.guard_task(validation, "validation")
+    with pytest.raises(EnvError, match="generalization_test"):
+        v2_env.guard_task(f"webshop/goal{generalization}", "generalization_test")
+    with pytest.raises(EnvError, match="test-split"):
+        v2_env.guard_task(train, "test")
+
+
 def test_local_worker_reads_multi_line_responses(tmp_path, monkeypatch):
     script = tmp_path / "fake_worker.py"
     script.write_text(FAKE_WORKER)
@@ -103,6 +119,81 @@ def test_remote_episode_matches_the_loop_contract(monkeypatch):
     assert act[0]["terminated"] is True
     assert transport == "remote"
     assert browser.slots == {}                 # released: the slot is back in the pool
+
+
+def test_remote_waits_when_the_only_slot_is_busy():
+    with pool_server(browser=FakeBrowser(n_slots=1)) as (url, _browser, pool):
+        async def go():
+            first = v2_env.RemoteEnv(url, token="s3cret")
+            second = v2_env.RemoteEnv(url, token="s3cret")
+            await first.open()
+            waiter = asyncio.create_task(second.open())
+            try:
+                async with asyncio.timeout(3):
+                    while not pool.counts["pool_exhausted"]:
+                        await asyncio.sleep(0.01)
+                assert not waiter.done()
+                await first.close()
+                await asyncio.wait_for(waiter, timeout=3)
+                assert second.lease_id
+            finally:
+                await first.close()
+                await second.close()
+
+        _run(go())
+
+
+def test_remote_webshop_episode_preserves_fractional_native_reward():
+    import json
+    from pathlib import Path
+
+    index = json.loads((Path(__file__).resolve().parents[1] / "manifests/v2_webshop_tasks.json").read_text())["train"][0]["task_id"]
+    task = f"webshop/goal{index}"
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            first = await env.reset(task, 7, "train")
+            result = await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+            return first, result
+
+        first, result = _run(go())
+    assert first[0]["goal"].startswith("Buy one product")
+    assert result == [{"type": "result", "reward": 0.375, "terminated": True, "truncated": False}]
+
+
+def test_remote_webshop_server_serves_validation_split_for_evaluation():
+    import json
+    from pathlib import Path
+
+    index = json.loads((Path(__file__).resolve().parents[1] / "manifests/v2_webshop_tasks.json").read_text())["validation"][0]["task_id"]
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            first = await env.reset(f"webshop/goal{index}", 7, "validation")
+            stopped = await env.request({"kind": "stop"})
+            await env.close()
+            return first, stopped
+
+        first, stopped = _run(go())
+    assert first[0]["goal"].startswith("Buy one product")
+    assert stopped[0]["truncated"] is True
+
+
+def test_remote_webshop_server_refuses_human_test_split_even_if_client_is_bypassed():
+    with pool_server(token="s3cret") as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            with pytest.raises(EnvError, match="HTTP 403"):
+                await env._acall("POST", env._lease_path("reset"),
+                                 {"request_id": "server-refusal-001", "task_id": "webshop/goal0",
+                                  "seed": 7, "split": "test"})
+            await env.close()
+
+        _run(go())
 
 
 def test_remote_action_error_keeps_the_episode_going():
@@ -217,3 +308,56 @@ def test_remote_refuses_reserved_test_task_before_any_request():
 
         _run(go())
     assert browser.slots == {}
+
+
+def test_remote_infra_error_is_typed_for_episode_restart():
+    browser = FakeBrowser()
+    browser.fail.add("act")
+    with pool_server(token="s3cret", browser=browser) as (url, _, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            with pytest.raises(v2_env.EnvInfraError):
+                await env.request({"kind": "action", "action": "click('12')"})
+            await env.close()
+
+        _run(go())
+
+
+def test_remote_release_is_idempotent_after_a_lost_reply():
+    with pool_server(token="s3cret") as (url, browser, _):
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.reset(TASK, 1)
+            path = env._lease_path("release")
+            await env._acall("POST", path, {})                  # the pool released the slot...
+            out, _ = await env._acall("POST", path, {})         # ...the reply was lost, the client resends
+            return out
+
+        out = _run(go())
+    assert out["released"] is True and browser.slots == {}
+
+
+def test_remote_transport_failure_resends_the_same_request(monkeypatch):
+    with pool_server(token="s3cret") as (url, _, pool):
+        sent = []
+        real_call = v2_env.RemoteEnv._call
+
+        def flaky(self, method, path, body=None, raw=False):
+            sent.append(dict(body or {}))
+            if len(sent) == 1:
+                raise v2_env._TransportError("timeout")
+            return real_call(self, method, path, body, raw)
+
+        monkeypatch.setattr(v2_env.RemoteEnv, "_call", flaky)
+        monkeypatch.setattr(v2_env, "TRANSPORT_RETRIES", 1)
+
+        async def go():
+            env = v2_env.RemoteEnv(url, token="s3cret")
+            await env.open()
+            await env.close()
+
+        _run(go())
+    assert len(sent) >= 2 and sent[0]["request_id"] == sent[1]["request_id"]

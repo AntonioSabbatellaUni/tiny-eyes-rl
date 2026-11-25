@@ -98,7 +98,7 @@ def test_config_rejects_bad_url_goal_and_limits():
 
 
 def test_valid_bid_action_is_executed_and_system_prompt_is_frozen(tmp_path):
-    summary, generator, browser, _, events = _run(tmp_path, ["click('12')", "done()"])
+    summary, generator, browser, _, events = _run(tmp_path, ["click('12')", "done()"], screenshot_policy="on_demand")
     assert browser.actions == ["click('12')"]
     assert summary["outcome"] == "agent finished" and summary["actions"] == 1
     assert generator.calls[0][0] == {"role": "system", "content": SYSTEM}
@@ -116,7 +116,8 @@ def test_unknown_bid_or_prose_is_rejected_without_touching_the_browser(tmp_path)
 
 def test_screenshot_is_taken_and_attached_only_to_the_turn_after_the_request(tmp_path):
     summary, generator, browser, trajectory, _ = _run(
-        tmp_path, ["click('12')", "get_screenshot()", "click('13')", "done()"])
+        tmp_path, ["click('12')", "get_screenshot()", "click('13')", "done()"],
+        screenshot_policy="on_demand")
     assert browser.screenshots == 1 and summary["screenshots"] == 1
     attached = [len(_images(messages)) for messages in generator.calls]
     assert attached == [0, 0, 1, 0]
@@ -127,7 +128,7 @@ def test_screenshot_is_taken_and_attached_only_to_the_turn_after_the_request(tmp
 
 def test_no_screenshot_without_request_across_a_full_episode(tmp_path):
     _, _, browser, _, _ = _run(tmp_path, ["click('12')", "click('13')", "done()"],
-                               browser=FakeBrowser(errors=["", ""]))
+                               browser=FakeBrowser(errors=["", ""]), screenshot_policy="on_demand")
     assert browser.screenshots == 0
 
 

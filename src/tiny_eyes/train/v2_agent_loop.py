@@ -6,6 +6,10 @@ placeholders and observation tokens are context (mask 0) and only sampled tokens
 Environment I/O lives in tiny_eyes.train.v2_env (local worker, or remote URL behind
 TINY_EYES_V2_ENV_URL).
 
+Observation tools (read_element, find_text) are decisions: they run on the env without changing
+the page, and their text is context (mask 0), like every observation. The BIDs the policy may
+name are those of the current observation plus the output of its tool calls since then.
+
 Screenshot policies (SPEC_V2 §4.3, owner decision 24/11 evening):
   none               no pixels ever; a get_screenshot() request is rejected as an invalid action.
   on_demand          pixels only after the policy's own get_screenshot() reply.
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import os
 from dataclasses import dataclass, field
 from uuid import uuid4
@@ -25,9 +30,13 @@ from uuid import uuid4
 from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
 
 from tiny_eyes.train.episode import EnvError
-from tiny_eyes.train.v2_env import open_env
-from tiny_eyes.v2_policy import parse_reply, user_message
+from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
+from tiny_eyes.v2_obs import resolve_history
+from tiny_eyes.v2_policy import parse_observation_call, parse_reply, user_message
 from tiny_eyes.v2_prompt_variants import system_prompt
+
+logger = logging.getLogger(__name__)
+ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
 SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
@@ -93,6 +102,11 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         if resolve_policy(self.screenshot_policy) == "initial+on_demand" and self.max_screenshots < 1:
             raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         self.task = kwargs.get("task", DEFAULT_TASK)
+        # Trajectory history. Only "full" runs: "latest" must replace earlier observation tokens, which
+        # needs a token-level rebuild of the prompt (not in this loop yet; see docs/V2_OBS_COMPRESSION.md).
+        self.obs_history = resolve_history(kwargs.get("obs_history", os.getenv("TINY_EYES_V2_OBS_HISTORY", "full")))
+        if self.obs_history != "full":
+            raise NotImplementedError("obs_history='latest' is not wired into the token-level training loop yet")
 
     async def _merge_assistant(self, st: _Traj, generated) -> None:
         merged, st.response_mask, logprobs = await self.ct_merge_assistant_token(
@@ -122,15 +136,33 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         return True
 
     async def run(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
+        """Restart the whole episode (new lease, same task/seed, current weights) when the pool
+        loses the browser; only the completed attempt reaches the trainer, so GRPO groups stay 8/8."""
+        for restart in range(ENV_RESTARTS + 1):
+            try:
+                out = await self._run_attempt(sampling_params, **kwargs)
+            except (EnvInfraError, _TransportError) as err:
+                if restart == ENV_RESTARTS:
+                    raise
+                logger.warning("env infra failure, restarting episode (%d/%d): %s",
+                               restart + 1, ENV_RESTARTS, err)
+                continue
+            out.extra_fields["env_restarts"] = restart
+            return out
+        raise AssertionError("unreachable")
+
+    async def _run_attempt(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
         from PIL import Image
 
         info = kwargs.get("extra_info") or {}
         task = info.get("task", self.task)
+        env_type = info.get("env_type", "webshop" if task.startswith("webshop/") else "miniwob")
+        split = info.get("split", "train")
         seed = int(info["seed"])
         raw_policy = info.get("screenshot_policy", self.screenshot_policy)
         policy = resolve_policy(raw_policy)
-        screenshots = policy != "none"
-        initial = policy == "initial+on_demand"
+        screenshots = policy != "none" and env_type != "webshop"
+        initial = policy == "initial+on_demand" and env_type != "webshop"
         if initial and self.max_screenshots < 1:  # an episode may override the policy, not the budget
             raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         request_id = uuid4().hex
@@ -144,7 +176,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         actions: list[dict] = []
         extra: dict = {}
         try:
-            obs = _observation(await env.reset(task, seed))
+            obs = _observation(await env.reset(task, seed, split))
             first_image = None
             if initial:  # the automatic screenshot: counted as a request and as a delivered image
                 shot_msgs = await env.request({"kind": "screenshot"})
@@ -153,12 +185,16 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 screenshot_requests += 1
                 screenshots_delivered += 1
             st = _Traj(prompt_ids=[], messages=[
-                {"role": "system", "content": system_prompt(policy)},
+                {"role": "system", "content": _environment_prompt(policy, env_type)},
                 {"role": "user", "content": _user_content(obs, first_image)},
             ], image_data=[first_image] if first_image is not None else [])
-            st.prompt_ids = await self.ct_build_initial_tokens(st.messages)
+            # veRL expands initial image placeholders only from the explicit images argument.
+            st.prompt_ids = await self.ct_build_initial_tokens(
+                st.messages, images=st.image_data or None
+            )
             im_end_id = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
 
+            tool_context: list[str] = []  # tool outputs since the current observation
             for turn in range(self.max_turns):
                 budget = min(self.max_new_tokens, self.response_length - len(st.response_mask))
                 if budget <= 0:
@@ -183,7 +219,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 reply = self.tokenizer.decode(generated.token_ids, skip_special_tokens=True).strip()
                 st.messages.append({"role": "assistant", "content": reply})
                 previous = list(st.messages)
-                tree = obs.get("tree", "")
+                tree = "\n".join([obs.get("tree", ""), *tool_context])
 
                 if reply == "get_screenshot()" and screenshots:
                     if screenshot_requests >= self.max_screenshots:
@@ -211,7 +247,27 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         st.messages.append({"role": "tool",
                                             "content": str(shot.get("error", "unavailable"))})
                     st.messages.append({"role": "user", "content": _user_prompt(obs)})
+                    tool_context.clear()
                     actions.append({"kind": "screenshot", "turn": turn})
+                    if not await self._merge_context(st, previous):
+                        break
+                    continue
+
+                if parse_observation_call(reply) is not None:  # read_element / find_text
+                    parsed = _parse_safe_reply(reply, tree)
+                    if parsed is None:
+                        invalid_actions += 1
+                        st.messages.append({"role": "tool", "content": BID_ERROR})
+                        st.messages.append({"role": "user", "content": _user_prompt(
+                            obs, "unsafe_or_invalid")})
+                        if not await self._merge_context(st, previous):
+                            break
+                        continue
+                    msgs = await env.request({"kind": "action", "action": parsed})
+                    actions.append({"kind": "observation_tool", "action": parsed, "turn": turn})
+                    text = str(msgs[-1].get("text", msgs[-1].get("tool_result", "")))
+                    tool_context.append(text)
+                    st.messages.append({"role": "tool", "content": text})
                     if not await self._merge_context(st, previous):
                         break
                     continue
@@ -249,6 +305,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 else:
                     st.messages.append({"role": "tool", "content": "Action executed."})
                 obs = _observation(msgs)
+                tool_context.clear()
                 st.messages.append({"role": "user", "content": _user_prompt(
                     obs, "unsafe_or_invalid" if action_error else None)})
                 if not await self._merge_context(st, previous):
@@ -261,7 +318,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             if result.get("error"):
                 raise EnvError(f"BrowserGym worker error: {result['error']}")
             reward = float(result.get("reward", reward))
-            if raw_policy == "required" and screenshots_delivered != 1:
+            if raw_policy == "required" and env_type != "webshop" and screenshots_delivered != 1:
                 raise RuntimeError("expected one policy-requested image to reach the model, "
                                    f"got {screenshots_delivered}")
 
@@ -286,7 +343,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                               "screenshot_requests": screenshot_requests,
                               "screenshots_delivered": screenshots_delivered,
                               "env_transport": env.transport,
-                              "reward_provenance": "native BrowserGym worker"},
+                              "env_type": env_type, "split": split,
+                              "reward_provenance": ("native WebShop purchase reward" if env_type == "webshop"
+                                                    else "native BrowserGym worker")},
             )
         finally:
             await env.close()
@@ -294,6 +353,21 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
 
 def _parse_safe_reply(reply: str, tree: str) -> str | None:
     return parse_reply(reply, tree)
+
+
+def _environment_prompt(policy: str, env_type: str) -> str:
+    prompt = system_prompt("none" if env_type == "webshop" else policy)
+    prompt += ("\nTwo observation tools do not change the page and are replied alone: "
+               "read_element('BID') returns element text; read_element('BID', offset, limit) "
+               "returns a later part; find_text('query') returns matching snippets with BIDs. "
+               "Use them when the tree says content was omitted.")
+    if env_type == "webshop":
+        prompt = prompt.replace("native BrowserGym BID action", "native BID action")
+        start = prompt.index("Allowed action forms:")
+        end = prompt.index("Never combine actions.", start) + len("Never combine actions.")
+        prompt = (prompt[:start] + "Allowed action forms: click('BID'), fill('BID', 'text'). "
+                  "Never combine actions." + prompt[end:])
+    return prompt
 
 
 def _user_prompt(obs: dict, error: str | None = None) -> str:

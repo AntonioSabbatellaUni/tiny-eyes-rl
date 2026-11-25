@@ -1,4 +1,4 @@
-"""v2 environment pool: text-only BrowserGym MiniWoB episodes on persistent Chromium workers.
+"""v2 environment pool: MiniWoB and text-only WebShop episodes on persistent workers.
 
 Each worker is one owner thread running sync Playwright and one Chromium; its K slots are
 isolated browser contexts. Episodes use BrowserGym's own task classes (seeded setup, native
@@ -14,8 +14,13 @@ extraction. Nothing here is a copy of BrowserGym logic.
     POST /leases/<id>/release             {}                              -> {"released": true}
     GET  /health, GET /metrics
 
-obs = {"goal", "url", "axtree", "bids", "focused_bid"}. Text only: pixels leave the server only
-through /screenshot, which the policy asks for.
+obs (to the client) = {"goal", "url", "axtree", "bids", "focused_bid", "title", "compression"}:
+"axtree" is the standard BrowserGym tree compressed to the token budget (tiny_eyes.v2_obs); "bids"
+are the BIDs shown in it. Text only: pixels leave the server only through /screenshot.
+
+Observation-only tools (read_element(bid[, offset, limit]), find_text(query)) are sent as the
+"action" of a step. They change no page and no obs_version, and they are not counted as steps;
+the answer comes back as "tool_result" text, and the full (uncompressed) text stays server-side.
 
 Error classes:
     action_error       step 200, reward 0, error set: invalid/stale BID or the browser action failed.
@@ -38,6 +43,7 @@ Binding a non-loopback host requires TINY_EYES_POOL_TOKEN (Authorization: Bearer
 from __future__ import annotations
 
 import argparse
+import collections
 import ast
 import hmac
 import json
@@ -48,11 +54,15 @@ import signal
 import threading
 import time
 import uuid
+import urllib.parse
+import urllib.request
 from collections import Counter, OrderedDict, deque
 from concurrent.futures import Future
-from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from tiny_eyes.v2_obs import compress_observation
+from tiny_eyes.v2_policy import parse_observation_call
 
 VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
 CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
@@ -148,8 +158,8 @@ def _ignore(*_args, **_kwargs):
 def observe_page(page, goal: str) -> dict:
     """BrowserGym's observation extraction (the calls made by BrowserGym's BrowserEnv._get_obs)."""
     from browsergym.core.observation import (MarkingError, _post_extract, _pre_extract,
-                                             extract_dom_snapshot, extract_focused_element_bid,
-                                             extract_merged_axtree)
+                                             extract_dom_extra_properties, extract_dom_snapshot,
+                                             extract_focused_element_bid, extract_merged_axtree)
     from browsergym.utils.obs import flatten_axtree_to_str
     from playwright.sync_api import Error as PlaywrightError
 
@@ -157,7 +167,8 @@ def observe_page(page, goal: str) -> dict:
         for attempt in reversed(range(3)):
             try:
                 _pre_extract(page, tags_to_mark="standard_html", lenient=(attempt == 0))
-                extract_dom_snapshot(page)
+                snapshot = extract_dom_snapshot(page)
+                props = extract_dom_extra_properties(snapshot, scale_factor=1.0)
                 axtree = extract_merged_axtree(page)
                 focused = extract_focused_element_bid(page)
                 break
@@ -170,7 +181,8 @@ def observe_page(page, goal: str) -> dict:
         _post_extract(page)
     tree = flatten_axtree_to_str(axtree)
     return {"goal": goal, "url": page.url, "axtree": tree, "bids": bids_of(tree),
-            "focused_bid": str(focused) if focused else None}
+            "focused_bid": str(focused) if focused else None, "props": props,
+            "title": page.title()}
 
 
 class BrowserWorker:
@@ -267,6 +279,8 @@ class BrowserWorker:
 
     def reset_slot(self, k: int, task_id: str, seed: int) -> dict:
         self._close_slot(k)  # fresh context per episode: no cookies, storage or page state carry over
+        if task_id.startswith("webshop/"):
+            return self.reset_webshop_slot(k, int(task_id.split("/", 1)[1]), seed)
         ctx = self._browser.new_context(viewport=VIEWPORT, device_scale_factor=1)
         ctx.set_default_timeout(5000)
         page = ctx.new_page()
@@ -276,8 +290,69 @@ class BrowserWorker:
         self._slots[k].update(task=task, goal=goal)
         return observe_page(page, goal)
 
+    def _webshop_obs(self, slot: dict) -> dict:
+        from tiny_eyes.v2_rollouts import render_webshop
+
+        tree, elements = render_webshop(slot["page"])
+        policy_url = slot["url"].replace(slot["sid"], "fixed_session")
+        return {"goal": slot["goal"], "url": policy_url, "axtree": tree,
+                "bids": list(elements), "title": "WebShop"}
+
+    def _webshop_http(self, method: str, url: str, data: dict | None = None):
+        # Comma-separated replicas: each worker sticks to one (WebShop keeps sessions in-process,
+        # and one Flask process is GIL-bound to ~1 core).
+        urls = [u.strip().rstrip("/") for u in
+                os.environ.get("TINY_EYES_V2_WEBSHOP_URL", "http://127.0.0.1:3301").split(",") if u.strip()]
+        base = urls[self.index % len(urls)]
+        target = urllib.parse.urljoin(base + "/", url)
+        if urllib.parse.urlsplit(target).netloc != urllib.parse.urlsplit(base).netloc:
+            raise ValueError("WebShop response pointed outside the configured server")
+        body = urllib.parse.urlencode(data).encode() if data is not None else None
+        request = urllib.request.Request(target, data=body, method=method)
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.read().decode("utf-8", "replace"), response.geturl()
+
+    def reset_webshop_slot(self, k: int, index: int, seed: int) -> dict:
+        from tiny_eyes.v2_rollouts import webshop_instruction
+
+        # GRPO samples share the goal and seed, but WebShop stores state per session ID.
+        sid = f"fixed_{uuid.uuid4().hex}_{index}"
+        page, url = self._webshop_http("GET", f"/{sid}")
+        instruction = webshop_instruction(page)
+        if not instruction:
+            raise ValueError("WebShop reset returned no instruction")
+        goal = f"Buy one product that matches this instruction: {instruction}"
+        self._slots[k] = {"kind": "webshop", "index": index, "goal": goal,
+                          "sid": sid, "page": page, "url": url}
+        return self._webshop_obs(self._slots[k])
+
+    def act_webshop_slot(self, k: int, action: str) -> str | None:
+        from tiny_eyes.v2_rollouts import render_webshop, webshop_request
+
+        slot = self._slot(k)
+        if slot.get("kind") != "webshop":
+            raise ValueError("lease is not a WebShop episode")
+        _tree, elements = render_webshop(slot["page"])
+        req = webshop_request(action, elements)
+        if req is None:
+            return "WebShop does not support this action on the selected BID"
+        if req.get("noop"):
+            return None
+        data = {"search_query": req["search"]} if req.get("search") else None
+        target = req["target"] or slot["url"]
+        slot["page"], slot["url"] = self._webshop_http(req["method"], target, data)
+        return None
+
+    def validate_webshop_slot(self, k: int) -> tuple[float, bool]:
+        from tiny_eyes.v2_rollouts import webshop_reward
+
+        reward = webshop_reward(self._slot(k)["page"])
+        return (float(reward), True) if reward is not None else (0.0, False)
+
     def observe_slot(self, k: int) -> dict:
         s = self._slot(k)
+        if s.get("kind") == "webshop":
+            return self._webshop_obs(s)
         return observe_page(s["page"], s["goal"])
 
     def act_slot(self, k: int, code: str):
@@ -285,6 +360,8 @@ class BrowserWorker:
         from browsergym.core.action.base import execute_python_code
 
         s = self._slot(k)
+        if s.get("kind") == "webshop":
+            raise ValueError("WebShop actions must use its BID adapter")
         try:
             execute_python_code(code, s["page"], send_message_to_user=_ignore,
                                 report_infeasible_instructions=_ignore)
@@ -296,11 +373,16 @@ class BrowserWorker:
 
     def validate_slot(self, k: int) -> tuple[float, bool]:
         s = self._slot(k)
+        if s.get("kind") == "webshop":
+            return self.validate_webshop_slot(k)
         reward, done, _msg, _info = s["task"].validate(s["page"], [])
         return float(reward), bool(done)
 
     def screenshot_slot(self, k: int) -> bytes:
-        return self._slot(k)["page"].screenshot(type="png")
+        s = self._slot(k)
+        if s.get("kind") == "webshop":
+            raise ValueError("WebShop does not provide screenshots")
+        return s["page"].screenshot(type="png")
 
     def release_slot(self, k: int):
         self._close_slot(k)
@@ -320,6 +402,7 @@ class Lease:
     obs: dict | None = None
     obs_version: int = 0
     bids: frozenset = frozenset()
+    index: object = None  # ObsIndex of the current observation: full texts for the tools
     steps: int = 0
     over: bool = False
     broken: bool = False
@@ -347,6 +430,8 @@ class Pool:
         self._lock = threading.Lock()
         self.counts: Counter = Counter()
         self._started = time.monotonic()
+        self._inflight = self._inflight_peak = 0
+        self._lat = collections.deque(maxlen=20000)
         self._closing = threading.Event()
         self._reaper = threading.Thread(target=self._reap_loop, name="pool-reaper", daemon=True)
         self._reaper.start()
@@ -412,7 +497,7 @@ class Pool:
     def reap(self):
         now = self.clock()
         with self._lock:
-            expired = [l for l in self._leases.values() if now > l.expires_at]
+            expired = [lease for lease in self._leases.values() if now > lease.expires_at]
         for lease in expired:
             self.release(lease)
             self._count("leases_expired")
@@ -444,10 +529,43 @@ class Pool:
 
     def metrics(self) -> dict:
         health = self.health()
+        now = time.monotonic()
         with self._lock:
-            return {**health, "counts": dict(self.counts)}
+            recent = [r for r in self._lat if now - r[0] <= 60.0]
+            ops = {}
+            for op in sorted({r[1] for r in recent}):
+                ms = sorted(r[2] for r in recent if r[1] == op)
+                ops[op] = {"n": len(ms), "per_s": round(len(ms) / 60.0, 2),
+                           "p50_ms": round(ms[len(ms) // 2], 1),
+                           "p95_ms": round(ms[min(len(ms) - 1, int(len(ms) * 0.95))], 1),
+                           "errors": sum(1 for r in recent if r[1] == op and r[3] >= 500)}
+            return {**health, "counts": dict(self.counts), "inflight": self._inflight,
+                    "inflight_peak": self._inflight_peak, "window_60s": ops}
 
     def dispatch(self, method: str, path: str, req: dict):
+        """Timed wrapper: in-flight calls and per-op latency for the last 60 s go to /metrics."""
+        if method == "GET":
+            return self._dispatch(method, path, req)
+        m = _LEASE_PATH.match(path)
+        op = m.group(2) if m else ("acquire" if path == "/leases" else "other")
+        t0 = time.monotonic()
+        with self._lock:
+            self._inflight += 1
+            self._inflight_peak = max(self._inflight_peak, self._inflight)
+        status = 500
+        try:
+            out = self._dispatch(method, path, req)
+            status = out[0]
+            return out
+        except PoolError as e:
+            status = e.status
+            raise
+        finally:
+            with self._lock:
+                self._inflight -= 1
+                self._lat.append((time.monotonic(), op, (time.monotonic() - t0) * 1000, status))
+
+    def _dispatch(self, method: str, path: str, req: dict):
         if method == "GET" and path == "/health":
             return _json_out(200, self.health())
         if method == "GET" and path == "/metrics":
@@ -511,13 +629,40 @@ class Pool:
         if need_episode and lease.over:
             raise PoolError(409, "episode_over", "episode ended; reset to start another")
 
-    def _public(self, obs: dict) -> dict:
-        return dict(obs)
+    def _public(self, lease: Lease, obs: dict) -> dict:
+        """The client's view: the standard tree compressed to the budget; the index stays here."""
+        out = compress_observation(obs["axtree"], obs.get("props"), obs.get("focused_bid"))
+        lease.index = out.index
+        public = {k: v for k, v in obs.items() if k not in ("props", "axtree", "bids")}
+        public["axtree"] = out.text
+        public["bids"] = sorted(out.kept_bids)
+        public["compression"] = {"tokens": out.tokens, "original_tokens": out.original_tokens,
+                                 "budget": out.budget, "stages": list(out.stages),
+                                 "omitted": out.omitted, "over_budget": out.over_budget,
+                                 "token_counter": out.token_counter}
+        return public
 
     def _op_reset(self, lease: Lease, req: dict):
         raw = str(req.get("task_id", ""))
         task_id = raw.removeprefix("browsergym/")
-        if task_id not in self.tasks:
+        split = str(req.get("split", "train"))
+        if task_id.startswith("webshop/"):
+            allowed_splits = {"train", "validation"}
+            if os.environ.get("TINY_EYES_V2_EVAL_ONLY") == "1":
+                allowed_splits.add("test")
+            if split not in allowed_splits:
+                raise PoolError(403, "reserved_task", f"WebShop {split} split is eval-only")
+            try:
+                index = int(task_id.split("/", 1)[1].removeprefix("goal"))
+                with open(os.path.join(os.path.dirname(__file__), "../../manifests/v2_webshop_tasks.json")) as f:
+                    manifest = json.load(f)
+                split_ids = {int(e["task_id"]) for e in manifest[split]}
+            except (ValueError, KeyError, OSError, TypeError):
+                raise PoolError(400, "bad_request", "invalid WebShop goal") from None
+            if index not in split_ids:
+                raise PoolError(403, "reserved_task", f"WebShop goal is not in its {split} split")
+            task_id = f"webshop/{index}"
+        elif task_id not in self.tasks:
             raise PoolError(400, "bad_request", f"unknown task {raw!r}")
         try:
             seed = int(req["seed"])
@@ -534,7 +679,7 @@ class Pool:
         lease.obs, lease.obs_version = obs, lease.obs_version + 1
         lease.bids = frozenset(obs["bids"])
         self._count("resets")
-        return _json_out(200, {"obs": self._public(obs), "obs_version": lease.obs_version})
+        return _json_out(200, {"obs": self._public(lease, obs), "obs_version": lease.obs_version})
 
     def _op_observe(self, lease: Lease, req: dict):
         obs_version = req.get("obs_version", lease.obs_version)
@@ -543,7 +688,7 @@ class Pool:
             obs = lease.worker.call(lease.worker.observe_slot, lease.slot)
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
-        return _json_out(200, {"obs": self._public(obs), "obs_version": lease.obs_version})
+        return _json_out(200, {"obs": self._public(lease, obs), "obs_version": lease.obs_version})
 
     def _op_step(self, lease: Lease, req: dict):
         try:
@@ -551,13 +696,16 @@ class Pool:
         except (TypeError, ValueError):
             raise PoolError(400, "bad_request", "obs_version must be an integer") from None
         self._live(lease, obs_version)
+        call = parse_observation_call(req["action"]) if isinstance(req.get("action"), str) else None
+        if call is not None:  # not a step: no page change, no step budget used
+            return self._observation_tool(lease, call)
         self._count("steps")
         lease.steps += 1
         budget_out = lease.steps >= self.max_steps
         action = req.get("action")
         try:
             safe = check_action(action, lease.bids)
-            code = _to_code(safe)
+            code = safe if lease.task_id and lease.task_id.startswith("webshop/") else _to_code(safe)
         except ActionRejected as e:
             # Never reached the browser: obs and obs_version stay as they were, reward is 0.
             self._count("action_error")
@@ -565,7 +713,9 @@ class Pool:
             return self._step_out(lease, lease.obs, 0.0, False, budget_out,
                                   {"class": "action_error", "message": str(e)})
         try:
-            failure = lease.worker.call(lease.worker.act_slot, lease.slot, code)
+            failure = lease.worker.call(lease.worker.act_webshop_slot if lease.task_id and
+                                        lease.task_id.startswith("webshop/") else lease.worker.act_slot,
+                                        lease.slot, code)
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
         error = None
@@ -585,8 +735,17 @@ class Pool:
         lease.over = lease.over or terminated or truncated
         return self._step_out(lease, obs, reward, terminated, truncated, error)
 
+    def _observation_tool(self, lease: Lease, call: dict):
+        """read_element / find_text on the current observation: no page change, no step counted."""
+        if lease.index is None:
+            raise PoolError(409, "not_reset", "call reset first")
+        text = lease.index.run_tool(call)
+        return _json_out(200, {"obs_version": lease.obs_version, "reward": 0.0,
+                               "terminated": False, "truncated": False, "error": None,
+                               "tool": call["tool"], "tool_result": text})
+
     def _step_out(self, lease, obs, reward, terminated, truncated, error):
-        return _json_out(200, {"obs": self._public(obs), "obs_version": lease.obs_version,
+        return _json_out(200, {"obs": self._public(lease, obs), "obs_version": lease.obs_version,
                                "reward": float(reward), "terminated": bool(terminated),
                                "truncated": bool(truncated), "error": error})
 

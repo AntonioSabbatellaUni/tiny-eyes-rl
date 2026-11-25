@@ -33,6 +33,10 @@ TASKS = ["miniwob.click-button", "miniwob.click-link", "miniwob.enter-text",
          "miniwob.click-checkboxes", "miniwob.choose-list"]
 
 
+WEBSHOP_TRAIN: list[int] = []   # --webshop-frac > 0: mix WebShop train goals (task ids from the manifest)
+WEBSHOP_FRAC = 0.0
+
+
 class Client:
     """One keep-alive HTTP connection; not shared between threads."""
 
@@ -113,7 +117,8 @@ def load_mode(args, token) -> dict:
                 time.sleep(0.05)  # pool_exhausted: back off, the request is still counted
                 continue
             lease = body["lease_id"]
-            task = TASKS[rng.randrange(len(TASKS))]
+            task = (f"webshop/goal{rng.choice(WEBSHOP_TRAIN)}" if WEBSHOP_TRAIN and rng.random() < WEBSHOP_FRAC
+                    else TASKS[rng.randrange(len(TASKS))])
             seed = rng.randrange(10**6)
             status, body, ms = cli.call("POST", f"/leases/{lease}/reset", {
                 "request_id": uuid.uuid4().hex, "task_id": task, "seed": seed})
@@ -294,7 +299,12 @@ def main(argv=None):
     ap.add_argument("--rounds", type=int, default=6, help="isolation rounds")
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--out", default=None, help="raw JSONL (load mode)")
+    ap.add_argument("--webshop-frac", type=float, default=0.0, help="share of episodes on WebShop train goals")
+    ap.add_argument("--webshop-ids", default="8,31,54,63,75,163,185,237", help="WebShop train goal ids")
     a = ap.parse_args(argv)
+    global WEBSHOP_FRAC, WEBSHOP_TRAIN
+    WEBSHOP_FRAC = a.webshop_frac
+    WEBSHOP_TRAIN = [int(x) for x in a.webshop_ids.split(",") if x] if a.webshop_frac > 0 else []
     token = os.environ.get("TINY_EYES_POOL_TOKEN") or None
     if a.mode == "load":
         summary = load_mode(a, token)

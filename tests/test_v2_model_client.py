@@ -1,0 +1,110 @@
+"""Client <-> server contract on localhost (fake engine, no model): the adapters the drivers use."""
+from __future__ import annotations
+
+import base64
+import threading
+
+import pytest
+
+from test_v2_model_server import PNG, FakeEngine
+from tiny_eyes.v2_demo.generate import OpenAIGenerator
+from tiny_eyes.v2_model_client import (ModelClient, RemoteGenerator, RemoteSampler,
+                                       api_key_from_env, to_wire)
+from tiny_eyes.v2_model_server import build_server
+
+TOKEN = "client-test-token"
+
+
+@pytest.fixture
+def live():
+    engine = FakeEngine()
+    server = build_server(engine, host="127.0.0.1", port=0, served_name="v2-smoke/hf",
+                          token=TOKEN, max_tokens_cap=512)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", engine
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_to_wire_sends_bytes_and_text_parts_as_data_uris():
+    messages = [{"role": "system", "content": "sys"},
+                {"role": "tool", "content": [{"type": "text", "text": "Requested screenshot."},
+                                             {"type": "image", "png": PNG}]},
+                {"role": "user", "content": [{"type": "text", "text": "go"}]}]
+    wire = to_wire(messages)
+    assert wire[0] == {"role": "system", "content": "sys"}
+    assert wire[1]["role"] == "tool"  # roles pass through, as the local path passes them
+    image = wire[1]["content"][1]
+    assert image["type"] == "image_url"
+    assert image["image_url"]["url"] == "data:image/png;base64," + base64.b64encode(PNG).decode()
+    assert wire[2]["content"] == [{"type": "text", "text": "go"}]
+
+
+def test_to_wire_accepts_pil_images():
+    Image = pytest.importorskip("PIL.Image")
+    image = Image.new("RGB", (4, 3), "white")
+    wire = to_wire([{"role": "user", "content": [{"type": "image", "image": image}]}])
+    url = wire[0]["content"][0]["image_url"]["url"]
+    assert url.startswith("data:image/png;base64,")
+    decoded = base64.b64decode(url.split(",", 1)[1])
+    assert decoded[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_remote_sampler_contract_and_seed(live):
+    base, engine = live
+    sampler = RemoteSampler(ModelClient(base, api_key=TOKEN))
+    reply, gen_tokens, prompt_tokens = sampler(
+        [{"role": "user", "content": [{"type": "text", "text": "hi"}]}], seed=4200997)
+    assert reply.startswith("seed=4200997")
+    assert (gen_tokens, prompt_tokens) == (3, 7)
+    assert engine.seen[-1].temperature == 0.8 and engine.seen[-1].top_p == 0.95
+    assert engine.seen[-1].max_tokens == 128 and engine.seen[-1].enable_thinking is False
+
+
+def test_model_is_discovered_when_not_given(live):
+    base, _ = live
+    client = ModelClient(base, api_key=TOKEN)
+    assert client.served_model() == "v2-smoke/hf"
+
+
+def test_wrong_token_surfaces_as_model_server_error(live):
+    from tiny_eyes.v2_model_client import ModelServerError
+
+    base, _ = live
+    with pytest.raises(ModelServerError) as info:
+        ModelClient(base, api_key="bad").chat([{"role": "user", "content": "x"}])
+    assert info.value.status == 401
+
+
+def test_remote_generator_greedy_and_thinking_flag(live):
+    base, engine = live
+    generator = RemoteGenerator(ModelClient(base, api_key=TOKEN), temperature=0.0, top_p=1.0,
+                                enable_thinking=True)
+    text = generator.generate([{"role": "user", "content": "x"}], max_new_tokens=32, seed=5)
+    assert text.startswith("seed=5")
+    assert engine.seen[-1].temperature == 0.0 and engine.seen[-1].enable_thinking is True
+
+
+def test_v2_demo_openai_generator_works_against_the_server(live):
+    # the demo's --model NAME=http://.../v1 path, unchanged; its label is not the served id
+    base, engine = live
+    generator = OpenAIGenerator(base + "/v1", "qwen3.5-0.8b", api_key=TOKEN)
+    text = generator.generate([{"role": "user", "content": [
+        {"type": "image", "png": PNG}, {"type": "text", "text": "where?"}]}],
+        max_new_tokens=64, seed=77)
+    assert "seed=77 images=1 bytes_ok=True" in text
+    assert engine.seen[-1].max_tokens == 64 and engine.seen[-1].seed == 77
+
+
+def test_api_key_comes_from_the_environment(monkeypatch):
+    monkeypatch.delenv("TINY_EYES_MODEL_TOKEN", raising=False)
+    assert api_key_from_env() is None
+    monkeypatch.setenv("TINY_EYES_MODEL_TOKEN", "abc")
+    assert api_key_from_env() == "abc"
+
+
+def test_client_base_url_accepts_v1_suffix():
+    assert ModelClient("http://h:8100/v1/").base_url == "http://h:8100"
+    assert ModelClient("http://h:8100").base_url == "http://h:8100"
