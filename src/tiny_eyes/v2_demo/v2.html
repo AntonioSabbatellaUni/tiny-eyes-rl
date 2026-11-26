@@ -34,6 +34,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <label>Thinking<input name="enable_thinking" type="checkbox" value="true" checked></label>
 <label>Max steps<input name="max_steps" type="number" min="1" max="50" value="12"></label>
 <button type="submit" id="start">Start</button><button type="button" id="stop" disabled>Stop</button>
+<button type="button" id="modalstop" hidden title="Stop the Modal app: GPU billing ends now">Stop Modal GPUs</button>
 </form>
 <div id="notice" role="status" aria-live="polite">Ready.</div>
 <section id="log"></section>
@@ -115,7 +116,17 @@ stop.onclick=async()=>{
   try{await fetch('/api/stop?id='+encodeURIComponent(runId),{method:'POST'})}
   catch(e){notice.textContent='Stop request failed: '+e;if(source)stop.disabled=false}
 };
+const modalstop=document.getElementById('modalstop');
+modalstop.onclick=async()=>{
+  if(!confirm('Stop the Modal app? Its GPU containers end now; run modal deploy to bring it back.'))return;
+  modalstop.disabled=true;notice.textContent='Stopping the Modal app…';
+  try{const r=await fetch('/api/modal-stop',{method:'POST'});const d=await r.json();
+    notice.textContent=d.stopped?'Modal app stopped. Modal models are offline until the next modal deploy.':'Modal stop failed: '+(d.output||d.error)}
+  catch(e){notice.textContent='Modal stop failed: '+e}
+  modalstop.disabled=false;
+};
 fetch('/api/models').then(r=>r.json()).then(list=>{
+  modalstop.hidden=!list.some(m=>m.modal);
   const sel=form.elements.model;
   models=list.map(m=>m.name);
   if(list.length>1){const o=node('option','Compare side by side (one at a time)');o.value='';sel.append(o)}

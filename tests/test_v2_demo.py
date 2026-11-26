@@ -216,6 +216,8 @@ def test_model_specs_and_registry_kinds():
     assert specs == {"base": "runs/v2-smoke/hf", "vllm": "http://h:8000/v1"}
     kinds = {m["name"]: m["kind"] for m in ModelRegistry(specs).kinds()}
     assert kinds == {"base": "local", "vllm": "endpoint"}
+    assert not ModelRegistry(specs).uses_modal()
+    assert ModelRegistry({"m": "https://a--b-model-base.modal.run/v1"}).uses_modal()
     with pytest.raises(ValueError):
         parse_model_specs(["no-equals-sign"])
 
