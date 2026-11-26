@@ -276,6 +276,10 @@ class HFEngine:
         continued = dict(batch)
         continued["input_ids"] = self.torch.cat((batch.input_ids, extension), dim=1)
         continued["attention_mask"] = self.torch.ones_like(continued["input_ids"])
+        if "mm_token_type_ids" in batch:  # image prompts: the thought tokens are text (type 0)
+            token_types = batch["mm_token_type_ids"]
+            continued["mm_token_type_ids"] = self.torch.cat(
+                (token_types, token_types.new_zeros(extension.shape)), dim=1)
         action_out = self._generate(continued, ACTION_TOKENS, req, self.stop_ids)[0]
         action_ids = action_out[continued["input_ids"].shape[1]:].tolist()
         text = self.tokenizer.decode(thought_ids + newline + action_ids, skip_special_tokens=False)

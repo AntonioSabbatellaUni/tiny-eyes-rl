@@ -15,6 +15,8 @@ import json
 import os
 import queue
 import re
+import shutil
+import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,6 +27,7 @@ from tiny_eyes.v2_demo.generate import HFGenerator, OpenAIGenerator
 
 DEFAULT_MODEL = "qwen3.5-0.8b=runs/v2-smoke/hf"
 DEFAULT_TRAJECTORY_DIR = "runs/v2-demo/trajectories"
+MODAL_APP = "tiny-eyes-v2-demo"  # the app in scripts/v2/modal_demo.py
 PAGE = Path(__file__).with_name("v2.html")
 
 
@@ -47,9 +50,13 @@ class ModelRegistry:
         self._name, self._thinking, self._generator = None, None, None
         self._lock = threading.Lock()
 
-    def kinds(self) -> list[dict[str, str]]:
+    def kinds(self) -> list[dict]:
         return [{"name": name, "kind": "endpoint" if target.startswith(("http://", "https://"))
-                 else "local"} for name, target in self.specs.items()]
+                 else "local", "modal": ".modal.run" in target}
+                for name, target in self.specs.items()]
+
+    def uses_modal(self) -> bool:
+        return any(m["modal"] for m in self.kinds())
 
     def get(self, name: str, enable_thinking: bool | None = None):
         if name not in self.specs:
@@ -170,6 +177,19 @@ class V2Demo:
                 if stop:
                     stop.set()
                 await response(writer, 200, {"stopping": bool(stop)})
+            elif method == "POST" and path.path == "/api/modal-stop":
+                if not self.models.uses_modal():
+                    raise ValueError("No Modal models in this demo")
+                # Stops the deployed app: its GPU containers end now; `modal deploy` brings it back.
+                modal = shutil.which("modal") or str(Path.home() / ".local/bin/modal")
+                try:
+                    done = await asyncio.to_thread(
+                        subprocess.run, [modal, "app", "stop", "-y", MODAL_APP],
+                        capture_output=True, text=True, timeout=60)
+                    ok, output = done.returncode == 0, (done.stdout + done.stderr).strip()
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    ok, output = False, f"{type(exc).__name__}: {exc}"
+                await response(writer, 200 if ok else 502, {"stopped": ok, "output": output[-500:]})
             elif method == "GET" and path.path == "/api/models":
                 await response(writer, 200, self.models.kinds())
             elif method == "GET" and path.path == "/api/status":

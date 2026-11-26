@@ -8,19 +8,21 @@ Both modes reuse the existing code unchanged: `tiny_eyes.v2_model_server --engin
   modal run scripts/v2/modal_demo.py::upload
 
   # MODE=model (default): one GPU endpoint per model; the browser and page run on this Mac
-  modal serve scripts/v2/modal_demo.py           # prints https://...-model-<name>-dev.modal.run
+  modal deploy scripts/v2/modal_demo.py          # prints https://...-model-<name>.modal.run
   TINY_EYES_MODEL_TOKEN="$(cat ~/.config/tiny-eyes/model_server_token)" PYTHONPATH=src \
     runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
-    --model Base=https://<...-model-base-dev>.modal.run/v1 \
-    --model v2pilot3-Step-10=https://<...-model-v2pilot3-step-10-dev>.modal.run/v1
+    --model Base=https://<...-model-base>.modal.run/v1 \
+    --model v2pilot3-Step-10=https://<...-model-v2pilot3-step-10>.modal.run/v1
+  # the page then shows "Stop Modal GPUs" (= modal app stop -y tiny-eyes-v2-demo)
 
   # MODE=all: page, browser and models in one GPU container on Modal (open the printed URL)
-  MODE=all modal serve scripts/v2/modal_demo.py
+  MODE=all modal deploy scripts/v2/modal_demo.py
 
-`modal serve` is ephemeral and an idle container stops after SCALEDOWN seconds. If the serve
-process is killed rather than Ctrl-C'd, containers can keep running: check with
-`modal container list` and stop them with `modal app stop -y <app id>`. Env (read when serving): MODE, DEMO_MODELS ("NAME=runs-relative-path,..."),
-GPU (L40S), SCALEDOWN (300). The model endpoints need the bearer token from
+A deployed app keeps fixed URLs and costs nothing while idle: a container starts on the first
+request (~20 s) and stops after SCALEDOWN idle seconds. `modal app stop -y tiny-eyes-v2-demo`
+(or the page button) ends it now; deploy again to bring it back. Env (read at deploy): MODE,
+DEMO_MODELS ("NAME=runs-relative-path,..."), GPU (T4, the cheapest; the 0.8B model needs ~2 GB),
+SCALEDOWN (300). The model endpoints need the bearer token from
 ~/.config/tiny-eyes/model_server_token (same one as the local server). The MODE=all page has no
 auth: anyone with the URL can start episodes while it runs.
 """
@@ -34,7 +36,7 @@ import modal
 MODE = os.environ.get("MODE", "model")
 MODELS = os.environ.get("DEMO_MODELS",
                         "Base=v2-smoke/hf,v2pilot3-Step-10=weights/hf_v2pilot3_step10")
-GPU = os.environ.get("GPU", "L40S")
+GPU = os.environ.get("GPU", "T4")
 SCALEDOWN = int(os.environ.get("SCALEDOWN", "300"))
 SPECS = dict(item.split("=", 1) for item in MODELS.split(",") if item)
 SETTINGS = {"MODE": MODE, "DEMO_MODELS": MODELS, "GPU": GPU, "SCALEDOWN": str(SCALEDOWN)}
