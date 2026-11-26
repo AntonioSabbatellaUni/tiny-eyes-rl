@@ -63,6 +63,22 @@ def test_remote_sampler_contract_and_seed(live):
     assert engine.seen[-1].max_tokens == 128 and engine.seen[-1].enable_thinking is False
 
 
+def test_remote_sampler_uses_shared_thinking_switch_and_explicit_override(live, monkeypatch):
+    base, engine = live
+    client = ModelClient(base, api_key=TOKEN)
+    monkeypatch.delenv("PILOT_MAX_NEW_TOKENS", raising=False)
+    monkeypatch.setenv("PILOT_ENABLE_THINKING", "true")
+    RemoteSampler(client)([{"role": "user", "content": "think"}], seed=1)
+    assert engine.seen[-1].enable_thinking is True and engine.seen[-1].max_tokens == 512
+    assert client.chat([{"role": "user", "content": "metadata"}],
+                       enable_thinking=True).choices[0].thinking_tokens == 7
+    sampler = RemoteSampler(client, enable_thinking=True)
+    sampler([{"role": "user", "content": "stats"}], seed=3)
+    assert sampler.last_thinking_tokens == 7 and sampler.last_forced_close
+    RemoteSampler(client, enable_thinking=False)([{"role": "user", "content": "off"}], seed=2)
+    assert engine.seen[-1].enable_thinking is False and engine.seen[-1].max_tokens == 128
+
+
 def test_model_is_discovered_when_not_given(live):
     base, _ = live
     client = ModelClient(base, api_key=TOKEN)

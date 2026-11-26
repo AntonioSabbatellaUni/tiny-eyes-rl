@@ -24,6 +24,11 @@ from io import BytesIO
 from typing import Any
 
 TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
+THINKING_ENV = "PILOT_ENABLE_THINKING"
+
+
+def _thinking_default() -> bool:
+    return os.environ.get(THINKING_ENV, "false").lower() in {"1", "true", "yes"}
 
 
 @dataclass
@@ -31,6 +36,8 @@ class Choice:
     text: str
     finish_reason: str
     generated_tokens: int
+    thinking_tokens: int = 0
+    forced_close: bool = False
 
 
 @dataclass
@@ -126,14 +133,18 @@ class ModelClient:
             self.model = self.models()[0]
         return self.model
 
-    def chat(self, messages: list[dict[str, Any]], *, max_tokens: int = 128,
+    def chat(self, messages: list[dict[str, Any]], *, max_tokens: int | None = None,
              temperature: float = 0.8, top_p: float = 0.95, n: int = 1,
              seed: int | None = None, stop: list[str] | None = None,
-             enable_thinking: bool = False) -> ChatResult:
+             enable_thinking: bool | None = None) -> ChatResult:
+        thinking = _thinking_default() if enable_thinking is None else enable_thinking
+        if max_tokens is None:
+            max_tokens = int(os.environ.get("PILOT_MAX_NEW_TOKENS",
+                                           "512" if thinking else "128"))
         body: dict[str, Any] = {
             "model": self.served_model(), "messages": to_wire(messages), "stream": False,
             "max_tokens": max_tokens, "temperature": temperature, "top_p": top_p, "n": n,
-            "enable_thinking": enable_thinking,
+            "enable_thinking": thinking,
         }
         if seed is not None:
             body["seed"] = int(seed)
@@ -145,7 +156,9 @@ class ModelClient:
             if len(data["choices"]) == 1 else 0
         choices = [Choice(text=c["message"]["content"] or "", finish_reason=c["finish_reason"],
                           generated_tokens=int(c["generated_tokens"]) if "generated_tokens" in c
-                          else completion_fallback)
+                          else completion_fallback,
+                          thinking_tokens=int(c.get("thinking_tokens", 0)),
+                          forced_close=bool(c.get("forced_close", False)))
                    for c in sorted(data["choices"], key=lambda c: c["index"])]
         return ChatResult(choices=choices, prompt_tokens=int(data["usage"]["prompt_tokens"]))
 
@@ -153,15 +166,22 @@ class ModelClient:
 class RemoteSampler:
     """rollout_model.Sampler contract over the server: __call__(messages, seed) -> (reply, gen, prompt)."""
 
-    def __init__(self, client: ModelClient, *, max_new_tokens: int = 128,
-                 temperature: float = 0.8, top_p: float = 0.95) -> None:
+    def __init__(self, client: ModelClient, *, max_new_tokens: int | None = None,
+                 temperature: float = 0.8, top_p: float = 0.95,
+                 enable_thinking: bool | None = None) -> None:
         self.client = client
         self.max_new_tokens, self.temperature, self.top_p = max_new_tokens, temperature, top_p
+        self.enable_thinking = enable_thinking
+        self.last_thinking_tokens = 0
+        self.last_forced_close = False
 
     def __call__(self, messages: list[dict[str, Any]], seed: int) -> tuple[str, int, int]:
         result = self.client.chat(messages, max_tokens=self.max_new_tokens,
-                                  temperature=self.temperature, top_p=self.top_p, seed=seed)
+                                  temperature=self.temperature, top_p=self.top_p, seed=seed,
+                                  enable_thinking=self.enable_thinking)
         choice = result.choices[0]
+        self.last_thinking_tokens = choice.thinking_tokens
+        self.last_forced_close = choice.forced_close
         return choice.text.strip(), choice.generated_tokens, result.prompt_tokens
 
 
@@ -173,16 +193,21 @@ class RemoteGenerator:
     """
 
     def __init__(self, client: ModelClient, *, temperature: float = 0.8, top_p: float = 0.95,
-                 enable_thinking: bool = False) -> None:
+                 enable_thinking: bool | None = None) -> None:
         self.client = client
         self.temperature, self.top_p, self.enable_thinking = temperature, top_p, enable_thinking
         self.name = client.base_url
+        self.last_thinking_tokens = 0
+        self.last_forced_close = False
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
         result = self.client.chat(messages, max_tokens=max_new_tokens,
                                   temperature=self.temperature, top_p=self.top_p, seed=seed,
                                   enable_thinking=self.enable_thinking)
-        return result.choices[0].text
+        choice = result.choices[0]
+        self.last_thinking_tokens = choice.thinking_tokens
+        self.last_forced_close = choice.forced_close
+        return choice.text
 
 
 def api_key_from_env() -> str | None:

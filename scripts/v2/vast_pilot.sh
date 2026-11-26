@@ -19,7 +19,7 @@
 # Every run first: preflight (local, read-only), instance status (started only if stopped), the cost
 # estimate against PILOT_MAX_USD and PILOT_MAX_HOURS (refused if over), the two watchdogs (idle pause and
 # the budget guard), caffeinate for this Mac, the M5 <-> box tunnel (scripts/v2/tunnel_box.sh), repo sync,
-# setup once, and the original model staged with its sha256 checked.
+# setup once, and the original and configured GRPO init models staged with sha256 checks.
 #
 # Teardown: the keep-alive is released and the tunnel closed. The instance is PAUSED (stop, never destroy)
 # only when every selected stage passed; --keep-up never pauses. After a failure the watchdogs stop it.
@@ -85,6 +85,7 @@ BOX=/workspace/tiny-eyes-rl
 BOXRES=/workspace/results/$RUN
 VLLM_BOX=http://127.0.0.1:$PILOT_VLLM_PORT/v1
 VLLM_M5=http://127.0.0.1:$PILOT_M5_VLLM_PORT/v1
+PILOT_INIT_MODEL_DIR=${PILOT_INIT_MODEL_DIR:-/workspace/models/v2pilot-init}
 M5_PY=${M5_PY:-$REPO/runs/v2-smoke/venv/bin/python}
 LOCAL_RUN=$REPO/runs/$RUN
 RES=$REPO/results/v2/$RUN
@@ -232,6 +233,8 @@ if want pilot && ! want screen; then
   show "# pilot needs the curriculum manifest: $CURRICULUM (real run refuses if missing; run screen first or pass --curriculum)"
 fi
 show "# real run also writes $LOCAL_RUN/manifest.json (git HEAD, uncommitted count, config sha256)"
+show "# GRPO: enable_thinking=$PILOT_ENABLE_THINKING, thought_budget=$PILOT_MAX_NEW_TOKENS, action_tokens=$PILOT_ACTION_TOKENS, init=$PILOT_INIT_MODEL"
+[[ "$PILOT_INIT_MODEL_SHA256" =~ ^[a-f0-9]{64}$ ]] || die "PILOT_INIT_MODEL_SHA256 must be a 64-character sha256"
 [ "$DRY" = 1 ] || {
   got=$(shasum -a 256 "$REPO/runs/v2-smoke/hf/model.safetensors-00001-of-00001.safetensors" | cut -d' ' -f1)
   [ "$got" = "$PILOT_MODEL_SHA256" ] || die "local checkpoint hash mismatch"
@@ -369,8 +372,8 @@ if [ "$DRY" = 0 ]; then
       "${PILOT_OPTIMIZER_OFFLOAD:-True}" "${PILOT_USE_DYNAMIC_BSZ:-true}" "${PILOT_LOG_PROB_USE_DYNAMIC_BSZ:-true}"
     printf 'PILOT_PPO_MICRO_BATCH_PER_GPU=%q\nPILOT_PPO_MAX_TOKEN_LEN_PER_GPU=%q\nPILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=%q\n' \
       "${PILOT_PPO_MICRO_BATCH_PER_GPU:-1}" "${PILOT_PPO_MAX_TOKEN_LEN_PER_GPU:-8192}" "${PILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU:-8192}"
-    printf 'PILOT_MAX_PROMPT_LEN=%q\nPILOT_MAX_RESPONSE_LEN=%q\n' \
-      "${PILOT_MAX_PROMPT_LEN:-4096}" "${PILOT_MAX_RESPONSE_LEN:-4096}"
+    printf 'PILOT_MAX_PROMPT_LEN=%q\nPILOT_MAX_RESPONSE_LEN=%q\nPILOT_INIT_MODEL_DIR=%q\n' \
+      "${PILOT_MAX_PROMPT_LEN:-4096}" "${PILOT_MAX_RESPONSE_LEN:-4096}" "$PILOT_INIT_MODEL_DIR"
     [ -n "${TINY_EYES_V2_ENV_TOKEN:-}" ] && printf 'TINY_EYES_V2_ENV_TOKEN=%q\n' "$TINY_EYES_V2_ENV_TOKEN"
     while IFS= read -r kv; do [ -n "$kv" ] && printf '%s=%q\n' "${kv%%=*}" "${kv#*=}"; done <<< "$OVERRIDES"
   } > "$ENV_FILE"
@@ -390,6 +393,13 @@ if [ "$DRY" = 0 ]; then
   fi
 fi
 
+# The private step20 checkpoint is staged after the protected HF token is available on the box.
+INIT_MODEL_REPO=${PILOT_INIT_MODEL%@*}
+INIT_MODEL_REVISION=${PILOT_INIT_MODEL##*@}
+[ "$INIT_MODEL_REPO" != "$INIT_MODEL_REVISION" ] && [ -n "$INIT_MODEL_REPO" ] || die "PILOT_INIT_MODEL must be repo@revision"
+step "stage GRPO init checkpoint $PILOT_INIT_MODEL and verify model.safetensors sha256"
+rssh "test -s $TOKEN_FILE && mkdir -p $PILOT_INIT_MODEL_DIR && HF_TOKEN=\$(cat $TOKEN_FILE) PILOT_INIT_REPO='$INIT_MODEL_REPO' PILOT_INIT_REVISION='$INIT_MODEL_REVISION' /venv/main/bin/python -c 'import os; from huggingface_hub import snapshot_download as s; s(repo_id=os.environ[\"PILOT_INIT_REPO\"], revision=os.environ[\"PILOT_INIT_REVISION\"], local_dir=\"$PILOT_INIT_MODEL_DIR\", token=os.environ[\"HF_TOKEN\"])' && sha256sum $PILOT_INIT_MODEL_DIR/model.safetensors | cut -d' ' -f1 | grep -qx $PILOT_INIT_MODEL_SHA256 && echo init model sha256 ok"
+
 # ---------------------------------------------------------------------------------------------
 # stage_eval <label> <model dir on the box> : vLLM on the model, remote MiniWoB/WebShop,
 # optional Mac-side WebArena/day-to-day, then vLLM stopped. Results: results/v2/RUN/<label>/
@@ -404,7 +414,7 @@ stage_eval() {
     curl -sf -m 10 "$VLLM_M5/models" > /dev/null || die "M5 cannot reach box vLLM through $VLLM_M5 (tunnel down?)"
   fi
   local tasks; tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-test)
-  job_start "eval-$RUN-$label" "mkdir -p $BOXRES/$label && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose eval --model-url $VLLM_BOX --model-name $label --env-url $ENV_BOX_URL --tasks ${tasks//,/ } --seeds $seeds --group-size 1 --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --temperature 0 --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --output $BOXRES/$label/miniwob_test.jsonl"
+  job_start "eval-$RUN-$label" "mkdir -p $BOXRES/$label && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose eval --model-url $VLLM_BOX --model-name $label --env-url $ENV_BOX_URL --tasks ${tasks//,/ } --seeds $seeds --group-size 1 --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --temperature 0 --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --thinking $PILOT_ENABLE_THINKING --screenshot-policy initial+on_demand --output $BOXRES/$label/miniwob_test.jsonl"
   local rc; rc=$(job_wait "eval-$RUN-$label") || die "eval $label: box lost"
   [ "$rc" = 0 ] || die "MiniWoB test eval [$label] exited $rc (see /workspace/logs/eval-$RUN-$label.nohup)"
   pull_dir "$BOXRES/$label" "$RES/$label"
@@ -420,6 +430,7 @@ stage_eval() {
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
         --model-url "$VLLM_M5" --model-name "$label" --base http://127.0.0.1:3310 \
         --indices "$wshop_test" --samples 1 --temperature 0 --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
+        --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
         --out "results/v2/$RUN/$label/webshop_heldout.jsonl"
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 TINY_EYES_WA_RUN_ROOT="$RES/$label/webarena_eval" \
       "$M5_PY" scripts/v2/webarena_rollouts.py \
@@ -428,6 +439,7 @@ stage_eval() {
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/daytoday_bench.py \
       --model-url "$VLLM_M5" --model-name "$label" --split test --run-name "$label" \
       --out-dir "results/v2/$RUN/$label" --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
+      --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
       --screenshot-policy initial+on_demand
   rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end eval-$label" || true
@@ -464,7 +476,7 @@ if want screen; then
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin screen-$RUN"
   rssh "$BOX/scripts/v2/box_vllm.sh start /workspace/models/qwen3.5-0.8b-original base $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
   scr_tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-screen)
-  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name base --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
+  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name base --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --thinking $PILOT_ENABLE_THINKING --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
   rc=$(job_wait "screen-$RUN") || die "screen: box lost"
   [ "$rc" = 0 ] || { say "screen: MiniWoB screen exited $rc"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
   pull_dir "$BOXRES/screen" "$RES/screen"
@@ -473,6 +485,7 @@ if want screen; then
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
         --model-url "$VLLM_M5" --model-name base --base http://127.0.0.1:3311 \
         --split train --indices "$ws_train" --samples "$PILOT_SCREEN_WEBSHOP_SAMPLES" --temperature 0.8 \
+        --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
         --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/screen/webshop.jsonl"
   rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end screen-$RUN" || true

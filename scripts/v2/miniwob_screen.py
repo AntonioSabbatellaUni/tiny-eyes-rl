@@ -26,6 +26,7 @@ _repo = Path(__file__).resolve().parents[2] if len(Path(__file__).resolve().pare
 sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
 from tiny_eyes.train.v2_env import RemoteEnv
+from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
 from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, parse_observation_call,
                                  parse_reply, select_action, user_message)
@@ -265,7 +266,7 @@ def _browser_worker() -> None:
 
 
 def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
-                    temperature: float = 0.8):
+                    temperature: float = 0.8, enable_thinking: bool = False):
     """Sampler against the shared M5 model server (scripts/v2/model_server_up.sh), no torch here.
 
     Thin wrapper over tiny_eyes.v2_model_client: the same decode settings and the action seed
@@ -276,10 +277,11 @@ def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
 
     client = ModelClient(base_url, model=model_name, api_key=api_key_from_env())
 
-    def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int]:
+    def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int, int, bool]:
         choice = client.chat(messages, max_tokens=max_new_tokens, temperature=temperature, top_p=0.95,
-                             seed=seed, enable_thinking=False).choices[0]
-        return choice.text.strip(), choice.generated_tokens
+                             seed=seed, enable_thinking=enable_thinking).choices[0]
+        return (choice.text.strip(), choice.generated_tokens, choice.thinking_tokens,
+                choice.forced_close)
 
     return generate, client.served_model()
 
@@ -294,12 +296,14 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
          max_new_tokens: int, tasks: list[str], env_url: str | None = None,
          screenshot_policy: str = "initial+on_demand", model_url: str | None = None,
          model_name: str | None = None, worker_mode: str = "docker",
-         temperature: float = 0.8, concurrency: int = 1) -> None:
+         temperature: float = 0.8, concurrency: int = 1,
+         enable_thinking: bool = False) -> None:
     from PIL import Image
 
     if model_url:  # the shared model server: no torch on this host
         torch = None
-        generate, served_model = _http_generator(model_url, model_name, max_new_tokens, temperature)
+        generate, served_model = _http_generator(model_url, model_name, max_new_tokens, temperature,
+                                                 enable_thinking)
         generator_name = "model_server"
     else:
         import torch
@@ -311,15 +315,22 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         ).to("mps").eval()
         stop_ids = sorted({processor.tokenizer.convert_tokens_to_ids(t) for t in CHAT_STOP_TOKENS})
 
-        def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int]:
+        def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int, int, bool]:
             batch = processor.apply_chat_template(messages, tokenize=True, return_dict=True,
                                                   return_tensors="pt", add_generation_prompt=True,
-                                                  enable_thinking=False).to(model.device)
+                                                  enable_thinking=enable_thinking).to(model.device)
             with torch.inference_mode():
                 out = model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
                                      max_new_tokens=max_new_tokens, eos_token_id=stop_ids)
-            text = processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=True)
-            return text.strip(), int(out.shape[1] - batch.input_ids.shape[1])
+            text = processor.decode(out[0, batch.input_ids.shape[1]:],
+                                    skip_special_tokens=not enable_thinking)
+            generated_tokens = int(out.shape[1] - batch.input_ids.shape[1])
+            if enable_thinking:
+                thought = text.split("</think>", 1)[0].replace("<think>", "")
+                thought_tokens = len(processor.tokenizer(
+                    thought, add_special_tokens=False).input_ids)
+                return text.strip(), generated_tokens, thought_tokens, "</think>" not in text
+            return text.strip(), generated_tokens, 0, False
 
         served_model, generator_name = None, "local_hf"
 
@@ -346,7 +357,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                    "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
                    "temperature": temperature if model_url else 0.8, "top_p": 0.95,
                    "generator": generator_name, "served_model": served_model,
-                   "actions": [],
+                   "enable_thinking": enable_thinking,
+                   "actions": [], "thinking_token_counts": [],
+                   "forced_close_decisions": 0,
                    "screenshots": [], "start_time": time.time()}
         worker.stdin.write(json.dumps({"task": task, "seed": seed}) + "\n")
         worker.stdin.flush()
@@ -393,12 +406,17 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 torch.manual_seed(action_seed)
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
-            reply, ntokens = generate(messages, action_seed)
+            reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+            thinking, action_reply = split_thinking(reply, enable_thinking)
             parsed_action, dropped = select_action(
-                reply, "\n".join([obs["tree"], *tool_context]))
-            action = parsed_action if parsed_action is not None else reply.strip()
-            item = {"reply": reply, "action": action, "generated_tokens": ntokens,
+                action_reply, "\n".join([obs["tree"], *tool_context]))
+            action = parsed_action if parsed_action is not None else action_reply.strip()
+            item = {"reply": reply, "thinking": thinking, "action": action,
+                    "generated_tokens": ntokens,
+                    "thinking_tokens": thought_tokens, "forced_close": forced_close,
                     "dropped": dropped}
+            episode["thinking_token_counts"].append(thought_tokens)
+            episode["forced_close_decisions"] += int(forced_close)
             if parsed_action == "get_screenshot()":
                 item["kind"] = "screenshot_request"
                 episode["actions"].append(item)
@@ -508,7 +526,10 @@ def main() -> None:
     parser.add_argument("--group-size", type=int, default=8)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43])
     parser.add_argument("--max-steps", type=int, default=12)
-    parser.add_argument("--max-new-tokens", type=int, default=128)
+    parser.add_argument("--max-new-tokens", type=int, default=None)
+    parser.add_argument("--thinking", choices=["true", "false"],
+                        default=os.environ.get("PILOT_ENABLE_THINKING", "false").lower(),
+                        help="whether to enable Qwen thinking (default: PILOT_ENABLE_THINKING)")
     parser.add_argument("--tasks", nargs="+", default=[
         "browsergym/miniwob.click-button", "browsergym/miniwob.enter-text",
         "browsergym/miniwob.login-user", "browsergym/miniwob.form-sequence",
@@ -541,6 +562,10 @@ def main() -> None:
     parser.add_argument("--temperature", type=float, default=0.8,
                         help="sampling temperature for --model-url (eval uses 0: greedy)")
     args = parser.parse_args()
+    if args.max_new_tokens is None:
+        args.max_new_tokens = int(os.environ.get(
+            "PILOT_MAX_NEW_TOKENS", "512" if args.thinking == "true" else "128"))
+    args.enable_thinking = args.thinking == "true"
     if args.browser_worker:
         _browser_worker()
     elif not args.checkpoint and not args.model_url:
@@ -558,7 +583,8 @@ def main() -> None:
              args.max_steps, args.max_new_tokens, args.tasks, env_url=args.env_url,
              model_url=args.model_url, model_name=args.model_name,
              screenshot_policy=args.screenshot_policy, worker_mode=args.worker,
-             temperature=args.temperature, concurrency=args.concurrency)
+             temperature=args.temperature, concurrency=args.concurrency,
+             enable_thinking=args.enable_thinking)
 
 
 if __name__ == "__main__":

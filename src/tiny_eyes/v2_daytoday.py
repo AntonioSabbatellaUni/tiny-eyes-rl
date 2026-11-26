@@ -134,19 +134,28 @@ class AnswerCapture:
     reply. ``inner`` may expose ``last_prompt_tokens`` / ``last_user_tokens`` (set per call).
     """
 
-    def __init__(self, inner):
+    def __init__(self, inner, *, enable_thinking: bool = False):
         self.inner = inner
+        self.enable_thinking = enable_thinking
         self.answer: str | None = None
         self.replies: list[str] = []
         self.prompt_tokens: list[int] = []
         self.user_tokens: list[int] = []
+        self.thinking_tokens: list[int] = []
+        self.forced_close_decisions = 0
 
     def generate(self, messages, *, max_new_tokens: int, seed: int) -> str:
         raw = self.inner.generate(messages, max_new_tokens=max_new_tokens, seed=seed)
+        thought_tokens = int(getattr(self.inner, "last_thinking_tokens", 0))
+        forced_close = bool(getattr(self.inner, "last_forced_close", False))
+        self.thinking_tokens.append(thought_tokens)
+        self.forced_close_decisions += int(forced_close)
+        self.last_thinking_tokens = thought_tokens
+        self.last_forced_close = forced_close
         if hasattr(self.inner, "last_prompt_tokens"):
             self.prompt_tokens.append(self.inner.last_prompt_tokens)
             self.user_tokens.append(self.inner.last_user_tokens)
-        _, reply = split_thinking(raw)
+        _, reply = split_thinking(raw, self.enable_thinking)
         self.replies.append(reply[:400])
         answer = final_answer(reply)
         if answer is not None:

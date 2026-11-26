@@ -47,8 +47,8 @@ Shared (`configs/v2/pilot.env`, sourced by the GPU-box launcher and the Mac laun
 | HF export | merged from each native checkpoint | step 0 = the original HF checkpoint, sha256-checked |
 | Validation | greedy, step 0 (before training), 10, 20 | `test_freq=10`, `val_before_train=True` |
 | Sampling | temperature 0.8, top_p 0.95 | eval greedy |
-| Context | prompt ≤ 4096, response ≤ 12288 (≈16k sequence) | 12 turns × (128 generated + observation) |
-| Thinking | **disabled**, 128 tokens per decision | see open decision §8.1 |
+| Context | prompt ≤ 4096, response ≤ 10240 (≈14.3k sequence) | 6 turns × (512 thought + 48 action + observation) |
+| Thinking | enabled, 512 thought tokens + 48 action tokens per decision | v1 budget forcing; forced `</think>` has mask 0 |
 | Optimizer offload | on | v1 lesson: CUDA OOM in log-prob/entropy without it |
 | Rollout logprobs | on (`calculate_log_probs=True`) | v1 had it off; check in the G7 smoke, §8.2 |
 | Budget guard | 8 h hard stop (watchdog) | worst-case exposure ≈ $4 at $0.49/h |
@@ -290,7 +290,9 @@ Report per checkpoint: train and validation score per environment, screenshot re
 ## 8. Open risks and decisions
 
 **Decisions for the owner**
-1. **Thinking.** The pilot disables thinking and uses 128 tokens per decision, as the local screen did. SPEC §10 suggests a 512 reference budget "if compatible with the tool protocol". Enabling it roughly quadruples the response budget and the memory in §5. Not decided here.
+1. **Thinking.** `PILOT_ENABLE_THINKING` defaults to true for v2pilot3. The v2 loop reuses v1's 512-token thought budget, forced-close mask, and separate 48-token action segment; `PILOT_ENABLE_THINKING=false` keeps the legacy action-only path. The 10,240 response cap is estimated at ~37 GB for a 14.3k prompt+response sequence on the 46 GB L40, interpolated from v2pilot2 (8k/23 GB) and v2pilot1 (16k/41 GB); static micro-batch 1 is retained.
+
+With thinking enabled, Qwen3.5 opens each generated assistant turn with `<think>\n` and re-renders earlier assistant turns with their thought blocks. veRL Continuous Token appends sampled token IDs as generated and suffix-merges later environment context; the loop retains the complete thought/action message so the training response remains the exact token stream, even if rendered history differs.
 2. **GPU choice** (§6.1): 48 GB A6000 for the first run, recommended.
 3. **Remote pool or local workers on the box.** Remote avoids the per-trajectory Chromium and the pids cap. Local is simpler but capped at 4 envs (`TINY_EYES_V2_MAX_LOCAL_ENVS`). The 2019 Mac pool has to be up and tunnelled. Both need approval for use of that machine (SPEC §0, "don't stop others' jobs").
 

@@ -31,6 +31,7 @@ import base64
 import binascii
 import hmac
 import json
+import os
 import queue
 import re
 import sys
@@ -49,6 +50,7 @@ DEFAULT_PORT = 8100
 MAX_BODY_BYTES = 32 * 1024 * 1024
 MAX_STOP_STRINGS = 4
 MAX_N = 8
+ACTION_TOKENS = 48
 _DATA_URI = re.compile(r"^data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$")
 
 
@@ -78,6 +80,8 @@ class Completion:
     finish_reason: str
     generated_tokens: int
     prompt_tokens: int
+    thinking_tokens: int = 0
+    forced_close: bool = False
 
 
 def default_served_name(checkpoint: str) -> str:
@@ -155,10 +159,15 @@ def parse_chat_request(body: Any, *, max_tokens_cap: int) -> ChatRequest:
     kwargs = body.get("chat_template_kwargs") or {}
     if not isinstance(kwargs, dict):
         raise RequestError("chat_template_kwargs must be an object")
-    thinking = body.get("enable_thinking", kwargs.get("enable_thinking", False))
+    env_thinking = os.environ.get("PILOT_ENABLE_THINKING", "false").lower() in {
+        "1", "true", "yes"
+    }
+    thinking = body.get("enable_thinking", kwargs.get("enable_thinking", env_thinking))
     if not isinstance(thinking, bool):
         raise RequestError("enable_thinking must be a boolean")
-    max_tokens = _number(body, "max_tokens", 128, int, 1, max_tokens_cap)
+    default_tokens = min(int(os.environ.get(
+        "PILOT_MAX_NEW_TOKENS", "512" if thinking else "128")), max_tokens_cap)
+    max_tokens = _number(body, "max_tokens", default_tokens, int, 1, max_tokens_cap)
     return ChatRequest(
         messages=_parse_messages(body.get("messages")),
         max_tokens=max_tokens,
@@ -212,12 +221,23 @@ class HFEngine:
             add_generation_prompt=True, enable_thinking=req.enable_thinking,
         ).to(self.model.device)
         prompt_tokens = int(batch.input_ids.shape[1])
+        if req.enable_thinking:
+            return [self._generate_thinking(batch, req, prompt_tokens,
+                                            None if req.seed is None else req.seed + i)
+                    for i in range(req.n)]
         if req.seed is not None:
-            self.torch.manual_seed(req.seed)
-            if self.device == "mps":
-                self.torch.mps.manual_seed(req.seed)
-        gen = {"max_new_tokens": req.max_tokens, "eos_token_id": sorted(self.stop_ids),
-               "num_return_sequences": req.n}
+            self._seed(req.seed)
+        out = self._generate(batch, req.max_tokens, req, self.stop_ids, req.n)
+        return [self._finish(row[prompt_tokens:].tolist(), req.stop, prompt_tokens) for row in out]
+
+    def _seed(self, seed: int) -> None:
+        self.torch.manual_seed(seed)
+        if self.device == "mps":
+            self.torch.mps.manual_seed(seed)
+
+    def _generate(self, batch, max_tokens: int, req: ChatRequest, stop_ids, n: int = 1):
+        gen = {"max_new_tokens": max_tokens, "eos_token_id": sorted(set(stop_ids)),
+               "num_return_sequences": n}
         if req.temperature > 0:
             gen.update(do_sample=True, temperature=req.temperature, top_p=req.top_p)
         else:
@@ -225,8 +245,46 @@ class HFEngine:
         if req.stop:
             gen.update(stop_strings=req.stop, tokenizer=self.tokenizer)
         with self.torch.inference_mode():
-            out = self.model.generate(**batch, **gen)
-        return [self._finish(row[prompt_tokens:].tolist(), req.stop, prompt_tokens) for row in out]
+            return self.model.generate(**batch, **gen)
+
+    def _generate_thinking(self, batch, req: ChatRequest, prompt_tokens: int,
+                           seed: int | None) -> Completion:
+        think_end = self.tokenizer.encode("</think>", add_special_tokens=False)
+        newline = self.tokenizer.encode("\n\n", add_special_tokens=False)
+        if len(think_end) != 1:
+            raise RuntimeError("Qwen3.5 </think> must be a single token for budget forcing")
+        if seed is not None:
+            self._seed(seed)
+        thought_out = self._generate(batch, req.max_tokens, req,
+                                     [*self.stop_ids, think_end[0]])[0]
+        thought_ids = thought_out[prompt_tokens:].tolist()
+        natural = thought_ids[-len(think_end):] == think_end
+        if not natural and 0 < len(thought_ids) < req.max_tokens \
+                and thought_ids[-1] not in self.stop_ids:
+            thought_ids += think_end
+            natural = True  # some backends consume the matched stop token
+        elif not natural:
+            while thought_ids and thought_ids[-1] in self.stop_ids:
+                thought_ids.pop()
+        thinking_tokens = max(0, len(thought_ids) - (len(think_end) if natural else 0))
+        forced_close = not natural
+        if forced_close:
+            thought_ids += think_end
+        extension = self.torch.tensor([thought_ids + newline], device=batch.input_ids.device,
+                                      dtype=batch.input_ids.dtype)
+        continued = dict(batch)
+        continued["input_ids"] = self.torch.cat((batch.input_ids, extension), dim=1)
+        continued["attention_mask"] = self.torch.ones_like(continued["input_ids"])
+        action_out = self._generate(continued, ACTION_TOKENS, req, self.stop_ids)[0]
+        action_ids = action_out[continued["input_ids"].shape[1]:].tolist()
+        text = self.tokenizer.decode(thought_ids + newline + action_ids, skip_special_tokens=False)
+        for stop in req.stop:
+            text = text.split(stop, 1)[0]
+        finish_reason = "stop" if action_ids and action_ids[-1] in self.stop_ids else "length"
+        return Completion(text=text.strip(), finish_reason=finish_reason,
+                          generated_tokens=len(thought_out[prompt_tokens:]) + len(action_ids),
+                          prompt_tokens=prompt_tokens, thinking_tokens=thinking_tokens,
+                          forced_close=forced_close)
 
     def _finish(self, ids: list[int], stop_strings: list[str], prompt_tokens: int) -> Completion:
         cut, finish, counted = len(ids), "length", len(ids)
@@ -313,32 +371,79 @@ class MLXEngine:
                 for index in range(req.n)]
 
     def _sample(self, prompt: str, images, req: ChatRequest, seed: int | None) -> Completion:
-        from mlx_vlm import stream_generate
 
         if seed is not None:
             self.mx.random.seed(seed)
-        kwargs: dict[str, Any] = {"max_tokens": req.max_tokens, "eos_tokens": self.stop_ids,
+        if req.enable_thinking:
+            think_end = self.tokenizer.encode("</think>", add_special_tokens=False)
+            newline = self.tokenizer.encode("\n\n", add_special_tokens=False)
+            if len(think_end) != 1:
+                raise RuntimeError("Qwen3.5 </think> must be a single token for budget forcing")
+            thought = self._stream(prompt, images, req, req.max_tokens,
+                                   [*self.stop_ids, think_end[0]])
+            thought_ids = list(thought.token_ids or [])
+            natural = thought_ids[-len(think_end):] == think_end
+            if not natural and 0 < len(thought_ids) < req.max_tokens \
+                    and thought_ids[-1] not in self.stop_ids:
+                thought_ids += think_end  # mlx-vlm may consume its matched stop token
+                natural = True
+            elif not natural:
+                while thought_ids and thought_ids[-1] in self.stop_ids:
+                    thought_ids.pop()
+            thinking_tokens = max(0, len(thought_ids) - (len(think_end) if natural else 0))
+            forced_close = not natural
+            close_ids = thought_ids[-len(think_end):] if natural else think_end
+            content_ids = thought_ids[:-len(think_end)] if natural else thought_ids
+            thought_text = self.tokenizer.decode(content_ids, skip_special_tokens=False)
+            close_text = self.tokenizer.decode(close_ids, skip_special_tokens=False)
+            separator = self.tokenizer.decode(newline, skip_special_tokens=False)
+            action = self._stream(prompt + thought_text + close_text + separator, images, req,
+                                  ACTION_TOKENS, self.stop_ids)
+            action_ids = list(action.token_ids or [])
+            action_content = action_ids
+            while action_content and action_content[-1] in self.stop_ids:
+                action_content.pop()
+            action_text = self.tokenizer.decode(action_content, skip_special_tokens=False)
+            for stop in req.stop:
+                action_text = action_text.split(stop, 1)[0]
+            return Completion(text=f"{thought_text}{close_text}{separator}{action_text}".strip(),
+                              finish_reason=action.finish_reason or "length",
+                              generated_tokens=len(thought_ids) + len(action_ids),
+                              prompt_tokens=thought.prompt_tokens,
+                              thinking_tokens=thinking_tokens, forced_close=forced_close)
+
+        result = self._stream(prompt, images, req, req.max_tokens, self.stop_ids)
+        ids = list(result.token_ids or [])
+        while ids and ids[-1] in self.stop_ids:
+            ids.pop()
+        text = self.tokenizer.decode(ids, skip_special_tokens=False)
+        for stop in [*CHAT_STOP_TOKENS, *req.stop]:
+            text = text.split(stop, 1)[0]
+        return Completion(text=text.strip(), finish_reason=result.finish_reason or "length",
+                          generated_tokens=result.generation_tokens,
+                          prompt_tokens=result.prompt_tokens)
+
+    def _stream(self, prompt: str, images, req: ChatRequest, max_tokens: int,
+                eos_tokens: list[int]):
+        from mlx_vlm import stream_generate
+
+        kwargs: dict[str, Any] = {"max_tokens": max_tokens,
                                   "enable_thinking": req.enable_thinking,
                                   "temperature": req.temperature}
         if req.temperature > 0:
             kwargs["top_p"] = req.top_p
-        stops = [*CHAT_STOP_TOKENS, *req.stop]
-        pieces: list[str] = []
-        generated, prompt_tokens, finish = 0, 0, "length"
-        for result in stream_generate(self.model, self.processor, prompt, image=images, **kwargs):
-            pieces.append(result.text)
-            generated, prompt_tokens = result.generation_tokens, result.prompt_tokens
-            if result.finish_reason:
-                finish = result.finish_reason
-            text = "".join(pieces)
-            if any(stop in text for stop in stops):
-                break
-        text = "".join(pieces)
-        cut = min((text.find(stop) for stop in stops if stop in text), default=-1)
-        if cut >= 0:
-            text, finish = text[:cut], "stop"
-        return Completion(text=text.strip(), finish_reason="stop" if finish == "stop" else "length",
-                          generated_tokens=generated, prompt_tokens=prompt_tokens)
+        last = None
+        criteria = self.tokenizer.stopping_criteria
+        previous = list(criteria.eos_token_ids)
+        criteria.reset(eos_tokens)
+        try:
+            for result in stream_generate(self.model, self.processor, prompt, image=images, **kwargs):
+                last = result
+        finally:
+            criteria.reset(previous)
+        if last is None:
+            raise RuntimeError("mlx-vlm returned no generation result")
+        return last
 
 
 class _Job:
@@ -481,7 +586,9 @@ def make_handler(state: ServerState):
                 "created": int(time.time()), "model": state.served_name,
                 "choices": [{"index": i, "message": {"role": "assistant", "content": c.text},
                              "finish_reason": c.finish_reason,
-                             "generated_tokens": c.generated_tokens}
+                             "generated_tokens": c.generated_tokens,
+                             "thinking_tokens": c.thinking_tokens,
+                             "forced_close": c.forced_close}
                             for i, c in enumerate(completions)],
                 "usage": {"prompt_tokens": completions[0].prompt_tokens,
                           "completion_tokens": usage_completion,

@@ -29,6 +29,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <label>URL<input name="url" type="url" value="https://example.com" required></label>
 <label>Goal<input name="goal" value="open the More information link" required></label>
 <label>Model<select name="model" id="model"></select></label>
+<label>Thinking<input name="enable_thinking" type="checkbox" value="true" checked></label>
 <label>Max steps<input name="max_steps" type="number" min="1" max="50" value="12"></label>
 <button type="submit" id="start">Start</button><button type="button" id="stop" disabled>Stop</button>
 </form>
@@ -74,7 +75,7 @@ function update(d){
 function details(title,text){const d=node('details');d.append(node('summary',title),node('pre',text));return d}
 form.onsubmit=e=>{e.preventDefault();runId=(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)).slice(0,60);
   log.replaceChildren();for(const k of Object.keys(cards))delete cards[k];outcome.textContent='';
-  const q=new URLSearchParams(new FormData(form));q.set('id',runId);
+  const q=new URLSearchParams(new FormData(form));q.set('enable_thinking',form.elements.enable_thinking.checked?'true':'false');q.set('id',runId);
   start.disabled=true;stop.disabled=false;for(const el of form.querySelectorAll('input,select'))el.disabled=true;
   notice.textContent='Starting…';
   source=new EventSource('/api/run?'+q);

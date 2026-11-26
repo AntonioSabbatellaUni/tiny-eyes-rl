@@ -2,8 +2,10 @@
 # prompt and any screenshot request is rejected as an invalid action (no image reaches the model).
 - name: tiny_eyes_v2
   _target_: tiny_eyes.train.v2_agent_loop.TinyEyesV2AgentLoop
-  max_turns: 12
-  max_new_tokens: 128
+  max_turns: ${oc.env:PILOT_MAX_TURNS,12}
+  max_new_tokens: ${oc.env:PILOT_MAX_NEW_TOKENS,128}
+  action_tokens: ${oc.env:PILOT_ACTION_TOKENS,48}
+  enable_thinking: ${oc.env:PILOT_ENABLE_THINKING,false}
   max_screenshots: 0
   screenshot_policy: none
   task: browsergym/miniwob.click-button

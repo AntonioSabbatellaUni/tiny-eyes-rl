@@ -36,7 +36,9 @@ def test_agent_loop_variants_declare_the_intended_screenshot_contract():
     for cfg in (axtree, mm):
         assert cfg["name"] == "tiny_eyes_v2"
         assert cfg["_target_"] == "tiny_eyes.train.v2_agent_loop.TinyEyesV2AgentLoop"
-        assert cfg["max_new_tokens"] == 128 and cfg["max_turns"] == 12
+        assert cfg["max_new_tokens"] == "${oc.env:PILOT_MAX_NEW_TOKENS,128}"
+        assert cfg["max_turns"] == "${oc.env:PILOT_MAX_TURNS,12}"
+        assert cfg["enable_thinking"] == "${oc.env:PILOT_ENABLE_THINKING,false}"
     assert axtree["screenshot_policy"] == "none" and axtree["max_screenshots"] == 0
     # owner decision 24/11 evening: one initial screenshot, then on demand; 4 in total (SPEC §4.3)
     assert mm["screenshot_policy"] == "initial+on_demand" and mm["max_screenshots"] == 4
@@ -49,6 +51,11 @@ def test_pilot_settings_match_the_owner_spec():
     assert len(env["PILOT_MODEL_SHA256"]) == 64
     assert env["PILOT_PROMPTS_PER_UPDATE"] == "4" and env["PILOT_ROLLOUTS_PER_PROMPT"] == "8"
     assert env["PILOT_MINI_BATCH_PROMPTS"] == env["PILOT_PROMPTS_PER_UPDATE"]  # one step per update
+    assert env["PILOT_ENABLE_THINKING"] == "true"
+    assert env["PILOT_MAX_NEW_TOKENS"] == "512" and env["PILOT_ACTION_TOKENS"] == "48"
+    assert env["PILOT_MAX_TURNS"] == "6" and env["PILOT_MAX_RESPONSE_LEN"] == "10240"
+    assert env["PILOT_INIT_MODEL"] == "Antonyo/tiny-eyes-v2-v2pilot2@step20"
+    assert len(env["PILOT_INIT_MODEL_SHA256"]) == 64
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
     assert env["PILOT_SAVE_EVERY"] == "5" and env["PILOT_EVAL_EVERY"] == "10"
     assert env["PILOT_OPTIMIZER_OFFLOAD"] == "True"                 # v1 OOM lesson; confirmed again 24/11 (entropy OOM at step 5 on L40 without it)
@@ -78,7 +85,8 @@ def test_run_grpo_pilot_prints_the_intended_overrides_for_both_variants():
     for variant, cfg in (("axtree", "agent_loop_v2_axtree.yaml"), ("mm", "agent_loop_v2_mm.yaml")):
         out = subprocess.run(
             ["bash", str(SCRIPTS / "run_grpo_pilot.sh"), variant, "t-run"],
-            env={**os.environ, "PRINT_ONLY": "1", "REPO": str(ROOT), "NCPU": "16"},
+            env={**os.environ, "PRINT_ONLY": "1", "REPO": str(ROOT), "NCPU": "16",
+                 "PILOT_INIT_MODEL_DIR": "/workspace/models/v2pilot-init"},
             capture_output=True, text=True, check=True).stdout
         for needle in (cfg, "algorithm.adv_estimator=grpo", "data.train_batch_size=4",
                        "actor_rollout_ref.rollout.n=8", "trainer.total_training_steps=20",
@@ -86,7 +94,8 @@ def test_run_grpo_pilot_prints_the_intended_overrides_for_both_variants():
                        "fsdp_config.optimizer_offload=True", "calculate_log_probs=True",
                        "use_kl_loss=False", "default_agent_loop=tiny_eyes_v2", "ray_init.num_cpus=13"):
             assert needle in out, needle
-        assert "enable_thinking=False" in out
+        assert "+data.apply_chat_template_kwargs.enable_thinking=true" in out
+        assert "actor_rollout_ref.model.path=/workspace/models/v2pilot-init" in out
         other = "agent_loop_v2_mm.yaml" if variant == "axtree" else "agent_loop_v2_axtree.yaml"
         assert other not in out
 
@@ -129,11 +138,14 @@ def test_launcher_dry_run_prints_every_step_and_touches_nothing(tmp_path):
     assert proc.returncode == 0, out
     assert "FAKEKEY" not in out                                 # the key is never printed
     assert "FAKETOKEN" not in out                               # neither is the env-pool token
-    for n in range(1, 12):
+    for n in range(1, 13):
         assert f"== [{n}] " in out, n
     assert "dry-run complete" in out
     assert "PUT https://console.vast.ai/api/v0/instances/424242/" in out
     assert "HARD_STOP_HOURS=8" in out
+    assert "enable_thinking=true" in out
+    assert "thought_budget=512" in out and "init=Antonyo/tiny-eyes-v2-v2pilot2@step20" in out
+    assert "sha256sum /workspace/models/v2pilot-init/model.safetensors" in out
     assert "TINY_EYES_V2_ENV_URL" in out and "never printed" in out
     assert "v1 template build" in out and "0.23.1rc" in out
     assert not calls.exists(), calls.read_text() if calls.exists() else ""  # no curl/ssh/rsync ran

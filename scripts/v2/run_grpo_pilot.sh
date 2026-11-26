@@ -19,13 +19,14 @@ case "$VARIANT" in
   mm)     AGENT_CFG="$REPO/configs/agent_loop_v2_mm.yaml" ;;
   *) echo "unknown variant: $VARIANT (axtree|mm)" >&2; exit 2 ;;
 esac
-MODEL=${MODEL:-/workspace/models/qwen3.5-0.8b-original}
+MODEL=${MODEL:-${PILOT_INIT_MODEL_DIR:-/workspace/models/qwen3.5-0.8b-original}}
 DATA=${DATA:-/workspace/data/v2}
 CKPT=${CKPT:-/workspace/ckpt}
 LOGS=${LOGS:-/workspace/logs}
 NCPU=${NCPU:-$(nproc --all 2>/dev/null || getconf _NPROCESSORS_ONLN)}
 
 export TINY_EYES_V2_MAX_LOCAL_ENVS=$PILOT_MAX_LOCAL_ENVS TINY_EYES_V2_MAX_TURNS=$PILOT_MAX_TURNS
+export PILOT_ENABLE_THINKING PILOT_MAX_NEW_TOKENS PILOT_ACTION_TOKENS
 export TINY_EYES_V2_ENV_PYTHON=${TINY_EYES_V2_ENV_PYTHON:-/venv/env/bin/python}
 export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export RAY_ADDRESS=local OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
@@ -36,7 +37,7 @@ ARGS=(
   data.train_files="$DATA/train.parquet" data.val_files="$DATA/val.parquet"
   data.train_batch_size="$PILOT_PROMPTS_PER_UPDATE"
   data.max_prompt_length="$PILOT_MAX_PROMPT_LEN" data.max_response_length="$PILOT_MAX_RESPONSE_LEN"
-  +data.apply_chat_template_kwargs.enable_thinking=False
+  +data.apply_chat_template_kwargs.enable_thinking="$PILOT_ENABLE_THINKING"
   data.return_raw_chat=True data.filter_overlong_prompts=False
   data.dataloader_num_workers=1 reward.num_workers=1
   actor_rollout_ref.model.path="$MODEL"

@@ -97,6 +97,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         self.response_length = int(self.rollout_config.response_length)
         self.max_turns = int(kwargs.get("max_turns", os.getenv("TINY_EYES_V2_MAX_TURNS", "12")))
         self.max_new_tokens = int(kwargs.get("max_new_tokens", 128))
+        self.action_tokens = int(kwargs.get("action_tokens", 48))
+        thinking = kwargs.get("enable_thinking", os.getenv("PILOT_ENABLE_THINKING", "false"))
+        self.enable_thinking = str(thinking).lower() in {"1", "true", "yes"}
         self.max_screenshots = int(kwargs.get("max_screenshots", 1))
         self.screenshot_policy = kwargs.get("screenshot_policy", "on_demand")
         if resolve_policy(self.screenshot_policy) == "initial+on_demand" and self.max_screenshots < 1:
@@ -118,6 +121,19 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         st.prompt_ids = merged.token_ids
         if logprobs is not None:
             st.response_logprobs = logprobs
+
+    @staticmethod
+    def _append_tokens(st: _Traj, ids: list[int], mask: int) -> None:
+        st.prompt_ids.extend(ids)
+        st.response_mask.extend([mask] * len(ids))
+        if st.response_logprobs:
+            st.response_logprobs.extend([0.0] * len(ids))
+
+    def _append_context_tokens(self, st: _Traj, ids: list[int]) -> None:
+        self._append_tokens(st, ids, 0)
+
+    def _append_sampled_tokens(self, st: _Traj, ids: list[int]) -> None:
+        self._append_tokens(st, ids, 1)
 
     async def _merge_context(self, st: _Traj, previous: list[dict]) -> bool:
         """Add the messages appended since `previous`. False (state reverted) on overflow."""
@@ -173,6 +189,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         invalid_actions = 0
         screenshot_requests = 0
         screenshots_delivered = 0
+        thinking_tokens = 0
+        forced_closes = 0
+        decisions = 0
         actions: list[dict] = []
         extra: dict = {}
         try:
@@ -192,19 +211,20 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             st.prompt_ids = await self.ct_build_initial_tokens(
                 st.messages, images=st.image_data or None
             )
-            im_end_id = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
+            think_end_ids = self.tokenizer.encode("</think>")
+            newline_ids = self.tokenizer.encode("\n\n")
+            if self.enable_thinking and len(think_end_ids) != 1:
+                raise ValueError("Qwen3.5 </think> must be a single token for budget forcing")
+            im_end_ids = self.tokenizer.encode("<|im_end|>")
+            eos_ids = set(im_end_ids + self.tokenizer.encode("<|endoftext|>"))
+            im_end_id = im_end_ids[-1]
 
             tool_context: list[str] = []  # tool outputs since the current observation
-            for turn in range(self.max_turns):
-                budget = min(self.max_new_tokens, self.response_length - len(st.response_mask))
-                if budget <= 0:
-                    break
-                params = {
-                    **sampling_params,
-                    "max_tokens": budget,
-                    "stop_token_ids": list(set((sampling_params.get("stop_token_ids") or [])
-                                                + [im_end_id])),
-                }
+
+            async def sample(max_tokens: int, stop_ids: list[int]):
+                params = {**sampling_params, "max_tokens": max_tokens,
+                          "stop_token_ids": list(set(
+                              (sampling_params.get("stop_token_ids") or []) + stop_ids))}
                 generated = await self.server_manager.generate(
                     request_id=request_id, prompt_ids=st.prompt_ids, sampling_params=params,
                     image_data=st.image_data or None,
@@ -216,8 +236,58 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         value = max(value, extra[key])
                     extra[key] = value
                 await self._merge_assistant(st, generated)
-                reply = self.tokenizer.decode(generated.token_ids, skip_special_tokens=True).strip()
-                st.messages.append({"role": "assistant", "content": reply})
+                return generated
+
+            for turn in range(self.max_turns):
+                reserved = ((self.max_new_tokens + self.action_tokens + len(think_end_ids)
+                             + len(newline_ids) + len(im_end_ids)) if self.enable_thinking
+                            else self.max_new_tokens + len(im_end_ids))
+                remaining = self.response_length - len(st.response_mask)
+                if ((self.enable_thinking and remaining < reserved)
+                        or (not self.enable_thinking and remaining <= 0)):
+                    break
+                decisions += 1
+                assistant_ids: list[int] = []
+                if self.enable_thinking:
+                    thought = await sample(self.max_new_tokens, think_end_ids + list(eos_ids))
+                    thought_ids = list(thought.token_ids)
+                    natural = thought_ids[-len(think_end_ids):] == think_end_ids
+                    if not natural and 0 < len(thought_ids) < self.max_new_tokens \
+                            and thought_ids[-1] not in eos_ids:
+                        self._append_sampled_tokens(st, think_end_ids)
+                        thought_ids += think_end_ids
+                        natural = True  # some backends consume the matched stop token
+                    elif not natural:
+                        while thought_ids and thought_ids[-1] in eos_ids:
+                            thought_ids.pop()
+                        trim = len(thought.token_ids) - len(thought_ids)
+                        if trim:
+                            st.prompt_ids = st.prompt_ids[:-trim]
+                            st.response_mask = st.response_mask[:-trim]
+                            if st.response_logprobs:
+                                st.response_logprobs = st.response_logprobs[:-trim]
+                        self._append_context_tokens(st, think_end_ids)
+                        thought_ids += think_end_ids
+                        forced_closes += 1
+                    thinking_tokens += max(0, len(thought_ids) - len(think_end_ids))
+                    assistant_ids.extend(thought_ids)
+                    self._append_context_tokens(st, newline_ids)
+                    assistant_ids.extend(newline_ids)
+                    action = await sample(self.action_tokens, [im_end_id])
+                else:
+                    action = await sample(min(self.max_new_tokens, remaining), [im_end_id])
+                action_ids = list(action.token_ids)
+                action_content_ids = list(action_ids)
+                while action_content_ids and action_content_ids[-1] in eos_ids:
+                    action_content_ids.pop()
+                assistant_ids.extend(action_content_ids)
+                if action_ids[-len(im_end_ids):] != im_end_ids:
+                    self._append_context_tokens(st, im_end_ids)
+                reply = self.tokenizer.decode(action_ids, skip_special_tokens=True).strip()
+                full_reply = self.tokenizer.decode(assistant_ids, skip_special_tokens=False)
+                # Keep generated IDs in the trajectory as sampled. veRL CT appends those IDs,
+                # then suffix-diffs this message history; Qwen3.5 may re-render old <think> blocks.
+                st.messages.append({"role": "assistant", "content": full_reply})
                 previous = list(st.messages)
                 tree = "\n".join([obs.get("tree", ""), *tool_context])
 
@@ -335,7 +405,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 multi_modal_data={"images": st.image_data} if st.image_data else {},
                 num_turns=len(actions) * 2 + 1,
                 reward_score=reward,
-                metrics={},
+                metrics={"thinking_tokens": float(thinking_tokens),
+                         "thinking_tokens_per_decision": thinking_tokens / max(1, decisions),
+                         "truncated_thinking_decisions": float(forced_closes),
+                         "forced_close_share": forced_closes / max(1, decisions)},
                 extra_fields={**extra, "task": task, "seed": seed, "actions": actions,
                               "invalid_actions": invalid_actions,
                               "screenshot_policy": policy,

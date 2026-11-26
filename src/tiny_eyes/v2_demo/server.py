@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import queue
 import re
 import threading
@@ -42,27 +43,28 @@ class ModelRegistry:
 
     def __init__(self, specs: dict[str, str], *, device: str = "auto", enable_thinking=False):
         self.specs, self.device, self.enable_thinking = specs, device, enable_thinking
-        self._name, self._generator = None, None
+        self._name, self._thinking, self._generator = None, None, None
         self._lock = threading.Lock()
 
     def kinds(self) -> list[dict[str, str]]:
         return [{"name": name, "kind": "endpoint" if target.startswith(("http://", "https://"))
                  else "local"} for name, target in self.specs.items()]
 
-    def get(self, name: str):
+    def get(self, name: str, enable_thinking: bool | None = None):
         if name not in self.specs:
             raise ValueError("Unknown model")
+        thinking = self.enable_thinking if enable_thinking is None else enable_thinking
         with self._lock:
-            if self._name != name:
+            if self._name != name or self._thinking != thinking:
                 self._generator = None  # release the previous checkpoint before loading
                 target = self.specs[name]
                 if target.startswith(("http://", "https://")):
                     self._generator = OpenAIGenerator(target, name,
-                                                      enable_thinking=self.enable_thinking)
+                                                      enable_thinking=thinking)
                 else:
                     self._generator = HFGenerator(target, device=self.device,
-                                                  enable_thinking=self.enable_thinking)
-                self._name = name
+                                                  enable_thinking=thinking)
+                self._name, self._thinking = name, thinking
             return self._generator
 
 
@@ -83,9 +85,17 @@ def episode_config(params: dict[str, str], models: ModelRegistry) -> EpisodeConf
     if model not in models.specs:
         raise ValueError("Unknown model")
     max_steps = int(params.get("max_steps") or 12)
+    thinking = params.get("enable_thinking")
+    if thinking is not None and thinking.lower() not in {"true", "false"}:
+        raise ValueError("enable_thinking must be true or false")
+    enable_thinking = (thinking.lower() == "true" if thinking is not None
+                       else models.enable_thinking)
+    max_new_tokens = int(params.get("max_new_tokens") or os.environ.get(
+        "PILOT_MAX_NEW_TOKENS", "512" if enable_thinking else "128"))
     return EpisodeConfig(url=params.get("url", ""), goal=params.get("goal", "").strip(),
                          run_id=params.get("id", ""), model=model, max_steps=max_steps,
-                         seed=int(params.get("seed") or 0))
+                         max_new_tokens=max_new_tokens, seed=int(params.get("seed") or 0),
+                         enable_thinking=enable_thinking)
 
 
 class V2Demo:
@@ -103,7 +113,7 @@ class V2Demo:
             emit("start", run_id=cfg.run_id, url=cfg.url, goal=cfg.goal, model=cfg.model,
                  max_steps=cfg.max_steps, trajectory_dir=str(Path(self.trajectory_dir,
                                                                cfg.run_id)))
-            generator = self.models.get(cfg.model)
+            generator = self.models.get(cfg.model, cfg.enable_thinking)
             run_free_url(cfg, generator, emit=emit, stop=stop,
                          trajectory_root=self.trajectory_dir, chromium_path=self.chromium_path)
         except Exception as exc:  # reported to the page; the server keeps running
@@ -193,7 +203,9 @@ def main(argv: list[str] | None = None):
                         help="NAME=PATH or NAME=http://host:port/v1 (repeatable)")
     parser.add_argument("--device", default="auto", help="auto | mps | cpu (local HF only)")
     parser.add_argument("--enable-thinking", action="store_true",
-                        help="ask the chat template for thinking (training used it off)")
+                        default=os.environ.get("PILOT_ENABLE_THINKING", "false").lower()
+                        in {"1", "true", "yes"},
+                        help="default the per-run control to thinking on")
     parser.add_argument("--trajectory-dir", default=DEFAULT_TRAJECTORY_DIR)
     parser.add_argument("--chromium-path", default=None)
     args = parser.parse_args(argv)

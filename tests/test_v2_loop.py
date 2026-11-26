@@ -37,16 +37,38 @@ def _png_b64() -> str:
 
 class FakeTokenizer:
     im_end = 1
+    think_end = 2
+    endoftext = 3
 
     def convert_tokens_to_ids(self, token: str) -> int:
-        assert token == "<|im_end|>"
-        return self.im_end
+        return {"<|im_end|>": self.im_end, "</think>": self.think_end,
+                "<|endoftext|>": self.endoftext}[token]
 
     def encode(self, text: str) -> list[int]:
-        return [ord(c) for c in text]
+        ids: list[int] = []
+        specials = {"<|im_end|>": self.im_end, "</think>": self.think_end,
+                    "<|endoftext|>": self.endoftext}
+        while text:
+            special = next((tag for tag in specials if text.startswith(tag)), None)
+            if special:
+                ids.append(specials[special])
+                text = text[len(special):]
+            else:
+                ids.append(ord(text[0]))
+                text = text[1:]
+        return ids
 
     def decode(self, ids, skip_special_tokens=True) -> str:
-        return "".join(chr(i) for i in ids if i != self.im_end)
+        special_text = {self.im_end: "<|im_end|>", self.think_end: "</think>",
+                        self.endoftext: "<|endoftext|>"}
+        out = []
+        for token in ids:
+            if token in special_text:
+                if not skip_special_tokens or token == self.think_end:
+                    out.append(special_text[token])
+            else:
+                out.append(chr(token))
+        return "".join(out)
 
 
 def _render(tok: FakeTokenizer, message: dict) -> list[int]:
@@ -129,7 +151,11 @@ class ScriptedServer:
 
     async def generate(self, request_id, prompt_ids, sampling_params, image_data=None):
         reply = self.replies.pop(0) if self.replies else "done()"
-        ids = self.tok.encode(reply) + [self.tok.im_end]
+        if isinstance(reply, tuple):
+            reply, append_end = reply
+        else:
+            append_end = True
+        ids = self.tok.encode(reply) + ([self.tok.im_end] if append_end else [])
         ids = ids[: sampling_params["max_tokens"]]
         self.calls.append({"images": 0 if not image_data else len(image_data),
                            "max_tokens": sampling_params["max_tokens"]})
@@ -174,7 +200,7 @@ class ScriptedEnv:
 
 
 def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
-         response_length=4096, max_turns=8):
+         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128):
     env = ScriptedEnv()
 
     async def fake_open_env(**kwargs):
@@ -182,7 +208,8 @@ def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
 
     monkeypatch.setattr(loop_mod, "open_env", fake_open_env)
     loop = loop_mod.TinyEyesV2AgentLoop(response_length=response_length, max_turns=max_turns,
-                                        max_new_tokens=128, max_screenshots=max_screenshots,
+                                        max_new_tokens=max_new_tokens, enable_thinking=enable_thinking,
+                                        max_screenshots=max_screenshots,
                                         screenshot_policy=policy, task="browsergym/miniwob.click-button")
     server = ScriptedServer(replies)
     loop.server_manager = server
@@ -206,6 +233,43 @@ def test_mask_covers_only_sampled_tokens(loop_mod, monkeypatch):
     assert IMAGE_TOKEN not in _trained(out)
     assert len(out.response_mask) == len(out.response_ids)
     assert out.reward_score == 1.0
+
+
+def test_action_is_parsed_only_after_think_close(loop_mod, monkeypatch):
+    # The thought contains a valid-looking stale action, but only the action segment may run.
+    out, _, env = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"],
+                       enable_thinking=True, max_new_tokens=11)
+    assert out.reward_score == 1.0
+    assert [p.get("action") for p in env.payloads if p.get("kind") == "action"] == ["click('12')"]
+    assert out.extra_fields["invalid_actions"] == 0
+    assert out.metrics["thinking_tokens"] == 11
+    assert out.metrics["truncated_thinking_decisions"] == 1
+    assert out.metrics["forced_close_share"] == 1.0
+    close_positions = [i for i, token in enumerate(out.response_ids)
+                       if token == FakeTokenizer.think_end]
+    assert len(close_positions) == 1 and out.response_mask[close_positions[0]] == 0
+
+
+def test_think_end_mask_matches_v1_three_endings(loop_mod, monkeypatch):
+    # Sampled close, stop-token stripped by the backend, and forced close after budget/EOS.
+    sampled, _, _ = _run(loop_mod, monkeypatch,
+                         [("reason</think>", False), "click('12')"],
+                         enable_thinking=True, max_new_tokens=32)
+    stripped, _, _ = _run(loop_mod, monkeypatch, [("reason", False), "click('12')"],
+                          enable_thinking=True, max_new_tokens=32)
+    forced, _, _ = _run(loop_mod, monkeypatch, ["reason", "click('12')"],
+                         enable_thinking=True, max_new_tokens=32)
+
+    def close_mask(out):
+        i = out.response_ids.index(FakeTokenizer.think_end)
+        return out.response_mask[i]
+
+    assert close_mask(sampled) == 1
+    assert close_mask(stripped) == 1
+    assert close_mask(forced) == 0
+    assert sampled.metrics["forced_close_share"] == 0
+    assert stripped.metrics["forced_close_share"] == 0
+    assert forced.metrics["forced_close_share"] == 1
 
 
 def test_logprob_length_equals_mask_length(loop_mod, monkeypatch):
