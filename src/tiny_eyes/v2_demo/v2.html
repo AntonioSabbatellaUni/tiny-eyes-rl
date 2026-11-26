@@ -18,16 +18,18 @@ button{cursor:pointer;font-weight:650}button[type=submit]{background:var(--accen
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;margin:6px 0}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 img{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:8px}
-#outcome{font-weight:700;margin-top:6px}
+#log.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pane{min-width:0;overflow-wrap:anywhere}
+.outcome{font-weight:700;margin-top:6px}
 footer{color:var(--muted);font-size:12px;margin:18px 0}
 @media(prefers-color-scheme:dark){:root{--bg:#10141c;--panel:#191f2a;--ink:#e7edf8;--muted:#a4b0c4;--line:#333d50;--accent:#5678ef}}
-@media(max-width:600px){body{padding:12px}input[name=url],input[name=goal]{width:100%}}
+@media(max-width:700px){#log.compare{grid-template-columns:1fr}body{padding:12px}input[name=url],input[name=goal]{width:100%}}
 </style></head><body><main>
 <h1>Tiny Eyes v2 <span style="font-weight:400">/ BrowserGym free-URL agent</span></h1>
 <p class="lead">Accessibility tree and BrowserGym bids; the model sees one screenshot with the first observation, and more only after it asks for one with <code>get_screenshot()</code>.</p>
 <form id="controls">
-<label>URL<input name="url" type="url" value="https://example.com" required></label>
-<label>Goal<input name="goal" value="open the More information link" required></label>
+<label>URL<input name="url" type="url" value="https://books.toscrape.com/" required></label>
+<label>Goal<input name="goal" value="Open the Mystery category." required></label>
 <label>Model<select name="model" id="model"></select></label>
 <label>Thinking<input name="enable_thinking" type="checkbox" value="true" checked></label>
 <label>Max steps<input name="max_steps" type="number" min="1" max="50" value="12"></label>
@@ -35,19 +37,18 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 </form>
 <div id="notice" role="status" aria-live="polite">Ready.</div>
 <section id="log"></section>
-<div id="outcome"></div>
 <footer>Stop takes effect before the next action or model call; a call already running finishes first. Trajectories (JSONL + requested screenshots) are saved under the server's trajectory directory.</footer>
 </main>
 <script>
-const form=document.querySelector('form'),notice=document.querySelector('#notice'),log=document.querySelector('#log'),outcome=document.querySelector('#outcome'),start=document.querySelector('#start'),stop=document.querySelector('#stop');
-let source=null,runId=null;
+const form=document.querySelector('form'),notice=document.querySelector('#notice'),log=document.querySelector('#log'),start=document.querySelector('#start'),stop=document.querySelector('#stop');
+let source=null,runId=null,models=[],stopping=false;
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+function finish(){if(source)source.close();source=null;start.disabled=false;stop.disabled=true;for(const el of form.querySelectorAll('input,select'))el.disabled=false}
+function renderer(log,outcome){
 const cards={};
 function card(step){if(!cards[step]){const c=node('section','','card');c.append(node('h2',step?`Step ${step}`:'Initial page'));cards[step]=c;log.append(c)}return cards[step]}
-function finish(){if(source)source.close();source=null;start.disabled=false;stop.disabled=true;for(const el of form.querySelectorAll('input,select'))el.disabled=false}
-function update(d){
+return function update(d){
   if(d.kind==='start'){notice.textContent=`Run ${d.run_id} · ${d.model} · trajectory: ${d.trajectory_dir}`;return}
-  if(d.kind==='complete'){finish();return}
   if(d.kind==='status'){const c=card(d.step);c.querySelector('.status')?.remove();c.append(node('p',d.text,'badge status'));return}
   if(d.kind==='observation'){
     const c=card(d.step||0);c.querySelector('.status')?.remove();
@@ -67,21 +68,57 @@ function update(d){
   if(d.kind==='error'){notice.textContent='Error: '+d.error;return}
   if(d.kind==='outcome'){
     const cls=d.outcome==='error'||d.outcome==='stopped'?'bad':'ok';
-    outcome.className=cls;
+    outcome.className='outcome '+cls;
     outcome.textContent=`Outcome: ${d.outcome} · ${d.steps??0} steps · ${d.actions??0} actions · ${d.screenshots??0} screenshots · ${d.invalid??0} rejected replies · final: ${d.final_title||'?'} (${d.final_url||'?'})${d.wob_reward!=null?' · WOB reward '+d.wob_reward:''}${d.seconds?' · '+d.seconds.toFixed(1)+' s':''}`;
     notice.textContent=notice.textContent.replace(/ · running$/,'')+' · finished';
   }
 }
+}
 function details(title,text){const d=node('details');d.append(node('summary',title),node('pre',text));return d}
-form.onsubmit=e=>{e.preventDefault();runId=(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)).slice(0,60);
-  log.replaceChildren();for(const k of Object.keys(cards))delete cards[k];outcome.textContent='';
-  const q=new URLSearchParams(new FormData(form));q.set('enable_thinking',form.elements.enable_thinking.checked?'true':'false');q.set('id',runId);
+form.onsubmit=e=>{
+  e.preventDefault();
+  const q=new URLSearchParams(new FormData(form));
+  q.set('enable_thinking',form.elements.enable_thinking.checked?'true':'false');
+  const selected=q.get('model');
+  const names=selected?[selected]:models;
+  if(!names.length)return;
+  const batchId=crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
+  stopping=false;
+  log.replaceChildren();
+  log.classList.toggle('compare',names.length>1);
+  const render=names.map(name=>{
+    const pane=node('section','','pane'),steps=node('div'),outcome=node('div','','outcome');
+    pane.append(node('h2',name),outcome,steps);
+    log.append(pane);
+    return renderer(steps,outcome);
+  });
   start.disabled=true;stop.disabled=false;for(const el of form.querySelectorAll('input,select'))el.disabled=true;
-  notice.textContent='Starting…';
-  source=new EventSource('/api/run?'+q);
-  source.onmessage=ev=>update(JSON.parse(ev.data));
-  source.onerror=()=>{notice.textContent='Connection closed or run rejected. Wait for the active run to finish, then Start again.';finish()};
+  function run(index){
+    runId=batchId+'-'+index;
+    q.set('model',names[index]);
+    q.set('id',runId);
+    notice.textContent='Starting '+names[index]+'…';
+    source=new EventSource('/api/run?'+q);
+    source.onmessage=ev=>{
+      const data=JSON.parse(ev.data);
+      if(data.kind!=='complete'){render[index](data);return}
+      source.close();
+      if(!stopping&&index+1<names.length)run(index+1);
+      else finish();
+    };
+    source.onerror=()=>{notice.textContent='Connection closed or run rejected. Wait for the active run to finish, then Start again.';finish()};
+  }
+  run(0);
 };
-stop.onclick=async()=>{stop.disabled=true;notice.textContent='Stopping after the current call…';try{await fetch('/api/stop?id='+encodeURIComponent(runId),{method:'POST'})}catch(e){notice.textContent='Stop request failed: '+e;stop.disabled=false}};
-fetch('/api/models').then(r=>r.json()).then(list=>{const sel=form.elements.model;for(const m of list){const o=node('option',`${m.name} (${m.kind})`);o.value=m.name;sel.append(o)}}).catch(e=>notice.textContent='Cannot load models: '+e);
+stop.onclick=async()=>{
+  stopping=true;stop.disabled=true;notice.textContent='Stopping after the current call…';
+  try{await fetch('/api/stop?id='+encodeURIComponent(runId),{method:'POST'})}
+  catch(e){notice.textContent='Stop request failed: '+e;if(source)stop.disabled=false}
+};
+fetch('/api/models').then(r=>r.json()).then(list=>{
+  const sel=form.elements.model;
+  models=list.map(m=>m.name);
+  if(list.length>1){const o=node('option','Compare side by side (one at a time)');o.value='';sel.append(o)}
+  for(const m of list){const o=node('option',`${m.name} (${m.kind})`);o.value=m.name;sel.append(o)}
+}).catch(e=>notice.textContent='Cannot load models: '+e);
 </script></body></html>
