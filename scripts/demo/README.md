@@ -1,6 +1,6 @@
 # Live Tiny Eyes demo
 
-Open **http://100.82.143.17:8090** from the M5 (Tailscale connected).
+Open **http://<mac-host>:8090** from the M5 (Tailscale connected).
 
 On the 2019 Mac:
 
@@ -12,8 +12,8 @@ On the 2019 Mac:
 From the M5:
 
 ```sh
-ssh 100.82.143.17 '~/tiny-eyes-demo/start.sh'
-ssh 100.82.143.17 '~/tiny-eyes-demo/stop.sh'
+ssh mac2019 '~/tiny-eyes-demo/start.sh'
+ssh mac2019 '~/tiny-eyes-demo/stop.sh'
 ```
 
 `start.sh` is idempotent, refuses occupied model ports, and leaves unrelated processes alone.
@@ -77,9 +77,9 @@ From this repository on the M5:
 
 ```sh
 rsync -az --exclude runs/ --exclude .git/ --exclude .venv/ --exclude __pycache__/ \
-  ./ 100.82.143.17:tiny-eyes-demo/repo/
-scp scripts/demo/start.sh scripts/demo/stop.sh 100.82.143.17:tiny-eyes-demo/
-ssh 100.82.143.17 'docker restart tey-demo-app'
+  ./ mac2019:tiny-eyes-demo/repo/
+scp scripts/demo/start.sh scripts/demo/stop.sh mac2019:tiny-eyes-demo/
+ssh mac2019 'docker restart tey-demo-app'
 ```
 
 ## API and checks
@@ -91,8 +91,8 @@ ssh 100.82.143.17 'docker restart tey-demo-app'
 Comments are sent as keepalives during slow calls.
 
 ```sh
-curl -N 'http://100.82.143.17:8090/api/run?id=manual-1&mode=miniwob&task=click-button&seed=42&agent=both'
-curl -X POST 'http://100.82.143.17:8090/api/stop?id=manual-1'
+curl -N 'http://<mac-host>:8090/api/run?id=manual-1&mode=miniwob&task=click-button&seed=42&agent=both'
+curl -X POST 'http://<mac-host>:8090/api/stop?id=manual-1'
 docker run --rm --name tey-demo-test -v "$PWD:/app" -w /app tiny-eyes-env:latest \
   sh -c 'pip -q install pytest; PYTHONPATH=src python -m pytest -q tests'
 ```
@@ -144,9 +144,9 @@ and final outcomes are recorded even when the viewer disconnects. The journal re
 last 50 runs; screenshots are not saved. Use a unique id for every API run.
 
 ```sh
-ssh 100.82.143.17 'tail -f ~/tiny-eyes-demo/logs/runs.jsonl'
-ssh 100.82.143.17 'docker logs --tail 30 tey-demo-app'
-curl http://100.82.143.17:8090/api/runs
+ssh mac2019 'tail -f ~/tiny-eyes-demo/logs/runs.jsonl'
+ssh mac2019 'docker logs --tail 30 tey-demo-app'
+curl http://<mac-host>:8090/api/runs
 ```
 
 Stdout has a single start and end line for each run. `/api/runs` and the viewer's **Recent
@@ -159,10 +159,10 @@ Before **any** maintenance restart, verify both model `/slots` responses have no
 checks both and atomically blocks new app runs until restart (or explicit unlock):
 
 ```sh
-ssh 100.82.143.17 'docker exec tey-demo-app python scripts/demo/idle.py --lock'
+ssh mac2019 'docker exec tey-demo-app python scripts/demo/idle.py --lock'
 # Only proceed with the planned restart if the helper exits 0.
 # To cancel maintenance without restarting:
-curl -X POST 'http://100.82.143.17:8090/api/maintenance?enabled=0'
+curl -X POST 'http://<mac-host>:8090/api/maintenance?enabled=0'
 ```
 
 The first migration from the older app used a conservative established-SSE-socket and

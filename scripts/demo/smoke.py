@@ -1,6 +1,7 @@
 """Run an SSE episode from the M5, saving events and printing step timings."""
 import argparse
 import json
+import os
 from pathlib import Path
 import time
 import urllib.parse
@@ -9,7 +10,7 @@ import urllib.request
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--url', default='http://100.82.143.17:8090')
+    parser.add_argument('--url', default=os.environ.get('TINY_EYES_DEMO_URL', 'http://127.0.0.1:8090'))
     parser.add_argument('--free-url')
     parser.add_argument('--goal', default='click the More information link')
     parser.add_argument('--agent', default='both', choices=['original', 'trained', 'both'])

@@ -18,7 +18,7 @@
 #   MLX_PATH=...                  the MLX conversion (default derived from CHECKPOINT)
 #   MODEL_NAME=...                id clients see in /v1/models (default: last two path parts)
 #   PORT=8100                     server port on this M5 (bound 0.0.0.0)
-#   MAC=100.82.143.17             the 2019 Mac (ssh)
+#   MAC=mac2019             the 2019 Mac (ssh)
 #   MAC_PORT=8100                 port the tunnel opens on the Mac's loopback
 #   NO_TUNNEL=1                   server only (no tunnel, no tunnel checks)
 #   NO_TOKEN=1                    no bearer token (default: token required, see below)
@@ -39,7 +39,7 @@ cd "$REPO"
 CHECKPOINT=${CHECKPOINT:-runs/v2-smoke/hf}
 MODEL_NAME=${MODEL_NAME:-}
 PORT=${PORT:-8100}
-MAC=${MAC:-100.82.143.17}
+MAC=${MAC:-mac2019}  # ssh alias (~/.ssh/config: Host mac2019)
 MAC_PORT=${MAC_PORT:-8100}
 ENGINE=${ENGINE:-mlx}
 if [ "$ENGINE" = hf ]; then DEFAULT_PY=runs/v2-smoke/venv/bin/python; else DEFAULT_PY=runs/v2-mlx/venv/bin/python; fi

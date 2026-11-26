@@ -13,11 +13,11 @@
 #   M5 3311  -> Mac 3301  WebShop synthetic goals (screening pool; held-out WebShop is the human set on 3310)
 # Nothing listens on a public interface: every forward binds 127.0.0.1.
 #
-# Env: MAC (100.82.143.17), SSH_KEY (~/.ssh/vast_ai_ed25519), ENV_PORT (19201), VLLM_FWD (18000),
+# Env: MAC (mac2019), SSH_KEY (~/.ssh/vast_ai_ed25519), ENV_PORT (19201), VLLM_FWD (18000),
 #      PRINT_ONLY=1 prints what would run.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-MAC=${MAC:-100.82.143.17}
+MAC=${MAC:-mac2019}  # ssh alias (~/.ssh/config: Host mac2019)
 SSH_KEY=${SSH_KEY:-$HOME/.ssh/vast_ai_ed25519}
 ENV_PORT=${ENV_PORT:-19201}
 VLLM_FWD=${VLLM_FWD:-18000}
