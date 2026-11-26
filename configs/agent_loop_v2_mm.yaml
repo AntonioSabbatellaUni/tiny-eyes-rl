@@ -1,5 +1,5 @@
 # Pilot variant (b): AXTree + screenshots. Owner decision 24/11 evening (SPEC_V2 §4.3, evidence
-# results/v2/2026-11-24_image_action_probe.md): one screenshot comes with the FIRST observation of
+# screenshot evidence in docs/SPEC_V2.md): one screenshot comes with the FIRST observation of
 # every episode, and further screenshots only after the policy's own get_screenshot() reply.
 # max_screenshots counts the initial one: 4 per episode in total (1 initial + up to 3 on demand).
 - name: tiny_eyes_v2

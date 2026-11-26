@@ -2,8 +2,7 @@
 
 This is preparation evidence, not a veRL readiness claim. No GPU resource was rented and no
 veRL/vLLM training process was run. The local Apple Silicon environment has Transformers 5.24.0
-and Torch 2.15.0, but neither `verl` nor `vllm` is installed. The existing v1 training scripts,
-weights, and results were left untouched.
+and Torch 2.15.0, but neither `verl` nor `vllm` is installed.
 
 ## Pin and checkpoint
 
@@ -13,19 +12,12 @@ weights, and results were left untouched.
   `server_manager.generate(image_data=...)`, merges tool context with `ct_merge_context_msg`,
   and returns `multi_modal_data`; `AgentLoopBase` builds processor inputs downstream.
 - Qwen's actual checkpoint is `runs/v2-smoke/hf`, the original post-trained
-  `Qwen/Qwen3.5-0.8B@2fc06364715b967f1860aea9cf38778875588b17`, not the step40 model. Existing
-  `results/v2/2026-11-24_local_smoke.md` records the shard hash, local inference, and BrowserGym
+  `Qwen/Qwen3.5-0.8B@2fc06364715b967f1860aea9cf38778875588b17`, not the step40 model. The
+  [local smoke notes](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/3181e571ce304f011034f60ba21180dd3a09aa5e/results/v2/2026-11-24_local_smoke.md) record the shard hash, local inference, and BrowserGym
   click reward. `runs/v2-smoke/page.png` is the screenshot from MiniWoB seed 42 (`control.png`
   is seed 43).
 
 ## Local processor mapping check
-
-Run with the existing checkpoint environment:
-
-```sh
-HF_HUB_OFFLINE=1 runs/v2-smoke/venv/bin/python scripts/v2/check_processor_mapping.py \
-  runs/v2-smoke/hf runs/v2-smoke/page.png
-```
 
 Observed: text prompt has 25 token IDs and no `pixel_values`; screenshot prompt has 187 IDs,
 `pixel_values` shape `[640, 1536]`, `image_grid_thw=[[1,20,32]]`, and ordered vision start,
@@ -50,7 +42,7 @@ process, shares its frozen prompt/parser, uses veRL CT methods to merge assistan
 messages, retains returned image objects, and emits native BrowserGym reward and trajectory
 provenance. Screenshots enter only after `get_screenshot()` was sampled. A `required` screenshot
 policy is a fail-fast diagnostic, not a way to force images into training. The dedicated launcher
-is `scripts/v2/run_grpo_smoke.sh`; its dataset reads train/validation families from
+is `scripts/v2/vast_pilot.sh`; its dataset reads train/validation families from
 `manifests/v2_miniwob_tasks.json` and excludes all test families.
 
 Local processor mapping and CT fixture checks validate processor/CT token alignment, including
@@ -67,22 +59,16 @@ run if keeping the vision tower fixed is a requirement.
 
 ## Target one-update GPU smoke command
 
-On the already provisioned Linux training box (this command starts no remote resource), stage the
-original HF checkpoint at the configured local model path, prepare the pinned trainer environment,
-then run:
+From the Mac, preview the smoke stage for an approved, already-rented Vast instance:
 
 ```sh
-MODEL=/workspace/models/qwen3.5-0.8b-original \
-TINY_EYES_V2_DOCKER_IMAGE=tiny-eyes-env \
-scripts/v2/run_grpo_smoke.sh v2_smoke
+scripts/v2/vast_pilot.sh --instance INSTANCE_ID --variant mm --stages smoke --dry-run
 ```
 
-This is a target, not run evidence. It uses GRPO group size 8, thinking disabled, 128 generated
-tokens per decision, up to 12 decisions and at most one screenshot per
-trajectory. It samples two train prompts (16 rollouts). Verify varied native rewards within a
-group, sampled-token masks, finite gradients, an actual update, and checkpoint output. Screenshot
-use is optional by policy; inspect trajectory provenance and require an image-bearing rollout
-before claiming a multimodal update.
+See the [pilot runbook](V2_PILOT_RUNBOOK.md) for execution and follow-up checks.
+Verify varied native rewards within a group, sampled-token masks, finite gradients,
+an optimizer update, and checkpoint output. Inspect trajectory provenance for an
+image-bearing rollout before claiming a multimodal update.
 
 ## Resume, export, reload target
 

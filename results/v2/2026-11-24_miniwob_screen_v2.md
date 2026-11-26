@@ -3,7 +3,7 @@
 Original Qwen3.5-0.8B checkpoint (`runs/v2-smoke/hf`), frozen prompt `browsergym-bid-v2`, stochastic
 sampling (temp 0.8, top_p 0.95), 8 samples per (family, seed), seeds 42 and 43 (train seeds from
 the manifest), max 12 decisions, BID actions only. Data: `results/v2/miniwob_screen_v2.jsonl`
-(320 episodes, 20 families). Summary script: `scripts/v2/summarize_miniwob_screen.py`.
+(320 episodes, 20 families).
 
 Cells are successes/8. "mixed" means at least one seed had a group with 0 < successes < 8.
 Avg decisions counts model replies per episode; avg gen tokens is total generated tokens.

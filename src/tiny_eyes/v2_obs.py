@@ -299,12 +299,6 @@ class Compressed:
     def kept_bids(self) -> frozenset:
         return frozenset(_BID_IN_TEXT.findall(self.text))
 
-    def retention(self) -> tuple[float, float]:
-        kept = self.kept_bids
-        all_ = len(self.all_bids) or 1
-        inter = len(self.interactive_bids) or 1
-        return (len(self.all_bids & kept) / all_, len(self.interactive_bids & kept) / inter)
-
 
 def compress_observation(tree: str, props: dict | None = None, focused: str | None = None, *,
                          budget: int | None = None,
