@@ -93,6 +93,10 @@ LOCAL_RUN_DIR_NOTE="runs/$RUN"
 HOST="<box-ip>"; PORT="<ssh-port>"; HDR=""; KEEP_SET=0; WATCH_PID=""; PAUSED=0; TUNNEL_UP=0
 TRAIN_RC=""; BOX_READY=0; STAGE_FAILS=0; CAFFEINATE_PID=""
 TOKEN_FILE=/workspace/secrets/hf_write_token
+# Secrets default to the local files (700/600), so a run needs no manual exports; values are never printed.
+SECRETS=$HOME/.config/tiny-eyes
+[ -z "${TINY_EYES_HF_WRITE_TOKEN:-}" ] && [ -f "$SECRETS/hf_write_token" ] && TINY_EYES_HF_WRITE_TOKEN=$(cat "$SECRETS/hf_write_token")
+[ -z "${TINY_EYES_V2_ENV_TOKEN:-}" ] && [ -f "$SECRETS/env_pool_token" ] && TINY_EYES_V2_ENV_TOKEN=$(cat "$SECRETS/env_pool_token")
 HF_REPO=${PILOT_HF_REPO//\{run\}/$RUN}
 STEP=0
 EST_TERMS="$PILOT_EST_HOURS_OVERHEAD"
@@ -150,15 +154,22 @@ print(i.get("actual_status"), i.get("public_ipaddr"), port, i.get("dph_total") o
 job_start() {
   local cmd="mkdir -p /workspace/logs /workspace/pilot && rm -f /workspace/logs/$1.exit && cd $BOX && rm -f /workspace/logs/$1.pid && setsid nohup bash -c 'echo \$\$ > /workspace/logs/$1.pid; set -a; . /workspace/pilot/$RUN.env; set +a; $2; echo \$? > /workspace/logs/$1.exit' > /workspace/logs/$1.nohup 2>&1 < /dev/null & echo started $1"
   if [ "$DRY" = 1 ]; then rssh "$cmd"; return 0; fi
-  ssh -n -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
-      -o StrictHostKeyChecking=no -p "$PORT" "root@$HOST" "$cmd" &
-  local pid=$! waited=0
-  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 90 ]; do sleep 1; waited=$((waited + 1)); done
-  if kill -0 "$pid" 2>/dev/null; then  # macOS has no timeout(1)
-    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-    say "job $1: start ssh held open past 90 s; closed it (job tracked by its .exit file)"; return 0
-  fi
-  wait "$pid"
+  local attempt rc pid waited
+  # ssh exits 255 when it cannot connect (v2pilot3: one timeout = job never started, smoke "failed" 97)
+  for attempt in 1 2 3 4 5; do
+    ssh -n -i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+        -o StrictHostKeyChecking=no -p "$PORT" "root@$HOST" "$cmd" &
+    pid=$! waited=0
+    while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 90 ]; do sleep 1; waited=$((waited + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then  # macOS has no timeout(1)
+      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+      say "job $1: start ssh held open past 90 s; closed it (job tracked by its .exit file)"; return 0
+    fi
+    rc=0; wait "$pid" || rc=$?
+    [ "$rc" -ne 255 ] && return "$rc"
+    say "job $1: start ssh could not connect (attempt $attempt/5); retrying in 15 s"; sleep 15
+  done
+  return 255
 }
 
 # job_wait <name> [pull-hook]: poll every 2 min; prints the exit code; 1 when the box stays unreachable 30 min
