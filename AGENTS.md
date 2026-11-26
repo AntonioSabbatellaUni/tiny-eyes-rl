@@ -14,6 +14,7 @@ Done means: `ruff check .` and `pytest -q` pass (CI runs both on every PR).
 - Plan briefly, then code. Risky changes get a review by an agent that did not write them.
 
 ## What goes into git
+- Docs, comments and commit messages are in English.
 - Only code, the scripts actually needed, configs, short docs and `.md` result summaries.
 - Never: logs, raw results (`*.jsonl`, `*.csv`, GPU logs, trajectories, screenshots), weights, data dumps,
   one-off benchmark scripts. They stay in `runs/` or ignored `results/` locally; important raw data goes to a
@@ -21,6 +22,7 @@ Done means: `ruff check .` and `pytest -q` pass (CI runs both on every PR).
 - Never tokens. Secrets live in `~/.config/tiny-eyes/` (700/600).
 
 ## Commits and PRs
+- PR description: follow `.github/pull_request_template.md` (2–3 sentence summary first).
 - Conventional Commits: `feat(train): …`, `fix(env): …`, `chore: …`, `docs: …`, `test: …`. PR title the same.
 - One topic per PR; refactors separate from features. ~100–1000 changed lines is normal;
   **over ~3k is a red flag** (CI fails unless the PR has the `large-ok` label): check for logs/data first.

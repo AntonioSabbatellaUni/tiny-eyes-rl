@@ -104,8 +104,6 @@ is saved on the M5 in `runs/demo/` (not committed).
 ## Verified on the 2019 Mac (2026-11-23)
 
 - All **40 unit tests passed**, including optimizer tests in the CPU-torch conversion container.
-- Pinned ruff passes for changed Python files; whole-repo lint still reports two existing E702
-  errors in `scripts/paired_eval.py` (untouched).
 - Page fetched from the M5 with HTTP 200. Real viewer checked in light/dark mode at 1024 px;
   task controls stay on one row without horizontal overflow.
 - Both native completion smokes returned coherent text and fingerprint `b9190-b64739e`.
@@ -171,73 +169,6 @@ The first migration from the older app used a conservative established-SSE-socke
 Chromium-renderer check because that version lacked `/api/status`. Subsequent maintenance
 uses the explicit app state and gate. Never stop an active run for deployment.
 
-## AMD Metal experiment (2026-11-24): rejected; CPU remains live
-
-Built the same **b9190 / b64739e** in `~/tiny-eyes-demo/llama.cpp-metal` using the existing
-Apple compiler and temporary `nix shell nixpkgs#cmake`, without a Nix profile or system install.
-Reproduce with `scripts/demo/build-metal.sh` (copy it to `~/tiny-eyes-demo/build-metal.sh`).
-It enables Metal and embedded runtime-compiled shaders, disables CURL and the bundled UI,
-and builds only `llama-server`, `llama-bench`, and `llama-cli` (plus their dependencies),
-with two low-priority build jobs. The build number is explicitly 9190 because the source
-clone is shallow. No llama.cpp source was patched.
-
-`--list-devices` reports **MTL0: AMD Radeon Pro Vega 20, 4080 MiB**, plus Accelerate. The GPU
-has no unified memory or SIMD-group matrix multiply. Initial runtime shader setup takes time;
-subsequent temporary server startup was 2–3 seconds. The three demo services remained on CPU
-throughout this experiment; no production model PID was replaced.
-
-Same trained Q8_0 model, four threads, `llama-bench -p 512 -n 128`:
-
-| Backend / conditions | pp512 tok/s | tg128 tok/s |
-|---|---:|---:|
-| Installed CPU / app and model servers idle, 3 reps | 196.56 ± 2.03 | 27.22 ± 0.17 |
-| Default Metal `-ngl 99 --device MTL0`, 1 rep | 18.62 | 8.79 |
-| Metal with `GGML_METAL_SHARED_BUFFERS_ENABLE=1`, 1 rep | 16.98 | 7.73 |
-| CPU during active user demo runs, 3 reps | 78.27 ± 7.85 | 11.71 ± 1.83 |
-
-Metal measurements were taken alongside live CPU demo activity, so these are not isolated
-hardware comparisons. The idle CPU measurement was checked before/after: no active app run,
-no new recent-run ids, and unchanged model slot task ids. Metal was slower even against the
-contended CPU measurement, and failed output validation independently of speed.
-
-The real shared-buffer `/completion` request used the held-out browser prompt, temperature 0,
-`n_predict=512`: **all 512 generated tokens were `@`** (707 prompt tokens, 46.00 s prefill,
-74.83 s generation, 6.84 tok/s). A default-buffer control with a short arithmetic prompt,
-temperature 0 and `n_predict=512` also returned only `@`; it was canceled after 32 streamed
-chunks. Neither configuration produced coherent output. The server explicitly warned that
-layer 3's Flash Attention tensor was assigned to CPU due to missing support, then disabled
-auto Flash Attention. No hard Metal driver error was emitted. Numerical corruption's root
-cause was not established; GPU benchmarks do not represent usable model inference.
-
-The initial default three-repeat benchmark was stopped after roughly two minutes before
-its first result. A one-repeat/no-warmup control completed; the apparent stall was very slow
-GPU work, not a proven deadlock. `GGML_METAL_NO_RESIDENCY` had no effect in this x86 build
-(the upstream conditional compiles that environment check out). Shared buffers did not fix
-output corruption. Further GPU tuning and running both models in 4 GB VRAM were skipped
-because the correctness and speed requirements already failed.
-
-**CPU remains the only configured production backend.** `start.sh` retains the native CPU
-command and preserves the running servers' `--poll 0` setting. The temporary GPU server on
-8093 and benchmark processes were stopped; all other containers and user processes were
-left untouched. Build products and diagnostics remain under `~/tiny-eyes-demo/` (about
-4.1 GiB including HF sources; GGUFs add about 1.6 GiB, under the 10 GiB budget).
-
-Final logged app replay, `click-button`, seed 42, both CPU agents:
-
-| Agent | Outcome / turns | Step wall time | LLM | Mirage | Earlier CPU step |
-|---|---|---:|---:|---:|---:|
-| Original | success / 1 | 41.97 s | 35.64 s | 6.05 s | 35.31 s |
-| Trained | success / 1 | 24.56 s | 18.07 s | 6.19 s | 21.88 s |
-
-This replay overlapped diagnostics, so timing differences are not a model change. All 18
-SSE events were verified in the persistent journal, without images, and `/api/runs` returned
-the matching completed two-agent summary. The Mirage box overlay remains intact.
-
-Remote diagnostic files are under `~/tiny-eyes-demo/logs/`: `build-metal*.log`,
-`bench-cpu{,-idle}.{json,log}`, `bench-metal-{default,shared}.{json,log}`, `metal-smoke.log`,
-and `metal-completion.json`. M5 evidence is under `runs/demo/`, including the default stream
-control, idle-check snapshots, `final-cpu-both.jsonl`, and `logged-seed42{,-summary}.json*`.
-
 ## Free-URL helpers and browser controls (Phase C)
 
 The **Helpers (wide viewport, no-change note, focused field)** checkbox is enabled by default
@@ -290,12 +221,6 @@ The optional screenshot callback is demo telemetry; training/eval leave it unset
 raw perception image is unchanged. History explicitly labels Model thinking, Actions and
 Next prompt helpers; free URL counters say Decision and show total actions.
 
-Viewport diagnostic, run only with app and both model servers idle:
-
-```sh
-ssh 100.82.143.17 'docker exec tey-demo-app python scripts/demo/probe-wikipedia.py --width 1280 --dsf 1.5'
-```
-
 Observed: search input `Cerca in Wikipedia` visible at CSS `[306,17,400.4,32]`; policy image
 1920×1200; Mirage **6.20 s**, full navigation/perception **7.02 s**. Mirage detected the
 placeholder inside the actual field (id 27 in that observation). No 1366-pixel fallback was
@@ -316,80 +241,6 @@ repeated `fill(11, "Gabriele d'Annunzio"); click(11); press("Enter")`, identical
 (Mirage cache hits), and termination at decision 6 due to the old 15-action cap. It was not
 rerun because it is expensive and already demonstrates that failure. No original-model
 OFF outcome was supplied; this is not a paired success-rate benchmark.
-
-### Failure-analysis playback (Phase D)
-
-`scripts/demo/playback.py` calls **the same `Demo.agent` loop** as the viewer, with an
-optional recorder and a six-decision cap. It wraps `LLMPolicy._complete` without changing
-prompt construction, budget forcing, transport, or action execution. Each completion's
-exact prompt (including thinking extension and action-generation requests), returned text,
-token count and finish reason are saved. The live app needs no restart for this harness.
-
-Run inside `tiny-eyes-env:latest`, with repo `/app`, `PYTHONPATH=/app/src`,
-`MIRAGE_THREADS=1`, and the remote `~/tiny-eyes-demo/playback` mounted at `/playback`:
-
-```sh
-python scripts/demo/playback.py --task 1 --output /playback
-# After reviewing task 1:
-python scripts/demo/playback.py --task 2 3 4 5 6 --output /playback
-```
-
-For a dedicated worker on the 2019 Mac (the name must be unused):
-
-```sh
-docker run --name tey-demo-playback --cpus 2 --memory 4g --shm-size 1g \
-  -e PYTHONPATH=/app/src -e MIRAGE_THREADS=1 \
-  -v "$HOME/tiny-eyes-demo/repo:/app:ro" \
-  -v "$HOME/tiny-eyes-demo/playback:/playback" -w /app \
-  tiny-eyes-env:latest python scripts/demo/playback.py --task 1 --output /playback
-```
-
-An exited `tey-demo-playback` can be removed by that exact name before creating the next
-worker. Leave the live `tey-demo-app` and native model processes running.
-
-Tasks are Italian Wikipedia, English Wikipedia, DuckDuckGo HTML, DuckDuckGo, example.com,
-and Hacker News. Agents run **sequentially**, original then trained. Before each episode,
-the harness waits for live `/api/status` to report no active run and no maintenance. A user
-can continue using the live app; if a user starts during an episode, the harness pauses
-before its next episode. Model latency can reflect shared-machine contention.
-
-Each timestamped directory contains `manifest.json`, a self-contained `index.html`, and
-`original/` + `trained/record.json`, event journals and per-decision directories. Raw images
-have no annotations; boxed images use viewer colours and ids, with red crosses at resolved
-click/fill coordinates. Before/after URLs/titles, intermediate actions, helper feedback,
-perception/LLM timings and element counts are recorded. Prompt screenshots are at policy
-resolution, 1920×1200 (1280×800 CSS, scale 1.5). Final body text and URL/title reads are
-**evaluation-only DOM helpers** and never enter policy observations. Focused-field DOM
-feedback remains the explicit demo-only helper described above.
-
-The benchmark stops after a decision leaves the task's site family; this is recorded as
-`scope_stop` and limits unrelated navigation/form interactions. This containment rule is
-benchmark-only and is not a proposed scaffolding fix. Success uses the requested final-URL
-criteria with a challenge-page text veto. Human failure tags and notes live on each step
-in `record.json`; after review, rebuild the self-contained HTML with:
-
-```sh
-python scripts/demo/playback.py --render /playback/<run>
-rsync -a 100.82.143.17:tiny-eyes-demo/playback/ runs/demo/playback/
-```
-
-Playback artifacts can include typed text and page contents. They stay in the two specified
-workspaces (`runs/` is gitignored); no artifact is published by this harness.
-
-Every decision also records the **well-formed raw action list/count** (same extractor with
-its cap raised only for analysis), policy-parsed count, and actually attempted count.
-`raw_has_done` and `cap_dropped_done` expose terminal calls lost beyond the existing
-three-action parser cap. Per-action `url_changed` / `post_navigation` and per-decision
-`post_nav_action_count` expose actions that continue after a URL change (including fragment
-changes). `post_nav_mutating_action_count` excludes terminal `done()` and perception-only
-`zoom()`; only this count raises the `post-nav-actions` diagnostic. Derived `diagnostic_tags`
-flag dropped terminal calls and unsafe post-navigation actions mechanically; primary `failure_tag` and notes
-are human judgement. These fields can be rebuilt from existing records by `--render`,
-without rerunning inference. The production parser and navigation behavior are unchanged.
-
-The 2026-11-24 diagnostic and ranked proposals are in
-[the real-site bench report](../../results/2026-11-24_realsite_bench.md). Playback artifacts
-remain gitignored; the report's local links work after syncing `runs/demo/playback/`.
 
 ### Free-URL scaffolding v2 (Phase E)
 
@@ -426,19 +277,4 @@ MiniWoB prompt/action-budget regression test. Their contents are unchanged.
 - **History:** each line is prefixed with its decision number. Historical ids are not given
   a new version syntax. Existing semantic action labels and the renumbering warning remain.
 
-V2 playback also saves an initial raw/boxed frame for zero-decision blocked episodes. Guard,
-role, skipped-action and terminal-intent events are recorded separately from actions actually
-executed. The production event journal carries `scaffold_v2` and blocked reasons.
-
-Repeat the matched bench in a dedicated `tey-demo-*` worker, mounting
-`~/tiny-eyes-demo/playback-v2` as `/playback`:
-
-```sh
-python scripts/demo/playback.py --task 1 2 3 4 5 6 --scaffold-v2 1 --output /playback
-rsync -a 100.82.143.17:tiny-eyes-demo/playback-v2/ runs/demo/playback-v2/
-```
-
-The v1 playbacks stay untouched. The matched protocol uses the original Phase D goals
-(including `tiny eyes reinforcement learning` for both DuckDuckGo tasks), seed 42 and six
-maximum decisions. Site contents and server blocks can vary with time; this is a diagnostic
-comparison of single trials, not a controlled success-rate estimate.
+The production event journal records `scaffold_v2` and blocked reasons.

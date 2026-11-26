@@ -5,7 +5,7 @@ Every GPU step below is ready and dry-run checked but has **not** run on CUDA. T
 is the gate before any spend (SPEC_V2 G6).
 
 Inputs: `docs/SPEC_V2.md` (owner decisions on top), `docs/V2_TRAINER_PREFLIGHT.md`, `src/tiny_eyes/train/v2_agent_loop.py`,
-`scripts/v2/run_grpo_smoke.sh`, `configs/agent_loop_v2.yaml`, `scripts/v2/make_dataset.py`, v1 `scripts/vast/*`, `docs/DIARY.md`.
+`scripts/v2/vast_pilot.sh`, `scripts/v2/make_dataset.py`, `scripts/vast/setup.sh`, `docs/DIARY.md`.
 
 ---
 
@@ -60,7 +60,7 @@ Variants (`configs/agent_loop_v2_{axtree,mm}.yaml`):
 | **(a) axtree** (fallback) | `none` | 0 | the frozen v2 prompt **minus** the `get_screenshot()` sentence | a screenshot request is rejected as an invalid action with feedback; no image can reach the model |
 | **(b) mm** (multimodal, default) | `initial+on_demand` | 4, initial included | the frozen v2 prompt, with one sentence saying that the first message carries a screenshot (`SYSTEM_INITIAL`) | **one screenshot is attached to the first observation of every episode** (automatic); later pixels only after the policy's own `get_screenshot()`; ≤ 4 per episode in total |
 
-Owner decision 24/11 evening (SPEC_V2, top, item 6): *initial screenshot + on demand*. The evidence is `results/v2/2026-11-24_image_action_probe.md` (screenshot + AXTree 12/15, AXTree only 10/15). The policy `on_demand` (the earlier mm default, `optional` is still accepted) and `none` stay available. Legacy names still work: `off` = `none`, `optional` = `on_demand`. The `none` value needs no quotes in YAML; a bare `off` would parse as boolean `false`, which is why the legacy name is aliased and not used.
+Owner decision 24/11 evening (SPEC_V2, top, item 6): *initial screenshot + on demand*. The evidence is [image action probe](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/blob/3181e571ce304f011034f60ba21180dd3a09aa5e/results/v2/2026-11-24_image_action_probe.md) (screenshot + AXTree 12/15, AXTree only 10/15). The policy `on_demand` (the earlier mm default, `optional` is still accepted) and `none` stay available. Legacy names still work: `off` = `none`, `optional` = `on_demand`. The `none` value needs no quotes in YAML; a bare `off` would parse as boolean `false`, which is why the legacy name is aliased and not used.
 
 Mechanics of the initial screenshot (`src/tiny_eyes/train/v2_agent_loop.py`): the loop asks the env for one screenshot right after `reset`, before any model call. The image is the first user message (image, then text), is kept in the context for the whole episode, is counted in `screenshots_delivered` and `screenshot_requests`, and is reported as `initial_screenshot: true`. It is part of the prompt tokens, never of the response mask. If the env cannot return the image, the episode fails as an infra error, not as a zero reward.
 

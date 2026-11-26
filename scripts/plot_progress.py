@@ -1,6 +1,8 @@
-"""PNG charts of pilot1 progress from results/2026-11-23_pilot1_progress.csv.
+"""PNG reward charts.
 
-  python scripts/plot_progress.py [csv] [outdir]   (needs matplotlib; run in a container)
+  python scripts/plot_progress.py [csv] [outdir]           v1 pilot1 charts from results/2026-11-23_pilot1_progress.csv
+  python scripts/plot_progress.py train_<run>.log [outdir] v2: mean reward per GRPO update from a veRL training log
+(needs matplotlib; run it in a throwaway container, e.g. python:3.12 + pip install matplotlib)
 """
 import csv
 import sys
@@ -14,6 +16,30 @@ import matplotlib.pyplot as plt
 src = Path(sys.argv[1] if len(sys.argv) > 1 else "results/2026-11-23_pilot1_progress.csv")
 out = Path(sys.argv[2] if len(sys.argv) > 2 else "results/figures")
 out.mkdir(parents=True, exist_ok=True)
+
+if src.suffix == ".log":  # v2: "step:N - ... critic/score/mean:X" lines written by veRL
+    import re
+    pts = {}
+    for line in open(src, errors="ignore"):
+        m = re.search(r"step:(\d+) - .*?critic/score/mean:(?:np\.float64\()?([0-9.]+)", line)
+        if m:
+            pts[int(m.group(1))] = float(m.group(2))
+    xs, ys = sorted(pts), [pts[k] for k in sorted(pts)]
+    roll = [sum(ys[max(0, i - 4):i + 1]) / len(ys[max(0, i - 4):i + 1]) for i in range(len(ys))]
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    ax.plot(xs, ys, color="#2a78d6", lw=1.2, alpha=0.45, marker="o", ms=4, label="mean reward per update")
+    ax.plot(xs, roll, color="#2a78d6", lw=2.6, label="5-update rolling mean")
+    ax.set_ylim(0, 1)
+    ax.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
+    ax.set_xlabel("GRPO update")
+    ax.set_ylabel("mean episode reward")
+    run = src.stem.removeprefix("train_")
+    ax.set_title(f"{run}: training reward (4 prompts × 8 rollouts per update)", loc="left", fontweight="bold")
+    ax.legend(frameon=False, loc="upper left", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(out / f"{run}_reward.png", dpi=150)
+    print("wrote", out / f"{run}_reward.png")
+    sys.exit(0)
 data = defaultdict(dict)  # (kind, task, obs) -> {step: value}
 for r in csv.DictReader(open(src)):
     data[(r["kind"], r["task"], r["obs"])][int(r["step"])] = float(r["value"])

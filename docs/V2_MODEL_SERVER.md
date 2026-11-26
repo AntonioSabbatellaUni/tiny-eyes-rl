@@ -152,7 +152,7 @@ Each takes an OpenAI-compatible base URL (`http://host:8100/v1`), the token from
 |---|---|---|
 | `scripts/v2/miniwob_screen.py` | `--model-url`, `--model-name`, `--worker docker\|process` | `--worker process` runs the browser in the current interpreter, for a `tey-*` container on the Mac (no docker socket there). Each record gets `generator` (`model_server` or `local_hf`) and `served_model`. |
 | `scripts/v2/webshop_rollouts.py` | `--model-url`, `--model-name` | `--base` is the WebShop server, unchanged. |
-| `scripts/v2/webarena_rollouts.py` | `--model-url`, `--model-name` | the browser and site paths are still the M5 ones (`webarena_smoke.py`); running it on the Mac needs those made configurable first. Not verified on the Mac. |
+| `scripts/v2/webarena_rollouts.py` | `--model-url`, `--model-name` | The runner uses M5-specific browser and site paths. |
 | `scripts/v2/daytoday_bench.py` | `--model-url` | greedy decoding (temperature 0). Skips the MPS slot wait. |
 
 ## Run a MiniWoB screen on the Mac through the tunnel
