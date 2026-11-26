@@ -103,3 +103,26 @@ Reload the exported directory with `AutoProcessor` and `AutoModelForImageTextToT
 vision tensors and processor files are present, and run text and real-image inference. Record
 checksums for the native checkpoint and export. No such veRL checkpoint exists yet, so resume,
 export, and reload have not been performed.
+
+## Actor micro-batch padding
+
+At the pin above, `main_ppo.py` uses `AgentLoopManagerTQ` by default. It queues the real
+prompt and response tokens together, without fixed-width padding. Both old log-prob inference
+and actor updates use `ActorRolloutRefWorker` in `engine_workers.py`. With
+`use_remove_padding=False`, `FSDPEngineWithLMHead.prepare_model_inputs` in
+`verl/workers/engine/fsdp/transformer_impl.py` converts the jagged input to a dense,
+right-padded tensor sized to the longest sequence in that micro-batch. It carries mRoPE
+positions on the same token axis. Micro-batch size one therefore has no sequence padding.
+The engine repacks valid outputs, and `response_from_nested` selects the response-token
+scores for the trainer. No setup patch is needed for this pin.
+
+Run the CPU comparison against a fixed-width, left/right-padded baseline:
+
+```sh
+HF_HUB_OFFLINE=1 runs/v2-smoke/venv/bin/python scripts/v2/check_actor_padding.py runs/v2-smoke/hf
+```
+
+The comparison uses a random fp32 Qwen3.5 text model with linear and full attention and
+four-axis position IDs. It checks response log-probs and times forward plus backward
+for micro-batches of one and two. It exercises the model's input layouts without Ray,
+FSDP, vision inputs, or CUDA.
