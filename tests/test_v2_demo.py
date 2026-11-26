@@ -53,6 +53,9 @@ class FakeBrowser:
         self.screenshots += 1
         return PNG
 
+    def view_jpeg(self):
+        return b"jpeg"
+
     def probe(self):
         return {"url": self.url, "title": "Example", "wob_reward": None}
 
@@ -217,7 +220,9 @@ def test_model_specs_and_registry_kinds():
     kinds = {m["name"]: m["kind"] for m in ModelRegistry(specs).kinds()}
     assert kinds == {"base": "local", "vllm": "endpoint"}
     assert not ModelRegistry(specs).uses_modal()
-    assert ModelRegistry({"m": "https://a--b-model-base.modal.run/v1"}).uses_modal()
+    modal = ModelRegistry({"m": "https://a--b-models.modal.run/m/v1"})
+    assert modal.uses_modal() and modal.all_endpoints()
+    assert not ModelRegistry(specs).all_endpoints()  # a local checkpoint keeps runs one at a time
     with pytest.raises(ValueError):
         parse_model_specs(["no-equals-sign"])
 

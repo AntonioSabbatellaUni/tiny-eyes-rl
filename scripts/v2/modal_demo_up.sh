@@ -16,6 +16,7 @@ if curl -s -o /dev/null -m 2 "http://127.0.0.1:$PORT/"; then echo "port $PORT is
   || { tail -20 runs/v2-demo/modal_deploy.log; exit 1; }
 read -r -a MODEL_ARGS <<< "$("$MODAL_PY" scripts/v2/modal_demo.py)"
 echo "models: ${MODEL_ARGS[*]}"
+export GPU=${GPU:-T4}  # the page shows it next to the GPU light
 TINY_EYES_MODEL_TOKEN=$(cat "$HOME/.config/tiny-eyes/model_server_token")
 export TINY_EYES_MODEL_TOKEN
 

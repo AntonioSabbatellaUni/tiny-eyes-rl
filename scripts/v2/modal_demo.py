@@ -7,13 +7,12 @@ Both modes reuse the existing code unchanged: `tiny_eyes.v2_model_server --engin
   # once per checkpoint: copy the weights to the volume (skips the ones already there)
   modal run scripts/v2/modal_demo.py::upload
 
-  # MODE=model (default): one GPU endpoint per model; the browser and page run on this Mac.
+  # MODE=model (default): one GPU container serving every model; the browser and page run here.
   # One command does all of it: scripts/v2/modal_demo_up.sh. By hand:
-  modal deploy scripts/v2/modal_demo.py          # prints https://...-model-<name>.modal.run
+  modal deploy scripts/v2/modal_demo.py
   TINY_EYES_MODEL_TOKEN="$(cat ~/.config/tiny-eyes/model_server_token)" PYTHONPATH=src \
     runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
-    --model Base=https://<...-model-base>.modal.run/v1 \
-    --model v2pilot3-Step-10=https://<...-model-v2pilot3-step-10>.modal.run/v1
+    $(~/.local/share/uv/tools/modal/bin/python scripts/v2/modal_demo.py)  # --model NAME=URL flags
   # the page then shows "Stop Modal GPUs" (= modal app stop -y tiny-eyes-v2-demo)
 
   # MODE=all: page, browser and models in one GPU container on Modal (open the printed URL)
@@ -23,7 +22,7 @@ A deployed app keeps fixed URLs and costs nothing while idle: a container starts
 request (~20 s) and stops after SCALEDOWN idle seconds. `modal app stop -y tiny-eyes-v2-demo`
 (or the page button) ends it now; deploy again to bring it back. Env (read at deploy): MODE,
 DEMO_MODELS ("NAME=runs-relative-path,..."), GPU (T4, the cheapest; the 0.8B model needs ~2 GB),
-SCALEDOWN (300). The model endpoints need the bearer token from
+SCALEDOWN (60). The model endpoints need the bearer token from
 ~/.config/tiny-eyes/model_server_token (same one as the local server). The MODE=all page has no
 auth: anyone with the URL can start episodes while it runs.
 """
@@ -38,7 +37,7 @@ MODE = os.environ.get("MODE", "model")
 MODELS = os.environ.get("DEMO_MODELS",
                         "Base=v2-smoke/hf,v2pilot3-Step-10=weights/hf_v2pilot3_step10")
 GPU = os.environ.get("GPU", "T4")
-SCALEDOWN = int(os.environ.get("SCALEDOWN", "300"))
+SCALEDOWN = int(os.environ.get("SCALEDOWN", "60"))
 SPECS = dict(item.split("=", 1) for item in MODELS.split(",") if item)
 SETTINGS = {"MODE": MODE, "DEMO_MODELS": MODELS, "GPU": GPU, "SCALEDOWN": str(SCALEDOWN)}
 VOL = "/vol"
@@ -64,22 +63,79 @@ def slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
-def model_endpoint(name: str, path: str):
-    def serve():
-        Path("/tmp/token").write_text(os.environ["TINY_EYES_MODEL_TOKEN"])
-        subprocess.Popen(["python", "-m", "tiny_eyes.v2_model_server", "--engine", "hf",
-                          "--checkpoint", f"{VOL}/{path}", "--model-name", name,
-                          "--host", "0.0.0.0", "--port", "8100", "--token-file", "/tmp/token"])
+PORTS = {slug(name): 8101 + i for i, name in enumerate(SPECS)}  # one model server per checkpoint
 
-    return app.function(image=image, gpu=GPU, volumes={VOL: runs}, secrets=secrets,
-                        scaledown_window=SCALEDOWN, max_containers=1, timeout=3600,
-                        serialized=True, name=f"model-{slug(name)}")(
-        modal.concurrent(max_inputs=32)(modal.web_server(8100, startup_timeout=600)(serve)))
+
+def route(port_of: dict, upstream_ready):
+    """Tiny router on :8100: /<model-slug>/<path> -> 127.0.0.1:<that model's port>/<path>."""
+    import json
+    import urllib.error
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Router(BaseHTTPRequestHandler):
+        def forward(self):
+            key, _, rest = self.path.lstrip("/").partition("/")
+            if key == "health":
+                return self.reply(200, json.dumps({"models": sorted(port_of)}).encode(),
+                                  "application/json")
+            if key not in port_of:
+                return self.reply(404, b'{"error": "unknown model"}', "application/json")
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or None
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() in ("authorization", "content-type")}
+            req = urllib.request.Request(f"http://127.0.0.1:{port_of[key]}/{rest}", data=body,
+                                         headers=headers, method=self.command)
+            try:
+                with urllib.request.urlopen(req, timeout=900) as r:
+                    self.reply(r.status, r.read(), r.headers.get("Content-Type"))
+            except urllib.error.HTTPError as e:
+                self.reply(e.code, e.read(), e.headers.get("Content-Type"))
+
+        def reply(self, code, data, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype or "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = forward
+
+        def log_message(self, *args):
+            pass
+
+    upstream_ready()
+    ThreadingHTTPServer(("0.0.0.0", 8100), Router).serve_forever()
+
+
+def wait_for_models():
+    import time
+    import urllib.request
+    for port in PORTS.values():
+        for _ in range(600):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+                break
+            except OSError:
+                time.sleep(1)
 
 
 if MODE == "model":
-    for _name, _path in SPECS.items():
-        model_endpoint(_name, _path)
+    # All checkpoints in one GPU container (a 0.8B model needs ~2 GB): they answer in parallel and
+    # the GPU is billed once. Modal starts it on the first request and stops it after SCALEDOWN.
+    @app.function(image=image, gpu=GPU, volumes={VOL: runs}, secrets=secrets,
+                  scaledown_window=SCALEDOWN, max_containers=1, timeout=3600)
+    @modal.concurrent(max_inputs=64)
+    @modal.web_server(8100, startup_timeout=600)
+    def models():
+        import threading
+        Path("/tmp/token").write_text(os.environ["TINY_EYES_MODEL_TOKEN"])
+        for (name, path), port in zip(SPECS.items(), PORTS.values()):
+            subprocess.Popen(["python", "-m", "tiny_eyes.v2_model_server", "--engine", "hf",
+                              "--checkpoint", f"{VOL}/{path}", "--model-name", name,
+                              "--host", "127.0.0.1", "--port", str(port),
+                              "--token-file", "/tmp/token"])
+        threading.Thread(target=route, args=(PORTS, wait_for_models), daemon=True).start()
 elif MODE == "all":
     @app.function(image=image, gpu=GPU, volumes={VOL: runs}, scaledown_window=SCALEDOWN,
                   max_containers=1, timeout=3600)
@@ -114,8 +170,7 @@ def upload():
 
 
 
-if __name__ == "__main__":  # print the demo's --model flags for the deployed endpoints
-    for _name in SPECS:
-        _url = modal.Function.from_name(app.name, "model-" + slug(_name)).get_web_url()
-        print(f"--model {_name}={_url}/v1", end=" ")
-    print()
+
+if __name__ == "__main__":  # print the demo's --model flags for the deployed endpoint
+    _url = modal.Function.from_name(app.name, "models").get_web_url()
+    print(" ".join(f"--model {name}={_url}/{slug(name)}/v1" for name in SPECS))
