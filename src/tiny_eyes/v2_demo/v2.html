@@ -41,6 +41,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <button type="button" id="modalstop" hidden>Stop Modal GPUs</button>
 </form>
 <div id="notice" role="status" aria-live="polite">Ready.</div>
+<details id="modallogs" hidden><summary>Modal logs (last 40 lines, live)</summary><pre id="modallines">…</pre></details>
 <section id="log"></section>
 <footer>Stop takes effect before the next action or model call; a call already running finishes first. Trajectories (JSONL + requested screenshots) are saved under the server's trajectory directory.</footer>
 </main>
@@ -124,7 +125,7 @@ stop.onclick=async()=>{
   catch(e){notice.textContent='Stop request failed: '+e;if(sources.length)stop.disabled=false}
 };
 const modalstop=document.getElementById('modalstop'),gpu=document.getElementById('gpu');
-const GPU_TEXT={on:'on (billed)',standby:'idle · starts on the next call, free until then',off:'Modal app stopped',unknown:'state unknown'};
+const GPU_TEXT={on:'on (billed)',standby:'off (free) · starts on the next call',off:'Modal app stopped',unknown:'state unknown'};
 async function pollGpu(){
   let d={state:'unknown'};
   try{d=await (await fetch('/api/modal-status')).json()}catch(e){}
@@ -144,11 +145,14 @@ modalstop.onclick=async()=>{
 fetch('/api/models').then(r=>r.json()).then(list=>{
   modalstop.hidden=gpu.hidden=!list.some(m=>m.modal);
   parallel=list.every(m=>m.kind==='endpoint');
-  if(list.length>1)sel.options[0].textContent=parallel?'Compare side by side (in parallel)':'Compare side by side (one at a time)';
-  if(!gpu.hidden){pollGpu();setInterval(pollGpu,5000)}
+  if(!gpu.hidden){pollGpu();setInterval(pollGpu,5000);
+    const box=document.getElementById('modallogs'),pre=document.getElementById('modallines');box.hidden=false;
+    const pollLogs=async()=>{try{const d=await (await fetch('/api/modal-logs')).json();
+      pre.textContent=d.lines.slice(-40).join('\n')||'(no Modal log lines yet)'}catch(e){}};
+    pollLogs();setInterval(pollLogs,3000)}
   const sel=form.elements.model;
   models=list.map(m=>m.name);
-  if(list.length>1){const o=node('option','Compare side by side (one at a time)');o.value='';sel.append(o)}
+  if(list.length>1){const o=node('option',`Compare side by side (${parallel?'in parallel':'one at a time'})`);o.value='';sel.append(o)}
   for(const m of list){const o=node('option',`${m.name} (${m.kind})`);o.value=m.name;sel.append(o)}
 }).catch(e=>notice.textContent='Cannot load models: '+e);
 </script></body></html>

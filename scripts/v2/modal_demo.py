@@ -51,12 +51,13 @@ if MODE == "all":
     image = (image.uv_pip_install("browsergym-core==0.14.3", "playwright==1.44.0")
              .run_commands("playwright install --with-deps chromium"))
 image = image.env({"PYTHONPATH": "/root/src", **SETTINGS})
+token = ""
 if modal.is_local():
     image = image.add_local_dir(Path(__file__).resolve().parents[2] / "src", "/root/src")
     token = (Path.home() / ".config/tiny-eyes/model_server_token").read_text().strip()
-    secrets = [modal.Secret.from_dict({"TINY_EYES_MODEL_TOKEN": token})]
-else:
-    secrets = []
+# The secret object must exist on both sides (the container matches objects by position); its
+# value is only read locally at deploy and reaches the container as an env var.
+secrets = [modal.Secret.from_dict({"TINY_EYES_MODEL_TOKEN": token})]
 
 
 def slug(name: str) -> str:
