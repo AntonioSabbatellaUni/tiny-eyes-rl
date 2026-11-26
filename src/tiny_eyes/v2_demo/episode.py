@@ -167,6 +167,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 prompt_error = obs.error or None
                 emit("observation", step=step, action=action, error=obs.error or None,
                      **_observed(obs))
+                emit("view", step=step,  # viewer-only thumbnail; the model does not get it
+                     image=base64.b64encode(browser.view_jpeg()).decode())
 
         trajectory.write(record)
         emit("step", step=step, action=action, valid=action is not None,

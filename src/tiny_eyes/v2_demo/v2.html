@@ -9,6 +9,9 @@ form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:14px;backgroun
 label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:600}
 input,select,button{font:inherit;border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--panel);color:var(--ink)}
 input[name=url]{width:260px}input[name=goal]{width:280px}input[name=max_steps]{width:80px}
+img.view{width:240px;max-width:100%;opacity:.9;border:1px dashed var(--line);display:block;margin-top:6px}
+#gpu{display:inline-flex;align-items:center;gap:6px}#gpu i{width:10px;height:10px;border-radius:50%;background:#999}
+#gpu[data-state=on] i{background:#2ea043;box-shadow:0 0 6px #2ea043}#gpu[data-state=standby] i{background:#d29922}#gpu[data-state=off] i{background:#cf222e}
 button{cursor:pointer;font-weight:650}button[type=submit]{background:var(--accent);color:#fff;border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 #notice{min-height:36px;padding:10px 0;color:var(--muted)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
@@ -34,7 +37,8 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <label>Thinking<input name="enable_thinking" type="checkbox" value="true" checked></label>
 <label>Max steps<input name="max_steps" type="number" min="1" max="50" value="12"></label>
 <button type="submit" id="start">Start</button><button type="button" id="stop" disabled>Stop</button>
-<button type="button" id="modalstop" hidden title="Stop the Modal app: GPU billing ends now">Stop Modal GPUs</button>
+<span id="gpu" hidden data-state="unknown"><i></i><span>GPU…</span></span>
+<button type="button" id="modalstop" hidden>Stop Modal GPUs</button>
 </form>
 <div id="notice" role="status" aria-live="polite">Ready.</div>
 <section id="log"></section>
@@ -42,9 +46,9 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 </main>
 <script>
 const form=document.querySelector('form'),notice=document.querySelector('#notice'),log=document.querySelector('#log'),start=document.querySelector('#start'),stop=document.querySelector('#stop');
-let source=null,runId=null,models=[],stopping=false;
+let sources=[],runIds=[],models=[],parallel=false,stopping=false;
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-function finish(){if(source)source.close();source=null;start.disabled=false;stop.disabled=true;for(const el of form.querySelectorAll('input,select'))el.disabled=false}
+function finish(){for(const s of sources)s.close();sources=[];start.disabled=false;stop.disabled=true;for(const el of form.querySelectorAll('input,select'))el.disabled=false}
 function renderer(log,outcome){
 const cards={};
 function card(step){if(!cards[step]){const c=node('section','','card');c.append(node('h2',step?`Step ${step}`:'Initial page'));cards[step]=c;log.append(c)}return cards[step]}
@@ -65,6 +69,7 @@ return function update(d){
     c.append(node('pre',d.valid?'action: '+d.action:'reply rejected: '+d.reply));
     return}
   if(d.kind==='screenshot'){const c=card(d.step);const img=node('img');img.alt=d.initial?'Initial screenshot':`Screenshot requested at step ${d.step}`;img.src='data:image/png;base64,'+d.image;c.append(node('p',`${d.initial?'Initial screenshot (automatic)':'Screenshot requested by model'} (${d.bytes.toLocaleString()} bytes)`,'badge'),img);return}
+  if(d.kind==='view'){const c=card(d.step);const img=node('img','','view');img.alt=`Page after step ${d.step} (viewer only)`;img.title='Viewer only: the model does not see this';img.src='data:image/jpeg;base64,'+d.image;c.append(img);return}
   if(d.kind==='step'){const c=card(d.step);if(d.action_error)c.append(node('p','Action error: '+d.action_error,'bad'));return}
   if(d.kind==='error'){notice.textContent='Error: '+d.error;return}
   if(d.kind==='outcome'){
@@ -94,39 +99,53 @@ form.onsubmit=e=>{
     return renderer(steps,outcome);
   });
   start.disabled=true;stop.disabled=false;for(const el of form.querySelectorAll('input,select'))el.disabled=true;
+  // endpoint models (e.g. Modal) run side by side; local checkpoints one after the other
+  let pending=names.length;
   function run(index){
-    runId=batchId+'-'+index;
-    q.set('model',names[index]);
-    q.set('id',runId);
-    notice.textContent='Starting '+names[index]+'…';
-    source=new EventSource('/api/run?'+q);
+    const id=batchId+'-'+index,rq=new URLSearchParams(q);
+    rq.set('model',names[index]);rq.set('id',id);runIds.push(id);
+    notice.textContent='Starting '+(parallel?names.join(' + '):names[index])+'…';
+    const source=new EventSource('/api/run?'+rq);sources.push(source);
     source.onmessage=ev=>{
       const data=JSON.parse(ev.data);
       if(data.kind!=='complete'){render[index](data);return}
-      source.close();
-      if(!stopping&&index+1<names.length)run(index+1);
-      else finish();
+      source.close();pending--;
+      if(!parallel&&!stopping&&index+1<names.length)run(index+1);
+      else if(!parallel||pending===0)finish();
     };
     source.onerror=()=>{notice.textContent='Connection closed or run rejected. Wait for the active run to finish, then Start again.';finish()};
   }
-  run(0);
+  runIds=[];
+  if(parallel)names.forEach((_,i)=>run(i));else run(0);
 };
 stop.onclick=async()=>{
   stopping=true;stop.disabled=true;notice.textContent='Stopping after the current call…';
-  try{await fetch('/api/stop?id='+encodeURIComponent(runId),{method:'POST'})}
-  catch(e){notice.textContent='Stop request failed: '+e;if(source)stop.disabled=false}
+  try{await Promise.all(runIds.map(id=>fetch('/api/stop?id='+encodeURIComponent(id),{method:'POST'})))}
+  catch(e){notice.textContent='Stop request failed: '+e;if(sources.length)stop.disabled=false}
 };
-const modalstop=document.getElementById('modalstop');
+const modalstop=document.getElementById('modalstop'),gpu=document.getElementById('gpu');
+const GPU_TEXT={on:'on (billed)',standby:'idle · starts on the next call, free until then',off:'Modal app stopped',unknown:'state unknown'};
+async function pollGpu(){
+  let d={state:'unknown'};
+  try{d=await (await fetch('/api/modal-status')).json()}catch(e){}
+  gpu.dataset.state=d.state;gpu.title=d.error||'';
+  gpu.querySelector('span').textContent=`${d.gpu||'GPU'} ${GPU_TEXT[d.state]||d.state}`+(d.containers>1?` · ${d.containers} containers`:'');
+  if(!modalstop.disabled)modalstop.textContent=d.state==='off'?'Start Modal GPUs':'Stop Modal GPUs';
+}
 modalstop.onclick=async()=>{
-  if(!confirm('Stop the Modal app? Its GPU containers end now; run modal deploy to bring it back.'))return;
-  modalstop.disabled=true;notice.textContent='Stopping the Modal app…';
-  try{const r=await fetch('/api/modal-stop',{method:'POST'});const d=await r.json();
-    notice.textContent=d.stopped?'Modal app stopped. Modal models are offline until the next modal deploy.':'Modal stop failed: '+(d.output||d.error)}
-  catch(e){notice.textContent='Modal stop failed: '+e}
-  modalstop.disabled=false;
+  const starting=gpu.dataset.state==='off';
+  if(!starting&&!confirm('Stop the Modal app? Running model calls fail; Start brings it back.'))return;
+  modalstop.disabled=true;notice.textContent=starting?'Deploying the Modal app…':'Stopping the Modal app…';
+  try{const d=await (await fetch(starting?'/api/modal-start':'/api/modal-stop',{method:'POST'})).json();
+    notice.textContent=d.ok?(starting?'Modal app ready: the GPU starts on the first model call (~20 s).':'Modal app stopped: GPU billing has ended.'):'Modal request failed: '+(d.output||d.error)}
+  catch(e){notice.textContent='Modal request failed: '+e}
+  modalstop.disabled=false;pollGpu();
 };
 fetch('/api/models').then(r=>r.json()).then(list=>{
-  modalstop.hidden=!list.some(m=>m.modal);
+  modalstop.hidden=gpu.hidden=!list.some(m=>m.modal);
+  parallel=list.every(m=>m.kind==='endpoint');
+  if(list.length>1)sel.options[0].textContent=parallel?'Compare side by side (in parallel)':'Compare side by side (one at a time)';
+  if(!gpu.hidden){pollGpu();setInterval(pollGpu,5000)}
   const sel=form.elements.model;
   models=list.map(m=>m.name);
   if(list.length>1){const o=node('option','Compare side by side (one at a time)');o.value='';sel.append(o)}
