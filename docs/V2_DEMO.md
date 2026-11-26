@@ -34,10 +34,11 @@ endpoint. Endpoint calls send `TINY_EYES_MODEL_TOKEN` as the bearer token when i
 |---|---|---|---|
 | local | this Mac | this Mac (HF/MPS) | the command above |
 | local + MLX server | this Mac | `scripts/v2/model_server_up.sh` | `--model Base=http://127.0.0.1:8100/v1` |
-| Modal models | this Mac | Modal GPU | `modal deploy scripts/v2/modal_demo.py`, then `--model NAME=https://...modal.run/v1` |
+| Modal models | this Mac | Modal GPU (T4) | `scripts/v2/modal_demo_up.sh` (one command) |
 | all on Modal | Modal GPU container | same container | `MODE=all modal deploy scripts/v2/modal_demo.py` |
 
-The full Modal commands are in the docstring of `scripts/v2/modal_demo.py`. Upload the
+`modal_demo_up.sh` deploys the endpoints, finds their URLs, starts the page and opens it;
+Ctrl-C stops the page and the Modal app. The manual steps are in `scripts/v2/modal_demo.py`. Upload the
 checkpoints once with `modal run scripts/v2/modal_demo.py::upload`. Idle containers stop after
 5 minutes; when any model is on Modal the page shows **Stop Modal GPUs**, which stops the app
 at once (`modal app stop -y tiny-eyes-v2-demo`). Deploy again to bring it back.

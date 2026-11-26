@@ -7,7 +7,8 @@ Both modes reuse the existing code unchanged: `tiny_eyes.v2_model_server --engin
   # once per checkpoint: copy the weights to the volume (skips the ones already there)
   modal run scripts/v2/modal_demo.py::upload
 
-  # MODE=model (default): one GPU endpoint per model; the browser and page run on this Mac
+  # MODE=model (default): one GPU endpoint per model; the browser and page run on this Mac.
+  # One command does all of it: scripts/v2/modal_demo_up.sh. By hand:
   modal deploy scripts/v2/modal_demo.py          # prints https://...-model-<name>.modal.run
   TINY_EYES_MODEL_TOKEN="$(cat ~/.config/tiny-eyes/model_server_token)" PYTHONPATH=src \
     runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
@@ -110,3 +111,11 @@ def upload():
             for f in sorted((root / path).iterdir()):
                 if f.is_file() and not f.name.startswith("."):
                     batch.put_file(f, f"{path}/{f.name}")
+
+
+
+if __name__ == "__main__":  # print the demo's --model flags for the deployed endpoints
+    for _name in SPECS:
+        _url = modal.Function.from_name(app.name, "model-" + slug(_name)).get_web_url()
+        print(f"--model {_name}={_url}/v1", end=" ")
+    print()
