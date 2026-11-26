@@ -1,3 +1,5 @@
+![tiny-eyes-rl pixel-art banner showing an agent clicking a browser button](docs/figures/tiny-eyes-banner.webp)
+
 # tiny-eyes-rl
 
 Train a small Qwen model to use a browser with GRPO. v2 uses BrowserGym
