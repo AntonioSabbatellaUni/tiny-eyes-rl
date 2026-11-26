@@ -20,6 +20,8 @@ import re
 import shutil
 import subprocess
 import threading
+import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -121,6 +123,27 @@ def modal_status() -> dict:
             "gpu": os.environ.get("GPU", "T4")}  # what modal_demo.py was deployed with
 
 
+NOISY_LOG = re.compile(r"Loading weights|is falling back to its reference|^\s*$")
+
+
+def follow_modal_logs(lines: deque) -> None:
+    """Keep the last lines of `modal app logs` for the page; restart when the stream ends
+    (it does on every deploy or stop). Runs on a daemon thread for the server's lifetime."""
+    while True:
+        try:
+            modal = shutil.which("modal") or str(Path.home() / ".local/bin/modal")
+            with subprocess.Popen([modal, "app", "logs", MODAL_APP, "--timestamps"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True) as proc:
+                for line in proc.stdout:
+                    line = line.replace("\r", "\n").rstrip().rsplit("\n", 1)[-1]
+                    if not NOISY_LOG.search(line):
+                        lines.append(line[:300])
+        except OSError as exc:
+            lines.append(f"(cannot read Modal logs: {exc})")
+        time.sleep(5)
+
+
 def event(data: dict) -> bytes:
     return ("data: " + json.dumps(data, ensure_ascii=True) + "\n\n").encode()
 
@@ -158,6 +181,10 @@ class V2Demo:
         self.chromium_path = chromium_path
         self.active: dict[str, threading.Event] = {}
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="v2-demo")
+        self.modal_logs: deque = deque(maxlen=200)
+        if models.uses_modal():
+            threading.Thread(target=follow_modal_logs, args=(self.modal_logs,), daemon=True,
+                             name="modal-logs").start()
         # endpoint models run side by side, one process each; these threads only relay events
         self.relays = ThreadPoolExecutor(max_workers=max(1, len(models.specs)),
                                          thread_name_prefix="v2-relay")
@@ -269,6 +296,8 @@ class V2Demo:
                 except (OSError, subprocess.TimeoutExpired) as exc:
                     ok, output = False, f"{type(exc).__name__}: {exc}"
                 await response(writer, 200 if ok else 502, {"ok": ok, "output": output[-500:]})
+            elif method == "GET" and path.path == "/api/modal-logs":
+                await response(writer, 200, {"lines": list(self.modal_logs)})
             elif method == "GET" and path.path == "/api/modal-status":
                 await response(writer, 200, await asyncio.to_thread(modal_status))
             elif method == "GET" and path.path == "/api/models":
