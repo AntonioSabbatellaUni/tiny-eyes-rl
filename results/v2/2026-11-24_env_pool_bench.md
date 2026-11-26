@@ -79,7 +79,7 @@ If the rollout needs ≤ 1.5 s p50 step latency, N = 8 meets it (1.25 s). N = 16
 ## Reproduce
 
 ```bash
-# M5 → Mac: needs ssh key access to 100.82.143.17, OrbStack docker at /usr/local/bin/docker,
+# M5 → Mac: needs ssh key access to mac2019, OrbStack docker at /usr/local/bin/docker,
 # and the tiny-eyes-env image on the Mac.
 export TINY_EYES_POOL_TOKEN=$(openssl rand -hex 16)        # never commit it
 scripts/v2/bench_env_pool_mac.sh 4 8 16 32                  # REPS=3 DUR=90 WARM=15 by default

@@ -14,7 +14,7 @@
 # `down` kills only the SSH processes carrying these three service forwards.
 set -euo pipefail
 
-MAC=${MAC:-100.82.143.17}
+MAC=${MAC:-mac2019}  # ssh alias (~/.ssh/config: Host mac2019)
 ENV_PORT=19201          # local and Mac side
 WEB_PORT=3310          # local port (3300 is taken on this M5 by OrbStack)
 WEB_REMOTE=3300        # tey-webshop-server port on the Mac

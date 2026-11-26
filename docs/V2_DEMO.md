@@ -12,7 +12,7 @@ Requirements: the smoke venv (`runs/v2-smoke/venv`) with `browsergym-core==0.14.
 `V2_CHROMIUM_PATH` or pass `--chromium-path`.
 
 ```sh
-cd /Users/antoniosb/projects/tiny-eyes-rl-perf
+cd tiny-eyes-rl  # repo root
 PYTHONPATH=src runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
   --model Base=runs/v2-smoke/hf \
   --model v2pilot3-Step-10=runs/weights/hf_v2pilot3_step10 --device auto
@@ -64,7 +64,7 @@ The v2 tests use fakes for the model and browser; they need neither torch nor Pl
 
 ## Deploy note (2019 Mac, not done in this change)
 
-The live v1 deployment (`ssh 100.82.143.17`, container `tey-demo-app` on :8090, llama-servers
+The live v1 deployment (`ssh mac2019`, container `tey-demo-app` on :8090, llama-servers
 on :8091/:8092) was not touched. To add the v2 demo there later, run it as a separate
 container on a new port (for example 8093) from the same image, mounting the trajectory
 directory, and point `--model` at an existing llama-server (`NAME=http://host:8091/v1`) or

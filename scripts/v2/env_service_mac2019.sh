@@ -16,7 +16,7 @@
 # appears in a command line. Override the defaults below with environment variables.
 set -euo pipefail
 
-MAC=${MAC:-100.82.143.17}
+MAC=${MAC:-mac2019}  # ssh alias (~/.ssh/config: Host mac2019)
 DOCKER=/usr/local/bin/docker
 ENV_WORKERS=${ENV_WORKERS:-8}
 ENV_CONTEXTS=${ENV_CONTEXTS:-8}          # per worker; 8 x 8 = 64 contexts (results/v2/env_pool_bench/oversub)
