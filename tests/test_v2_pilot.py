@@ -53,7 +53,11 @@ def test_pilot_settings_match_the_owner_spec():
     assert env["PILOT_MINI_BATCH_PROMPTS"] == env["PILOT_PROMPTS_PER_UPDATE"]  # one step per update
     assert env["PILOT_ENABLE_THINKING"] == "true"
     assert env["PILOT_MAX_NEW_TOKENS"] == "512" and env["PILOT_ACTION_TOKENS"] == "48"
-    assert env["PILOT_MAX_TURNS"] == "6" and env["PILOT_MAX_RESPONSE_LEN"] == "10240"
+    assert env["PILOT_MAX_TURNS"] == "6"
+    # veRL asserts that a packed micro-batch cap is >= the longest possible sequence
+    longest = int(env["PILOT_MAX_PROMPT_LEN"]) + int(env["PILOT_MAX_RESPONSE_LEN"])
+    assert longest <= int(env["PILOT_PPO_MAX_TOKEN_LEN_PER_GPU"])
+    assert longest <= int(env["PILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU"])
     assert env["PILOT_INIT_MODEL"] == "Antonyo/tiny-eyes-v2-v2pilot2@step20"
     assert len(env["PILOT_INIT_MODEL_SHA256"]) == 64
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
