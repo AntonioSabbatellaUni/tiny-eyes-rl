@@ -188,9 +188,10 @@ class HFEngine:
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
         if device == "auto":
-            device = "mps" if torch.backends.mps.is_available() else "cpu"
+            device = ("cuda" if torch.cuda.is_available()
+                      else "mps" if torch.backends.mps.is_available() else "cpu")
         self.torch, self.device, self.checkpoint = torch, device, checkpoint
-        dtype = torch.bfloat16 if device == "mps" else torch.float32
+        dtype = torch.float32 if device == "cpu" else torch.bfloat16
         self.processor = AutoProcessor.from_pretrained(checkpoint, local_files_only=True)
         self.model = AutoModelForImageTextToText.from_pretrained(
             checkpoint, dtype=dtype, local_files_only=True).to(device).eval()
