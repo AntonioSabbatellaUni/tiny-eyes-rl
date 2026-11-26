@@ -56,9 +56,15 @@ class BrowserSession:
         if chromium_path:
             ensure_playwright_alias(chromium_path)
         pw_kwargs = {"executable_path": chromium_path} if chromium_path else {}
+        # BrowserGym's CDP screenshot drops Playwright's viewport emulation on newer Chromium
+        # (159 here): the page fell back to the 756x469 headless window, so e.g. Wikipedia hid its
+        # search box and every fill/click on it timed out. A real window of the right size avoids
+        # it; 807 = 720 visible + the headless window's 87 px of browser UI (1280x720 page, as in
+        # training).
         self.env = BrowserEnv(task_entrypoint=OpenEndedTask,
                               task_kwargs={"start_url": start_url, "goal": goal},
-                              headless=headless, viewport=viewport,
+                              headless=headless, resizeable_window=True,
+                              viewport=viewport or {"width": 1280, "height": 807},
                               pw_chromium_kwargs=pw_kwargs,
                               action_mapping=self.actions.to_python_code)
         self._obs, _ = self.env.reset(seed=0)
