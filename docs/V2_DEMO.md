@@ -24,6 +24,23 @@ Models are a selector: `--model NAME=PATH` loads a local HF checkpoint (MPS/CPU)
 Pass two `--model` flags to compare the same URL and goal side by side. Runs execute in order,
 with one local checkpoint resident at a time. The page also supports individual runs.
 
+## Where the model and the browser run
+
+The browser always runs inside the demo process, so it runs wherever you start the demo. The
+model runs wherever each `--model` points: a local path (this process) or any `http(s)://.../v1`
+endpoint. Endpoint calls send `TINY_EYES_MODEL_TOKEN` as the bearer token when it is set.
+
+| Setup | Browser + page | Model | Command |
+|---|---|---|---|
+| local | this Mac | this Mac (HF/MPS) | the command above |
+| local + MLX server | this Mac | `scripts/v2/model_server_up.sh` | `--model Base=http://127.0.0.1:8100/v1` |
+| Modal models | this Mac | Modal GPU | `modal serve scripts/v2/modal_demo.py`, then `--model NAME=https://...modal.run/v1` |
+| all on Modal | Modal GPU container | same container | `MODE=all modal serve scripts/v2/modal_demo.py` |
+
+The full Modal commands are in the docstring of `scripts/v2/modal_demo.py`. Upload the
+checkpoints once with `modal run scripts/v2/modal_demo.py::upload`. After a session, run
+`modal container list` and stop anything left with `modal app stop -y <app id>` (GPU billing).
+
 Single episode from the shell (no server):
 
 ```sh

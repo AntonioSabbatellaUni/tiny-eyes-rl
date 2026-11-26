@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import urllib.request
 from typing import Any
 
@@ -43,10 +44,11 @@ class HFGenerator:
         from transformers import AutoModelForImageTextToText, AutoProcessor
 
         if device == "auto":
-            device = "mps" if torch.backends.mps.is_available() else "cpu"
+            device = ("cuda" if torch.cuda.is_available()
+                      else "mps" if torch.backends.mps.is_available() else "cpu")
         self.name, self.device, self.enable_thinking = str(model_dir), device, enable_thinking
         self.torch = torch
-        dtype = torch.bfloat16 if device == "mps" else torch.float32
+        dtype = torch.float32 if device == "cpu" else torch.bfloat16
         self.processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True)
         self.model = AutoModelForImageTextToText.from_pretrained(
             model_dir, dtype=dtype, local_files_only=True).to(device).eval()
@@ -142,7 +144,8 @@ class OpenAIGenerator:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.enable_thinking = enable_thinking
-        self.api_key = api_key
+        # The v2 model server (local or Modal) needs its bearer token; read it from the env.
+        self.api_key = api_key or os.environ.get("TINY_EYES_MODEL_TOKEN")
         self.timeout = timeout
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
