@@ -12,15 +12,17 @@ Requirements: the smoke venv (`runs/v2-smoke/venv`) with `browsergym-core==0.14.
 `V2_CHROMIUM_PATH` or pass `--chromium-path`.
 
 ```sh
-cd /Users/antoniosb/projects/tiny-eyes-rl
+cd /Users/antoniosb/projects/tiny-eyes-rl-perf
 PYTHONPATH=src runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
-  --model qwen3.5-0.8b=runs/v2-smoke/hf --device auto
+  --model Base=runs/v2-smoke/hf \
+  --model v2pilot3-Step-10=runs/weights/hf_v2pilot3_step10 --device auto
 # open http://127.0.0.1:8093
 ```
 
 Models are a selector: `--model NAME=PATH` loads a local HF checkpoint (MPS/CPU); 
 `--model NAME=http://host:port/v1` points at an OpenAI-compatible server (llama.cpp, vLLM).
-Pass several `--model` flags to choose between them in the page. Only one model is resident.
+Pass two `--model` flags to compare the same URL and goal side by side. Runs execute in order,
+with one local checkpoint resident at a time. The page also supports individual runs.
 
 Single episode from the shell (no server):
 
@@ -54,7 +56,7 @@ the Chromium install step (`playwright install chromium`) in that image.
 
 - Free-URL episodes are unscored; outcomes are judged from the final URL and title, or from
   the MiniWoB `WOB_REWARD_GLOBAL` when the page exposes it.
-- The model's thinking is off by default (training used `enable_thinking=False`); pass
-  `--enable-thinking` to show a thinking block, but that changes the prompt template.
+- The page starts with thinking enabled for both models. Toggle Thinking to use the
+  same setting for both runs. Local inference uses the demo's sampled MPS decoding.
 - BrowserGym captures a screenshot for every observation; only requested ones are sent to
   the model or shown in the page.

@@ -97,6 +97,10 @@ class HFGenerator:
             action_batch = dict(batch)
             action_batch["input_ids"] = self.torch.cat((batch.input_ids, continuation), dim=1)
             action_batch["attention_mask"] = self.torch.ones_like(action_batch["input_ids"])
+            if "mm_token_type_ids" in batch:
+                token_types = batch["mm_token_type_ids"]
+                text_types = token_types.new_zeros(continuation.shape)
+                action_batch["mm_token_type_ids"] = self.torch.cat((token_types, text_types), dim=1)
             with self.torch.inference_mode():
                 action_out = self.model.generate(
                     **action_batch, do_sample=True, temperature=0.8, top_p=0.95,

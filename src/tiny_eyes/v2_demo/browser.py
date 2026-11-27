@@ -56,9 +56,15 @@ class BrowserSession:
         if chromium_path:
             ensure_playwright_alias(chromium_path)
         pw_kwargs = {"executable_path": chromium_path} if chromium_path else {}
+        # BrowserGym's CDP screenshot drops Playwright's viewport emulation on newer Chromium
+        # (159 here): the page fell back to the 756x469 headless window, so e.g. Wikipedia hid its
+        # search box and every fill/click on it timed out. A real window of the right size avoids
+        # it; 807 = 720 visible + the headless window's 87 px of browser UI (1280x720 page, as in
+        # training).
         self.env = BrowserEnv(task_entrypoint=OpenEndedTask,
                               task_kwargs={"start_url": start_url, "goal": goal},
-                              headless=headless, viewport=viewport,
+                              headless=headless, resizeable_window=True,
+                              viewport=viewport or {"width": 1280, "height": 807},
                               pw_chromium_kwargs=pw_kwargs,
                               action_mapping=self.actions.to_python_code)
         self._obs, _ = self.env.reset(seed=0)
@@ -66,8 +72,13 @@ class BrowserSession:
     def observe(self) -> Observation:
         from browsergym.utils.obs import flatten_axtree_to_str
 
-        return Observation(url=self._obs["url"], title=self._title(),
-                           tree=flatten_axtree_to_str(self._obs["axtree_object"]),
+        from tiny_eyes.v2_obs import compress_observation
+
+        # Same 3000-token compression as the training env pool (a full Wikipedia tree is ~100k chars).
+        tree = compress_observation(flatten_axtree_to_str(self._obs["axtree_object"]),
+                                    self._obs.get("extra_element_properties"),
+                                    self._obs.get("focused_element_bid")).text
+        return Observation(url=self._obs["url"], title=self._title(), tree=tree,
                            error=self._obs["last_action_error"])
 
     def step(self, action: str) -> Observation:

@@ -4,7 +4,7 @@ Run locally on the M5:
     python -m tiny_eyes.v2_demo --port 8093 --model qwen3.5-0.8b=runs/v2-smoke/hf
 
 The v1 Mirage demo (tiny_eyes.demo.server, port 8090) is separate and unchanged.
-Each episode runs in its own worker thread (Playwright's sync API must stay on one thread);
+All episodes share one worker thread (Playwright's sync API must stay on one thread);
 the HTTP handler only streams events. Stop takes effect before the next action or model call.
 """
 from __future__ import annotations
@@ -16,6 +16,7 @@ import os
 import queue
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -104,6 +105,7 @@ class V2Demo:
         self.models, self.trajectory_dir = models, trajectory_dir
         self.chromium_path = chromium_path
         self.active: dict[str, threading.Event] = {}
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="v2-demo")
 
     def _work(self, cfg: EpisodeConfig, q: queue.Queue, stop: threading.Event):
         def emit(kind: str, **data):
@@ -126,9 +128,7 @@ class V2Demo:
     async def stream(self, writer, cfg: EpisodeConfig):
         q, stop = queue.Queue(), threading.Event()
         self.active[cfg.run_id] = stop
-        worker = threading.Thread(target=self._work, args=(cfg, q, stop), daemon=True,
-                                  name=f"v2-{cfg.run_id}")
-        worker.start()
+        self.worker.submit(self._work, cfg, q, stop)
         try:
             writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
                          b"Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
