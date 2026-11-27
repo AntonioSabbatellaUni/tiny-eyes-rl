@@ -61,6 +61,7 @@ export_loop() {
         echo "$(date +%T) step $n: merge"
         "$PY" -m verl.model_merger merge --backend fsdp --local_dir "$src/actor" --target_dir "$dst" \
           > "$LOGS/merge_${run}_$n.log" 2>&1 \
+          && cp /workspace/models/qwen3.5-0.8b-original/*preprocessor_config.json "$dst/" \
           && (cd "$dst" && find . -type f ! -name SHA256SUMS ! -name '.*' -print0 | xargs -0 sha256sum > SHA256SUMS) \
           && touch "$dst/.ok" || { echo "$(date +%T) step $n: merge FAILED (see merge_${run}_$n.log)"; exec 9>&-; continue; }
       fi
