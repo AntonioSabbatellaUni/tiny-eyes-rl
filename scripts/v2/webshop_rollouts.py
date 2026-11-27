@@ -35,6 +35,7 @@ from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
 from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
+MAX_CONSECUTIVE_ERRORS = 8  # as miniwob_screen.py
 HISTORY_EXCHANGES = 3  # keep the last N (observation, reply, result) turns in the prompt
 
 
@@ -203,12 +204,23 @@ def main() -> None:
 
     jobs = [(index, sample) for index in indices for sample in range(args.samples)]
     lock = threading.Lock()
+    failures = [0]  # consecutive episode errors: a dead server or tunnel stops the run
     with out.open("w") as f:
         def one(job):
             index, sample = job
-            ep = run_episode(args.base, index, sample, index * 100000 + sample * 997, get_sampler(),
-                             args.max_decisions, args.split, enable_thinking=enable_thinking)
+            try:
+                ep = run_episode(args.base, index, sample, index * 100000 + sample * 997,
+                                 get_sampler(), args.max_decisions, args.split,
+                                 enable_thinking=enable_thinking)
+            except Exception as exc:  # one broken episode is skipped, not recorded as a failure
+                with lock:
+                    failures[0] += 1
+                    print(json.dumps({"idx": index, "s": sample, "error": repr(exc)[:200]}), flush=True)
+                    if failures[0] >= MAX_CONSECUTIVE_ERRORS:
+                        raise SystemExit(f"{failures[0]} consecutive episode errors; last: {exc!r}")
+                return
             with lock:
+                failures[0] = 0
                 f.write(json.dumps(ep, ensure_ascii=False) + "\n")
                 f.flush()
                 print(json.dumps({"idx": index, "s": sample, "reward": ep["reward"],

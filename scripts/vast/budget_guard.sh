@@ -46,7 +46,8 @@ stop_instance() {
 decide() {
   awk -v s="$1" -v st="$2" -v r="$3" -v cap="$MAX_USD" -v hmax="$MAX_HOURS" 'BEGIN {
     h = s / 3600; spend = h * r;
-    if (st != "running") { print "gone " st; exit }
+    if (st == "" && h < hmax) { print "retry"; exit }  # empty API reply: not a state
+    if (st != "running" && st != "") { print "gone " st; exit }
     if (h >= hmax) { printf "stop hours %.2f >= %s\n", h, hmax; exit }
     if (r > 0 && spend >= cap) { printf "stop spend %.2f >= %s (rate %s/h)\n", spend, cap, r; exit }
     printf "continue %.2f USD %.2f h\n", spend, h
@@ -54,11 +55,12 @@ decide() {
 }
 
 while true; do
-  read -r status dph <<< "$(fields)"
+  read -r status dph <<< "$(fields 2>/dev/null)"
   verdict=$(decide $(( $(date +%s) - START )) "$status" "$dph")
   case "$verdict" in
     stop*) echo "$(date +%T) budget guard: ${verdict#stop }"; stop_instance; exit 0 ;;
     gone*) echo "$(date +%T) instance $ID is ${verdict#gone }: budget guard exits"; exit 0 ;;
+    retry) echo "$(date +%T) budget guard: status read failed, retrying" ;;
     *) echo "$(date +%T) budget guard: ${verdict#continue }" ;;
   esac
   [ "$TEST" = 1 ] && exit 0
