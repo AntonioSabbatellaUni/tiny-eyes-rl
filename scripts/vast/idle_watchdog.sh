@@ -41,7 +41,7 @@ while true; do
     api -X PUT -H "Content-Type: application/json" -d '{"state":"stopped"}' \
         "https://console.vast.ai/api/v0/instances/$ID/"; echo; exit 0
   fi
-  read -r gpu cpu keep <<< "$(ssh -i ~/.ssh/vast_ai_ed25519 -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o BatchMode=yes \
+  read -r gpu cpu keep <<< "$(ssh -i ~/.ssh/vast_ai_ed25519 -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
       -p "$port" "root@$host" "$PROBE" 2>/dev/null < /dev/null)"
   if [ -z "$gpu" ]; then
     echo "$(date +%T) probe failed (ssh), not counting"

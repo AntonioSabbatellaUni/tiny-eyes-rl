@@ -49,4 +49,7 @@ def run(args: list[str]) -> str:
 
 
 if __name__ == "__main__":
-    print(run(sys.argv[1:]))
+    if sys.argv[1:] in ([], ["-h"], ["--help"]):
+        print(__doc__)
+    else:
+        print(run(sys.argv[1:]))

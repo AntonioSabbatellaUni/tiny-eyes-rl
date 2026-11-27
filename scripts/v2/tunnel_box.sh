@@ -28,16 +28,17 @@ WS_TRAIN_REMOTE=${WS_TRAIN_REMOTE:-3301}
 cmd=${1:-status}
 HOST=${2:-}; SSH_PORT=${3:-}
 
-mark() { echo "ssh -f -N .*-R 127.0.0.1:${ENV_PORT}:127.0.0.1:${ENV_PORT} .*root@${HOST}"; }
+mark() { echo "^ssh -f -N .*-R 127[.]0[.]0[.]1:${ENV_PORT}:127[.]0[.]0[.]1:${ENV_PORT} .*root@${HOST//./[.]}$"; }
 running() { [ -n "$HOST" ] && pgrep -f "$(mark)" >/dev/null 2>&1; }
 listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 
 case "$cmd" in
   up)
     [ -n "$HOST" ] && [ -n "$SSH_PORT" ] || { echo "usage: $0 up <box_host> <box_ssh_port>" >&2; exit 2; }
-    cmd_ssh=(ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o IdentitiesOnly=yes
-             -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no
-             -i "$SSH_KEY" -p "$SSH_PORT"
+    box_ssh=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5
+             -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$SSH_KEY" -p "$SSH_PORT")
+    cmd_ssh=(ssh -f -N "${box_ssh[@]}" -o ExitOnForwardFailure=yes
+             -o ServerAliveInterval=30 -o ServerAliveCountMax=3
              -R "127.0.0.1:${ENV_PORT}:127.0.0.1:${ENV_PORT}"
              -L "127.0.0.1:${VLLM_FWD}:127.0.0.1:${VLLM_BOX}"
              "root@${HOST}")
@@ -57,7 +58,19 @@ case "$cmd" in
       ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=30 \
           -L "$WS_TRAIN_PORT:127.0.0.1:$WS_TRAIN_REMOTE" "$MAC" && echo "WebShop synthetic: M5 $WS_TRAIN_PORT -> Mac $WS_TRAIN_REMOTE"
     fi
-    if running; then echo "box tunnel already up"; else "${cmd_ssh[@]}" && echo "box tunnel up: box $ENV_PORT -> M5 $ENV_PORT -> Mac env; M5 $VLLM_FWD -> box vLLM"; fi
+    if running; then
+      # /health may require authentication. A 401 still proves the reverse forward reaches the pool.
+      code=$(ssh "${box_ssh[@]}" "root@$HOST" \
+        "curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:$ENV_PORT/health" </dev/null) || code=
+      case "$code" in 200|401) echo "box tunnel already up"; exit 0 ;; esac
+      pkill -f "$(mark)" || true
+      for _ in 1 2 3 4 5; do
+        running || break
+        sleep 1
+      done
+    fi
+    "${cmd_ssh[@]}"
+    echo "box tunnel up: box $ENV_PORT -> M5 $ENV_PORT -> Mac env; M5 $VLLM_FWD -> box vLLM"
     ;;
   down)
     if [ -n "$HOST" ] && running; then pkill -f "$(mark)" && echo "box tunnel down"; else echo "box tunnel not running"; fi

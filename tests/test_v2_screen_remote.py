@@ -97,3 +97,19 @@ def test_remote_worker_wrong_token_ends_the_episode_with_an_error(screen):
         out = _read(worker)
         worker.close()
     assert out["type"] == "result" and "error" in out
+
+
+def test_screen_aborts_after_eight_transport_errors(screen, monkeypatch, tmp_path):
+    async def fail_to_open(self):
+        raise screen._TransportError("connection refused")
+
+    def unexpected_generation(*args, **kwargs):
+        pytest.fail("an unreachable env must never reach generation")
+
+    monkeypatch.setattr(screen.RemoteEnv, "open", fail_to_open)
+    monkeypatch.setattr(screen, "_http_generator", lambda *args: (unexpected_generation, "stub"))
+    output = tmp_path / "screen.jsonl"
+    with pytest.raises(SystemExit, match="8 consecutive env-pool transport errors"):
+        screen._run(None, str(output), 20, [7], 1, 1, [TASK], env_url="http://localhost",
+                    model_url="http://localhost")
+    assert len(output.read_text().splitlines()) == 8

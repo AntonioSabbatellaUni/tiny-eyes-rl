@@ -29,8 +29,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, select_action, user_message  # noqa: E402
 from tiny_eyes.v2_rollouts import final_answer, retrieved_data  # noqa: E402
-from webarena_smoke import BASE, SHELL, login  # noqa: E402
 
+BASE = "http://localhost:7780"
+ADMIN_USER, ADMIN_PASS = "admin", "admin1234"
 TASKS_JSON = ROOT / "runs" / "v2-wa" / "source" / "tasks.json"
 TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
 # TINY_EYES_WA_RUN_ROOT: per-label output root (the native evaluator reads eval_result.json from it)
@@ -40,6 +41,15 @@ HISTORY_EXCHANGES = 3
 GOAL_SUFFIX = ("\nWhen you have the answer, reply with one line that calls send_msg_to_user "
                "with your answer as a single quoted string argument, and nothing else.")
 START = BASE + "/admin/admin/dashboard/"
+
+def login(pg):
+    pg.goto(BASE + "/admin", wait_until="domcontentloaded", timeout=60000)
+    if pg.locator("#username").count():
+        pg.fill("#username", ADMIN_USER)
+        pg.fill("#login", ADMIN_PASS)
+        pg.click("input[type=submit], button[type=submit], .action-login")
+        pg.wait_for_load_state("domcontentloaded")
+
 
 # Runs in the page: assigns data-bid to each visible interactive node and returns the tree.
 AX_JS = """() => {
@@ -216,7 +226,7 @@ def main() -> None:
     out = ROOT / args.out
     out.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p, out.open("w") as f:
-        browser = p.chromium.launch(headless=True, executable_path=SHELL)
+        browser = p.chromium.launch(headless=True)
         for sample in range(args.samples):
             sample_dir = RUN_ROOT / f"s{sample}"
             for task in tasks:

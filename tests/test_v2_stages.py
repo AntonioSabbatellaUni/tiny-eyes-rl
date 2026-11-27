@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,7 +103,7 @@ def test_the_full_sequence_estimate_is_visible_against_the_owner_cap(tmp_path):
     proc, out, _ = _dry(tmp_path)
     line = [ln for ln in out.splitlines() if "cost estimate" in ln][0]
     # the proposed stage hours (configs/v2/pilot.env) at the reference price: printed, not hidden
-    assert "~6 h" in line and "cap $4" in line
+    assert "~5.267 h" in line and "cap $4" in line
 
 
 def test_the_dry_run_prints_the_watchdogs_the_tunnel_and_the_pause(tmp_path):
@@ -238,3 +240,31 @@ def test_pilot_env_declares_the_stage_budget_and_mixture_settings():
         float(values["PILOT_MIX_WEBARENA"]) == pytest.approx(1.0)
     assert values["PILOT_EVAL_SEED_BASE"] == "200000"           # frozen eval seeds: disjoint from val (100000+)
     assert values["PILOT_VARIANT"] == "mm"
+
+
+def test_launcher_python_entrypoints_load_without_running_work():
+    scripts = set()
+    for shell in ("vast_pilot.sh", "pull_pilot.sh", "run_grpo_pilot_box.sh", "box_sidecars.sh"):
+        scripts.update(re.findall(r"scripts/v2/([a-z_]+\.py)", (SCRIPTS / shell).read_text()))
+
+    code = """
+import runpy
+import sys
+from pathlib import Path
+
+for script in sys.argv[1:]:
+    sys.path.insert(0, str(Path(script).parent))
+    if Path(script).name == "pool_metrics_log.py":
+        # This script parses arguments at module level.
+        sys.argv = [script, "--help"]
+        try:
+            runpy.run_path(script, run_name="__main__")
+        except SystemExit as exc:
+            assert exc.code == 0, script
+    else:
+        runpy.run_path(script)
+    sys.path.pop(0)
+"""
+    subprocess.run([sys.executable, "-c", code, *[str(SCRIPTS / s) for s in sorted(scripts)]],
+                   cwd=ROOT, env={**os.environ, "PYTHONPATH": "src", "HF_HUB_OFFLINE": "1"},
+                   capture_output=True, text=True, check=True, timeout=30)
