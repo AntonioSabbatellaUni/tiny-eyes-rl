@@ -169,7 +169,7 @@ job_start() {
     pid=$! waited=0
     while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 90 ]; do sleep 1; waited=$((waited + 1)); done
     if kill -0 "$pid" 2>/dev/null; then  # macOS has no timeout(1)
-      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true  # set -e: a killed ssh must not end the launcher
+      kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true  # set -e: a killed ssh must not end the launcher
       say "job $1: start ssh held open past 90 s; closed it (job tracked by its .exit file)"; return 0
     fi
     rc=0; wait "$pid" || rc=$?
