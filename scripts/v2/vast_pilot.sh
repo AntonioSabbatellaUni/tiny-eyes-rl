@@ -119,7 +119,7 @@ show() { printf '   $ %s\n' "$*"; }
 # run <cmd...>: print the command; execute unless --dry-run
 run() { show "$(printf '%q ' "$@")"; [ "$DRY" = 1 ] || "$@"; }
 
-BOX_SSH=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5
+BOX_SSH=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15
          -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 
 # rssh '<remote shell>': run on the box over the direct ssh port
@@ -169,7 +169,7 @@ job_start() {
     pid=$! waited=0
     while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 90 ]; do sleep 1; waited=$((waited + 1)); done
     if kill -0 "$pid" 2>/dev/null; then  # macOS has no timeout(1)
-      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+      kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true  # set -e: a killed ssh must not end the launcher
       say "job $1: start ssh held open past 90 s; closed it (job tracked by its .exit file)"; return 0
     fi
     rc=0; wait "$pid" || rc=$?

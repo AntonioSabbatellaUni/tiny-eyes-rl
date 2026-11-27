@@ -35,7 +35,7 @@ listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
 case "$cmd" in
   up)
     [ -n "$HOST" ] && [ -n "$SSH_PORT" ] || { echo "usage: $0 up <box_host> <box_ssh_port>" >&2; exit 2; }
-    box_ssh=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5
+    box_ssh=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$SSH_KEY" -p "$SSH_PORT")
     cmd_ssh=(ssh -f -N "${box_ssh[@]}" -o ExitOnForwardFailure=yes
              -o ServerAliveInterval=30 -o ServerAliveCountMax=3
