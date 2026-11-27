@@ -23,7 +23,10 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 
+from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
+
 TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
+ACTION_TOKENS = int(os.environ.get("PILOT_ACTION_TOKENS", "48"))  # action segment after the thought
 THINKING_ENV = "PILOT_ENABLE_THINKING"
 
 
@@ -95,6 +98,7 @@ class ModelClient:
         self.api_key = api_key
         self.timeout = timeout
         self.connect_retries = connect_retries
+        self._vllm: bool | None = None
 
     def _request(self, method: str, path: str, body: dict | None = None,
                  timeout: float | None = None) -> dict:
@@ -128,6 +132,12 @@ class ModelClient:
     def models(self) -> list[str]:
         return [m["id"] for m in self._request("GET", "/v1/models", timeout=10)["data"]]
 
+    def _is_vllm(self) -> bool:
+        if self._vllm is None:
+            data = self._request("GET", "/v1/models", timeout=10)["data"]
+            self._vllm = any(m.get("owned_by") == "vllm" for m in data)
+        return self._vllm
+
     def served_model(self) -> str:
         if self.model is None:
             self.model = self.models()[0]
@@ -150,6 +160,8 @@ class ModelClient:
             body["seed"] = int(seed)
         if stop:
             body["stop"] = list(stop)
+        if thinking and self._is_vllm():
+            return self._chat_vllm_thinking(body)
         data = self._request("POST", "/v1/chat/completions", body)
         # vLLM (OpenAI schema) has no per-choice generated_tokens: with one choice, usage is exact
         completion_fallback = int((data.get("usage") or {}).get("completion_tokens", 0)) \
@@ -161,6 +173,41 @@ class ModelClient:
                           forced_close=bool(c.get("forced_close", False)))
                    for c in sorted(data["choices"], key=lambda c: c["index"])]
         return ChatResult(choices=choices, prompt_tokens=int(data["usage"]["prompt_tokens"]))
+
+
+    def _chat_vllm_thinking(self, body: dict[str, Any]) -> ChatResult:
+        """Budget forcing on plain vLLM, as in the training loop and our model server.
+
+        vLLM ignores the top-level enable_thinking (it reads chat_template_kwargs) and has no
+        thought budget, so: think up to max_tokens (stop at </think>), close the thought if the
+        budget ran out, then continue the same assistant turn for at most ACTION_TOKENS.
+        """
+        if body["n"] != 1:
+            raise ValueError("vLLM thinking needs n=1")
+        stop = body.pop("stop", None)
+        body.pop("enable_thinking")
+        body.update(chat_template_kwargs={"enable_thinking": True}, skip_special_tokens=False)
+        think = self._request("POST", "/v1/chat/completions",
+                              {**body, "stop": ["</think>"], "include_stop_str_in_output": True})
+        text = think["choices"][0]["message"]["content"] or ""
+        natural = "</think>" in text or think["choices"][0].get("stop_reason") == "</think>"
+        thought = text.split("</think>", 1)[0].replace("<think>", "")
+        for token in CHAT_STOP_TOKENS:  # an eos inside the thought would cut the action
+            thought = thought.split(token, 1)[0]
+        thought = thought.strip()
+        think_tokens = int(think["usage"]["completion_tokens"])
+        prefix = f"<think>\n{thought}\n</think>\n\n"
+        act = self._request("POST", "/v1/chat/completions", {
+            **body, "max_tokens": ACTION_TOKENS, "continue_final_message": True,
+            "add_generation_prompt": False,
+            "messages": body["messages"] + [{"role": "assistant", "content": prefix}],
+            **({"stop": stop} if stop else {})})
+        a = act["choices"][0]
+        return ChatResult(choices=[Choice(
+            text=prefix + (a["message"]["content"] or "").strip(), finish_reason=a["finish_reason"],
+            generated_tokens=think_tokens + int(act["usage"]["completion_tokens"]),
+            thinking_tokens=think_tokens - int(natural), forced_close=not natural)],
+            prompt_tokens=int(think["usage"]["prompt_tokens"]))
 
 
 class RemoteSampler:
