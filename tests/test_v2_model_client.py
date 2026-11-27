@@ -124,3 +124,30 @@ def test_api_key_comes_from_the_environment(monkeypatch):
 def test_client_base_url_accepts_v1_suffix():
     assert ModelClient("http://h:8100/v1/").base_url == "http://h:8100"
     assert ModelClient("http://h:8100").base_url == "http://h:8100"
+
+
+def test_vllm_thinking_is_budget_forced_in_two_calls(monkeypatch):
+    """Plain vLLM ignores top-level enable_thinking: think (stop at </think>), close, then act."""
+    calls = []
+
+    def fake(self, method, path, body=None, timeout=None):
+        if path == "/v1/models":
+            return {"data": [{"id": "init", "owned_by": "vllm"}]}
+        calls.append(body)
+        if len(calls) == 1:  # budget ran out: no </think>
+            return {"choices": [{"message": {"content": "look at 12"}, "finish_reason": "length"}],
+                    "usage": {"prompt_tokens": 40, "completion_tokens": 512}}
+        return {"choices": [{"message": {"content": "click('12')"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 560, "completion_tokens": 5}}
+
+    monkeypatch.setattr(ModelClient, "_request", fake)
+    result = ModelClient("http://box/v1", model="init").chat(
+        [{"role": "user", "content": "go"}], max_tokens=512, enable_thinking=True)
+    think, act = calls
+    assert think["chat_template_kwargs"] == {"enable_thinking": True} and think["stop"] == ["</think>"]
+    assert "enable_thinking" not in think and think["max_tokens"] == 512
+    assert act["continue_final_message"] and not act["add_generation_prompt"] and act["max_tokens"] == 48
+    assert act["messages"][-1] == {"role": "assistant", "content": "<think>\nlook at 12\n</think>\n\n"}
+    c = result.choices[0]
+    assert c.text.endswith("</think>\n\nclick('12')") and c.forced_close and c.thinking_tokens == 512
+    assert c.generated_tokens == 517 and result.prompt_tokens == 40
