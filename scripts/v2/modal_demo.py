@@ -1,0 +1,177 @@
+"""v2 demo on Modal: the models run on a Modal GPU; the browser runs here or on Modal.
+
+Both modes reuse the existing code unchanged: `tiny_eyes.v2_model_server --engine hf` (model) and
+`tiny_eyes.v2_demo` (page + BrowserGym browser). Models come from the Modal volume
+`tiny-eyes-runs`, which mirrors paths under runs/ (e.g. weights/hf_v2pilot3_step10).
+
+  # once per checkpoint: copy the weights to the volume (skips the ones already there)
+  modal run scripts/v2/modal_demo.py::upload
+
+  # MODE=model (default): one GPU container serving every model; the browser and page run here.
+  # One command does all of it: scripts/v2/modal_demo_up.sh. By hand:
+  modal deploy scripts/v2/modal_demo.py
+  TINY_EYES_MODEL_TOKEN="$(cat ~/.config/tiny-eyes/model_server_token)" PYTHONPATH=src \
+    runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
+    $(~/.local/share/uv/tools/modal/bin/python scripts/v2/modal_demo.py)  # --model NAME=URL flags
+  # the page then shows "Stop Modal GPUs" (= modal app stop -y tiny-eyes-v2-demo)
+
+  # MODE=all: page, browser and models in one GPU container on Modal (open the printed URL)
+  MODE=all modal deploy scripts/v2/modal_demo.py
+
+A deployed app keeps fixed URLs and costs nothing while idle: a container starts on the first
+request (~20 s) and stops after SCALEDOWN idle seconds. `modal app stop -y tiny-eyes-v2-demo`
+(or the page button) ends it now; deploy again to bring it back. Env (read at deploy): MODE,
+DEMO_MODELS ("NAME=runs-relative-path,..."), GPU (T4, the cheapest; the 0.8B model needs ~2 GB),
+SCALEDOWN (60). The model endpoints need the bearer token from
+~/.config/tiny-eyes/model_server_token (same one as the local server). The MODE=all page has no
+auth: anyone with the URL can start episodes while it runs.
+"""
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import modal
+
+MODE = os.environ.get("MODE", "model")
+MODELS = os.environ.get("DEMO_MODELS",
+                        "Base=v2-smoke/hf,v2pilot3-Step-10=weights/hf_v2pilot3_step10")
+GPU = os.environ.get("GPU", "T4")
+SCALEDOWN = int(os.environ.get("SCALEDOWN", "60"))
+SPECS = dict(item.split("=", 1) for item in MODELS.split(",") if item)
+SETTINGS = {"MODE": MODE, "DEMO_MODELS": MODELS, "GPU": GPU, "SCALEDOWN": str(SCALEDOWN)}
+VOL = "/vol"
+
+app = modal.App("tiny-eyes-v2-demo")
+runs = modal.Volume.from_name("tiny-eyes-runs", create_if_missing=True)
+image = (modal.Image.debian_slim(python_version="3.12")
+         .uv_pip_install("torch==2.15.0", "torchvision==0.29.2", "transformers==5.24.0",
+                         "accelerate==1.16.0", "pillow==13.0.0", "numpy==2.5.5"))
+if MODE == "all":
+    image = (image.uv_pip_install("browsergym-core==0.14.3", "playwright==1.44.0")
+             .run_commands("playwright install --with-deps chromium"))
+image = image.env({"PYTHONPATH": "/root/src", **SETTINGS})
+token = ""
+if modal.is_local():
+    image = image.add_local_dir(Path(__file__).resolve().parents[2] / "src", "/root/src")
+    token = (Path.home() / ".config/tiny-eyes/model_server_token").read_text().strip()
+# The secret object must exist on both sides (the container matches objects by position); its
+# value is only read locally at deploy and reaches the container as an env var.
+secrets = [modal.Secret.from_dict({"TINY_EYES_MODEL_TOKEN": token})]
+
+
+def slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+PORTS = {slug(name): 8101 + i for i, name in enumerate(SPECS)}  # one model server per checkpoint
+
+
+def route(port_of: dict, upstream_ready):
+    """Tiny router on :8100: /<model-slug>/<path> -> 127.0.0.1:<that model's port>/<path>."""
+    import json
+    import urllib.error
+    import urllib.request
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Router(BaseHTTPRequestHandler):
+        def forward(self):
+            key, _, rest = self.path.lstrip("/").partition("/")
+            if key == "health":
+                return self.reply(200, json.dumps({"models": sorted(port_of)}).encode(),
+                                  "application/json")
+            if key not in port_of:
+                return self.reply(404, b'{"error": "unknown model"}', "application/json")
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or None
+            headers = {k: v for k, v in self.headers.items()
+                       if k.lower() in ("authorization", "content-type")}
+            req = urllib.request.Request(f"http://127.0.0.1:{port_of[key]}/{rest}", data=body,
+                                         headers=headers, method=self.command)
+            try:
+                with urllib.request.urlopen(req, timeout=900) as r:
+                    self.reply(r.status, r.read(), r.headers.get("Content-Type"))
+            except urllib.error.HTTPError as e:
+                self.reply(e.code, e.read(), e.headers.get("Content-Type"))
+
+        def reply(self, code, data, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype or "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_GET = do_POST = forward
+
+        def log_message(self, *args):
+            pass
+
+    upstream_ready()
+    ThreadingHTTPServer(("0.0.0.0", 8100), Router).serve_forever()
+
+
+def wait_for_models():
+    import time
+    import urllib.request
+    for port in PORTS.values():
+        for _ in range(600):
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
+                break
+            except OSError:
+                time.sleep(1)
+
+
+if MODE == "model":
+    # All checkpoints in one GPU container (a 0.8B model needs ~2 GB): they answer in parallel and
+    # the GPU is billed once. Modal starts it on the first request and stops it after SCALEDOWN.
+    @app.function(image=image, gpu=GPU, volumes={VOL: runs}, secrets=secrets,
+                  scaledown_window=SCALEDOWN, max_containers=1, timeout=3600)
+    @modal.concurrent(max_inputs=64)
+    @modal.web_server(8100, startup_timeout=600)
+    def models():
+        import threading
+        Path("/tmp/token").write_text(os.environ["TINY_EYES_MODEL_TOKEN"])
+        for (name, path), port in zip(SPECS.items(), PORTS.values()):
+            subprocess.Popen(["python", "-m", "tiny_eyes.v2_model_server", "--engine", "hf",
+                              "--checkpoint", f"{VOL}/{path}", "--model-name", name,
+                              "--host", "127.0.0.1", "--port", str(port),
+                              "--token-file", "/tmp/token"])
+        threading.Thread(target=route, args=(PORTS, wait_for_models), daemon=True).start()
+elif MODE == "all":
+    @app.function(image=image, gpu=GPU, volumes={VOL: runs}, scaledown_window=SCALEDOWN,
+                  max_containers=1, timeout=3600)
+    @modal.concurrent(max_inputs=32)
+    @modal.web_server(8093, startup_timeout=300)
+    def demo():
+        args = ["python", "-m", "tiny_eyes.v2_demo", "--host", "0.0.0.0", "--port", "8093",
+                "--device", "cuda", "--trajectory-dir", f"{VOL}/v2-demo/trajectories"]
+        for name, path in SPECS.items():
+            args += ["--model", f"{name}={VOL}/{path}"]
+        subprocess.Popen(args)
+else:
+    raise SystemExit(f"MODE must be model or all, not {MODE!r}")
+
+
+@app.local_entrypoint()
+def upload():
+    """Copy each DEMO_MODELS checkpoint from runs/ to the volume, skipping those already there."""
+    root = Path(__file__).resolve().parents[2] / "runs"
+    for name, path in SPECS.items():
+        try:
+            next(iter(runs.listdir(f"{path}/config.json")))
+            print(f"{name}: {path} already on the volume")
+            continue
+        except Exception:
+            pass
+        print(f"{name}: uploading runs/{path} ...")
+        with runs.batch_upload() as batch:
+            for f in sorted((root / path).iterdir()):
+                if f.is_file() and not f.name.startswith("."):
+                    batch.put_file(f, f"{path}/{f.name}")
+
+
+
+
+if __name__ == "__main__":  # print the demo's --model flags for the deployed endpoint
+    _url = modal.Function.from_name(app.name, "models").get_web_url()
+    print(" ".join(f"--model {name}={_url}/{slug(name)}/v1" for name in SPECS))

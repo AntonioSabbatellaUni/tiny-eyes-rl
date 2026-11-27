@@ -12,7 +12,7 @@ Requirements: the smoke venv (`runs/v2-smoke/venv`) with `browsergym-core==0.14.
 `V2_CHROMIUM_PATH` or pass `--chromium-path`.
 
 ```sh
-cd /Users/antoniosb/projects/tiny-eyes-rl-perf
+cd tiny-eyes-rl  # repo root
 PYTHONPATH=src runs/v2-smoke/venv/bin/python -m tiny_eyes.v2_demo --port 8093 \
   --model Base=runs/v2-smoke/hf \
   --model v2pilot3-Step-10=runs/weights/hf_v2pilot3_step10 --device auto
@@ -23,6 +23,25 @@ Models are a selector: `--model NAME=PATH` loads a local HF checkpoint (MPS/CPU)
 `--model NAME=http://host:port/v1` points at an OpenAI-compatible server (llama.cpp, vLLM).
 Pass two `--model` flags to compare the same URL and goal side by side. Runs execute in order,
 with one local checkpoint resident at a time. The page also supports individual runs.
+
+## Where the model and the browser run
+
+The browser always runs inside the demo process, so it runs wherever you start the demo. The
+model runs wherever each `--model` points: a local path (this process) or any `http(s)://.../v1`
+endpoint. Endpoint calls send `TINY_EYES_MODEL_TOKEN` as the bearer token when it is set.
+
+| Setup | Browser + page | Model | Command |
+|---|---|---|---|
+| local | this Mac | this Mac (HF/MPS) | the command above |
+| local + MLX server | this Mac | `scripts/v2/model_server_up.sh` | `--model Base=http://127.0.0.1:8100/v1` |
+| Modal models | this Mac | Modal GPU (T4) | `scripts/v2/modal_demo_up.sh` (one command) |
+| all on Modal | Modal GPU container | same container | `MODE=all modal deploy scripts/v2/modal_demo.py` |
+
+`modal_demo_up.sh` deploys the endpoints, finds their URLs, starts the page and opens it;
+Ctrl-C stops the page and the Modal app. The manual steps are in `scripts/v2/modal_demo.py`. Upload the
+checkpoints once with `modal run scripts/v2/modal_demo.py::upload`. Idle containers stop after
+5 minutes; when any model is on Modal the page shows **Stop Modal GPUs**, which stops the app
+at once (`modal app stop -y tiny-eyes-v2-demo`). Deploy again to bring it back.
 
 Single episode from the shell (no server):
 
@@ -45,7 +64,7 @@ The v2 tests use fakes for the model and browser; they need neither torch nor Pl
 
 ## Deploy note (2019 Mac, not done in this change)
 
-The live v1 deployment (`ssh 100.82.143.17`, container `tey-demo-app` on :8090, llama-servers
+The live v1 deployment (`ssh mac2019`, container `tey-demo-app` on :8090, llama-servers
 on :8091/:8092) was not touched. To add the v2 demo there later, run it as a separate
 container on a new port (for example 8093) from the same image, mounting the trajectory
 directory, and point `--model` at an existing llama-server (`NAME=http://host:8091/v1`) or

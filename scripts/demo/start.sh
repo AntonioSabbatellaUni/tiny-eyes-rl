@@ -28,4 +28,4 @@ else
     -e TINY_EYES_MERGE_PX=8 -v "$PWD/repo:/app" -v "$PWD/logs:/logs" -w /app \
     tiny-eyes-env:latest python -m tiny_eyes.demo.server
 fi
-echo 'Demo: http://100.82.143.17:8090 (models may need a few seconds to load)'
+echo 'Demo: http://<this Mac on Tailscale>:8090 (models may need a few seconds to load)'

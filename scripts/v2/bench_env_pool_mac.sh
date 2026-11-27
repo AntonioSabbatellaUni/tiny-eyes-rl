@@ -9,7 +9,7 @@
 # The guard at the top refuses to run unless the live demo and the shopping-admin container are up.
 set -euo pipefail
 
-MAC=${MAC:-100.82.143.17}
+MAC=${MAC:-mac2019}  # ssh alias (~/.ssh/config: Host mac2019)
 DOCKER=/usr/local/bin/docker
 PORT=${PORT:-19101}
 REPS=${REPS:-3}

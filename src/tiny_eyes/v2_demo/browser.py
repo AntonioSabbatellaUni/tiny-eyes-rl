@@ -92,6 +92,16 @@ class BrowserSession:
         Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
         return buf.getvalue()
 
+    def view_jpeg(self, width: int = 480) -> bytes:
+        """Small JPEG of the current page for the viewer only (never sent to the model)."""
+        from PIL import Image
+
+        image = Image.fromarray(self._obs["screenshot"]).convert("RGB")
+        image.thumbnail((width, width * 4))
+        buf = io.BytesIO()
+        image.save(buf, format="JPEG", quality=70)
+        return buf.getvalue()
+
     def probe(self) -> dict:
         """Post-hoc facts for the record. MiniWoB pages expose WOB_REWARD_GLOBAL when scored."""
         try:

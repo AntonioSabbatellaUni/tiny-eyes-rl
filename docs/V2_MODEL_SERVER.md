@@ -7,7 +7,7 @@ Status: **live** on the M5 (MLX engine, `model_server_up.sh`), verified from the
 Every v2 driver used to load its own copy of Qwen3.5-0.8B on MPS. Several agents at once meant
 several copies on the M5, and the M5 lagged. The decision (owner, 24/11): the M5 runs exactly
 **one** model process, a server. Browsers, MiniWoB/WebShop/WebArena environments and episode drivers
-run on the 2019 Mac (`100.82.143.17`, OrbStack). The drivers reach the model over HTTP.
+run on the 2019 Mac (`mac2019`, OrbStack). The drivers reach the model over HTTP.
 
 ```
  2019 Mac (OrbStack)                                  M5 (this machine)
@@ -88,7 +88,7 @@ Tested in an isolated copy of the repo on port 8199 with a stand-in model: `kill
 tunnel were each restored within about 15 s, and `down` stopped the whole stack without restarts.
 
 Environment for `up`: `CHECKPOINT` (default `runs/v2-smoke/hf`), `ENGINE=mlx|hf`, `MLX_PATH`,
-`MODEL_NAME`, `PORT` (8100), `MAC` (100.82.143.17), `MAC_PORT` (8100), `NO_TUNNEL=1`, `NO_TOKEN=1`.
+`MODEL_NAME`, `PORT` (8100), `MAC` (mac2019: an ssh alias, set once in `~/.ssh/config` as `Host mac2019` / `HostName <its Tailscale address>`; no address is kept in the repo), `MAC_PORT` (8100), `NO_TUNNEL=1`, `NO_TOKEN=1`.
 
 `up` refuses to start when another model process is running on the M5 (a process that runs a
 model: python or llama-server with one of the v2 entry points). That rule is the point of the
