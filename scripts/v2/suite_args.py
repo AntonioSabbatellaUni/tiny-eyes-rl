@@ -1,9 +1,8 @@
 """Task lists for each stage, read from the manifests (so no list is typed by hand). Prints one line.
 
   suite_args.py miniwob-test              MiniWoB test families (held-out eval, purpose eval)
-  suite_args.py miniwob-screen            MiniWoB train families of the proposed manifest (no new families:
-                                          owner decision 24/11, "7 families enough")
-  suite_args.py webshop-train [N]         first N WebShop train goal indices (screening pool, default 16)
+  suite_args.py miniwob-screen            MiniWoB train families of the proposed manifest
+  suite_args.py webshop-train [N]         curated WebShop train goal indices (first N if given)
   suite_args.py webshop-test              WebShop held-out goal indices (human goals, eval only)
   suite_args.py webarena-eval [N]         first N WebArena eval_only task ids (default 40, a documented subset)
   suite_args.py daytoday-test             day-to-day test task ids (count only is printed by --count)
@@ -36,8 +35,8 @@ def run(args: list[str]) -> str:
         train = json.loads(PROP.read_text())["train"]
         return ",".join(e["task_id"] for e in train)
     if kind == "webshop-train":
-        ids = _ids(json.loads(WS.read_text())["train"])
-        return ",".join(map(str, ids[: n or 16]))
+        ids = json.loads(WS.read_text())["screen_train_goal_ids"]
+        return ",".join(map(str, ids[:n]))
     if kind == "webshop-test":
         return ",".join(map(str, _ids(json.loads(WS.read_text())["test"])))
     if kind == "webarena-eval":

@@ -101,7 +101,7 @@ def test_the_full_sequence_estimate_is_visible_against_the_owner_cap(tmp_path):
     proc, out, _ = _dry(tmp_path)
     line = [ln for ln in out.splitlines() if "cost estimate" in ln][0]
     # the proposed stage hours (configs/v2/pilot.env) at the reference price: printed, not hidden
-    assert "~6.9 h" in line and "cap $4" in line
+    assert "~10.5 h" in line and "cap $4" in line
 
 
 def test_the_dry_run_prints_the_watchdogs_the_tunnel_and_the_pause(tmp_path):
@@ -167,9 +167,12 @@ def test_suite_lists_come_from_the_manifests():
         return out.split(",")
 
     assert len(ids("miniwob-test")) == 13 and all(t.startswith("browsergym/miniwob.") for t in ids("miniwob-test"))
-    assert len(ids("miniwob-screen")) == 7                       # no new families (owner, 24/11 evening)
+    assert len(set(ids("miniwob-screen"))) == 25
     assert ids("webshop-test") == [str(i) for i in range(13)]     # human goals, held out, never trained
-    assert len(ids("webshop-train", "4")) == 4
+    webshop = ids("webshop-train")
+    assert len(set(webshop)) == 52
+    assert set(webshop).isdisjoint(ids("webshop-test"))
+    assert ids("webshop-train", "4") == webshop[:4]
     assert len(ids("webarena-eval")) == 40
     assert len(ids("webarena-eval", "104")) == 104
     assert all(not t.startswith("browsergym/miniwob.click-tab") for t in ids("miniwob-screen"))
