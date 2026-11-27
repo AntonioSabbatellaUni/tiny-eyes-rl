@@ -151,3 +151,20 @@ def test_vllm_thinking_is_budget_forced_in_two_calls(monkeypatch):
     c = result.choices[0]
     assert c.text.endswith("</think>\n\nclick('12')") and c.forced_close and c.thinking_tokens == 512
     assert c.generated_tokens == 517 and result.prompt_tokens == 40
+
+
+def test_vllm_thinking_drops_an_eos_inside_the_thought(monkeypatch):
+    replies = iter([
+        {"choices": [{"message": {"content": "hmm<|im_end|>"}, "finish_reason": "stop"}],
+         "usage": {"prompt_tokens": 9, "completion_tokens": 2}},
+        {"choices": [{"message": {"content": "click('3')"}, "finish_reason": "stop"}],
+         "usage": {"prompt_tokens": 12, "completion_tokens": 4}}])
+
+    def fake(self, method, path, body=None, timeout=None):
+        return {"data": [{"id": "m", "owned_by": "vllm"}]} if path == "/v1/models" else next(replies)
+
+    monkeypatch.setattr(ModelClient, "_request", fake)
+    from tiny_eyes.v2_demo.generate import split_thinking
+    text = ModelClient("http://box", model="m").chat([{"role": "user", "content": "go"}],
+                                                     enable_thinking=True).choices[0].text
+    assert split_thinking(text, True) == ("hmm", "click('3')")

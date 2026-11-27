@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 
+from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
+
 TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
 ACTION_TOKENS = int(os.environ.get("PILOT_ACTION_TOKENS", "48"))  # action segment after the thought
 THINKING_ENV = "PILOT_ENABLE_THINKING"
@@ -188,8 +190,11 @@ class ModelClient:
         think = self._request("POST", "/v1/chat/completions",
                               {**body, "stop": ["</think>"], "include_stop_str_in_output": True})
         text = think["choices"][0]["message"]["content"] or ""
-        natural = "</think>" in text
-        thought = text.split("</think>", 1)[0].replace("<think>", "").strip()
+        natural = "</think>" in text or think["choices"][0].get("stop_reason") == "</think>"
+        thought = text.split("</think>", 1)[0].replace("<think>", "")
+        for token in CHAT_STOP_TOKENS:  # an eos inside the thought would cut the action
+            thought = thought.split(token, 1)[0]
+        thought = thought.strip()
         think_tokens = int(think["usage"]["completion_tokens"])
         prefix = f"<think>\n{thought}\n</think>\n\n"
         act = self._request("POST", "/v1/chat/completions", {
