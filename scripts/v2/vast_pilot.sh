@@ -9,7 +9,7 @@
 #   smoke     1 GRPO update on CUDA (run_grpo_pilot.sh with PILOT_UPDATES=1). Nothing is published.
 #   baseline  frozen eval of the ORIGINAL model under vLLM: MiniWoB test, WebShop held-out (human goals),
 #             WebArena eval subset, day-to-day test. Label "base".
-#   screen    vLLM screen: MiniWoB train families (7, no new families) and WebShop train goals ->
+#   screen    vLLM screen: MiniWoB candidate families and curated WebShop train goals ->
 #             manifests/v2_curriculum_RUN.json (scripts/v2/curriculum_manifest.py).
 #   pilot     GRPO on the curriculum mixture, PILOT_UPDATES updates; checkpoints at 10 and 20 go to the
 #             private HF repo; this Mac pulls and verifies them.

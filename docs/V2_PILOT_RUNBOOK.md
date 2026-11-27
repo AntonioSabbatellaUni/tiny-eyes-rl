@@ -415,9 +415,15 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 
 ### 10.4 Screening, curriculum and frozen eval
 
-- Screen (vLLM, original model, initial+on_demand screenshots, temperature 0.8): the 7 MiniWoB train families
-  of manifests/v2_miniwob_tasks.proposed.json (no new families, owner decision) x seeds 42,43 x group 8, and the
-  first 16 WebShop train goals x 8 samples (synthetic pool on Mac 3301). WebArena is not screened (eval-only).
+- Run `scripts/v2/vast_pilot.sh --instance <ID> --variant axtree --run <RUN> --stages screen` to
+  screen 25 MiniWoB families (seeds 42 and 43, 8 samples each) and 52 synthetic WebShop goals (8 samples
+  each). The stage runs the curriculum builder automatically. MiniWoB screening uses the launcher's
+  initial+on-demand screenshot policy. WebArena remains eval-only.
+- WebShop candidates come from the existing synthetic train split, one goal per ASIN, with categories
+  inferred from the goal instructions: 26 apparel/footwear, 15 home/lighting, 6 personal care,
+  4 electronics, and 1 grocery. The list interleaves categories and covers color, size, style, and
+  flavor constraints. All held-out splits are preserved. The 5.1-hour screen estimate scales the prior
+  estimate by rollout count. Actual runtime is unmeasured.
 - `scripts/v2/curriculum_manifest.py`: a group is a prompt's rollouts (MiniWoB: task x seed; WebShop: goal).
   A task with no mixed group is dropped (no reward variance). Target mixture MiniWoB 50 / WebShop 35 / WebArena 15.
   Shares of environments that cannot be trained, or have no mixed group, are re-normalised and recorded in
