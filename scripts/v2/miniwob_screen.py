@@ -25,7 +25,7 @@ from pathlib import Path
 _repo = Path(__file__).resolve().parents[2] if len(Path(__file__).resolve().parents) > 2 else None
 sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
-from tiny_eyes.train.v2_env import RemoteEnv
+from tiny_eyes.train.v2_env import RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
 from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, parse_observation_call,
@@ -85,6 +85,7 @@ class _RemoteWorker:
         self.stdin = self
         self.stdout = self
         self.closed = False
+        self.transport_failed = False
 
     # file-like surface used by _run
     def write(self, text: str) -> int:
@@ -130,6 +131,7 @@ class _RemoteWorker:
             if "task" in req:
                 self._end_episode()
                 self.screenshots = 0
+                self.transport_failed = False
                 self.env = RemoteEnv(self.url, token=self.token)
                 asyncio.run(self.env.open())
                 msgs = asyncio.run(self.env.reset(req["task"], int(req["seed"])))
@@ -148,6 +150,7 @@ class _RemoteWorker:
             else:
                 msgs = asyncio.run(self.env.request(req))
         except Exception as e:  # noqa: BLE001 - an infra failure ends the episode, as locally
+            self.transport_failed = isinstance(e, _TransportError)
             msgs = [{"type": "result", "error": f"{type(e).__name__}: {e}"}]
         if any(m.get("type") == "result" for m in msgs):
             self._end_episode()
@@ -377,7 +380,8 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
             worker.stdin.flush()
             shot = json.loads(worker.stdout.readline())
-            obs = json.loads(worker.stdout.readline())
+            if shot.get("type") != "result":
+                obs = json.loads(worker.stdout.readline())
             if "png" not in shot:
                 episode["result"] = {"type": "result", "error":
                                      f"initial screenshot unavailable: {shot.get('error')}"}
@@ -423,6 +427,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
                 worker.stdin.flush()
                 screenshot = json.loads(worker.stdout.readline())
+                if screenshot.get("type") == "result":
+                    episode["result"] = screenshot
+                    break
                 raw = None
                 if "png" in screenshot:
                     raw = base64.b64decode(screenshot.pop("png"))
@@ -450,6 +457,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                                    + "\n")
                 worker.stdin.flush()
                 tool_result = json.loads(worker.stdout.readline())
+                if tool_result.get("type") == "result":
+                    episode["result"] = tool_result
+                    break
                 tool_context.append(str(tool_result.get("text", tool_result.get("error", ""))))
                 continue
             if parsed_action == "done()":
@@ -495,28 +505,43 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                           "group":group_idx, "result":episode.get("result"),
                           "duration_s":episode["duration_s"]}), flush=True)
     jobs = [(t, s, g) for t in tasks for s in seeds for g in range(group_size)]
-    out = out_path.open("w")
     lock = threading.Lock()
-    if env_url and concurrency > 1:
-        # one remote lease per thread; the model server batches concurrent requests
-        def worker_thread(chunk):
-            with _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None) as w:
-                for job in chunk:
-                    run_one(w, out, lock, *job)
-        chunks = [jobs[i::concurrency] for i in range(concurrency)]
-        with concurrent.futures.ThreadPoolExecutor(concurrency) as ex:
-            for f in [ex.submit(worker_thread, c) for c in chunks if c]:
-                f.result()
-        out.close()
-        return
-    with worker_ctx as worker:
-        for job in jobs:
+    consecutive_errors = 0
+    abort = threading.Event()
+
+    def run_jobs(worker, chunk, out):
+        nonlocal consecutive_errors
+        for job in chunk:
+            if abort.is_set():
+                return
             run_one(worker, out, lock, *job)
-        out.close()
-        worker.stdin.close()
-        return_code = worker.wait()
-        if return_code != 0:
-            raise RuntimeError("BrowserGym worker failed")
+            if env_url:
+                with lock:
+                    if worker.transport_failed:
+                        consecutive_errors += 1
+                        if consecutive_errors >= 8:
+                            abort.set()
+                    else:
+                        consecutive_errors = 0
+
+    with out_path.open("w") as out:
+        if env_url and concurrency > 1:
+            # One remote lease per thread; the model server batches concurrent requests.
+            def worker_thread(chunk):
+                with _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None) as w:
+                    run_jobs(w, chunk, out)
+
+            chunks = [jobs[i::concurrency] for i in range(concurrency)]
+            with concurrent.futures.ThreadPoolExecutor(concurrency) as ex:
+                list(ex.map(worker_thread, filter(None, chunks)))
+        else:
+            with worker_ctx as worker:
+                run_jobs(worker, jobs, out)
+                worker.stdin.close()
+                if worker.wait() != 0:
+                    raise RuntimeError("BrowserGym worker failed")
+    if abort.is_set():
+        raise SystemExit("MiniWoB stopped after 8 consecutive env-pool transport errors")
 
 
 def main() -> None:

@@ -24,7 +24,7 @@ BOX_REPO=${BOX_REPO:-/workspace/tiny-eyes-rl}
 TOKEN_FILE=/workspace/secrets/hf_write_token
 HF_HELPER=$REPO/scripts/v2/hf_checkpoint.py
 SSH_OPTS=(-i "$HOME/.ssh/vast_ai_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes
-          -o ConnectTimeout=20 -o StrictHostKeyChecking=no -p "$PORT")
+          -o ConnectTimeout=20 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p "$PORT")
 remote() { ssh "${SSH_OPTS[@]}" "root@$HOST" "$1" < /dev/null; }
 say() { echo "$(date +%T) $*"; }
 mkdir -p "$DEST"

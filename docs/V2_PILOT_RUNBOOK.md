@@ -161,7 +161,7 @@ Check the private storage limit of the HF account before you set `PILOT_HF_NATIV
 
 **Fallback.** `PILOT_CHECKPOINT_TRANSFER=rsync` moves every copy over rsync (the previous path). Without it, any HF failure of one copy is printed and that copy is retried over rsync at once.
 
-**Mac prerequisites.** `python3 -c "import huggingface_hub"` must work (`pip install huggingface_hub hf_transfer`). The launcher's preflight checks it in a real run. `hf_transfer` is optional and only speeds up transfers.
+**Mac prerequisites.** The launcher uses `M5_PY` (default `runs/v2-smoke/venv/bin/python`) to check its Python entry points and import `huggingface_hub`. The env-pool forward and the WebShop forwards for the selected stages must be active before launch. The launcher checks them before resuming the box.
 
 ### 3.3 What it does not do
 
