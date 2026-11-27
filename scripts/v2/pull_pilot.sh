@@ -5,6 +5,7 @@
 #   1. native checkpoint  /workspace/ckpt/<run>/global_step_N/ -> runs/weights/native_<run>_stepN/
 #      (actor weights + AdamW optimizer state: enough to resume the exact run)
 #   2. HF export          verl model_merger -> /workspace/hf_<run>_stepN -> runs/weights/hf_<run>_stepN/
+#      (plus the original model's image/video preprocessor configs, which the merger does not write)
 # Transfer (configs/v2/pilot.env, or the caller's PILOT_* environment):
 #   PILOT_CHECKPOINT_TRANSFER=hf (default): the box pushes the copy to a PRIVATE Hugging Face model
 #     repo, branch step<N> (scripts/v2/hf_checkpoint.py push; WRITE token read on the box from
@@ -94,7 +95,9 @@ for n in $steps; do
     say "step $n: HF merge on the box"
     remote "[ -f /workspace/hf_${RUN}_step$n/.ok ] || flock /workspace/hf_${RUN}_step$n.lock sh -c '[ -f /workspace/hf_${RUN}_step$n/.ok ] || ( /venv/main/bin/python -m verl.model_merger merge --backend fsdp \
       --local_dir /workspace/ckpt/$RUN/global_step_$n/actor --target_dir /workspace/hf_${RUN}_step$n \
-      > /workspace/logs/merge_${RUN}_$n.log 2>&1 && cd /workspace/hf_${RUN}_step$n && \
+      > /workspace/logs/merge_${RUN}_$n.log 2>&1 && \
+      cp /workspace/models/qwen3.5-0.8b-original/*preprocessor_config.json /workspace/hf_${RUN}_step$n/ && \
+      cd /workspace/hf_${RUN}_step$n && \
       find . -type f ! -name SHA256SUMS ! -name \".*\" -print0 | xargs -0 sha256sum > SHA256SUMS && touch .ok )'" \
       || { say "step $n: HF merge failed (see /workspace/logs/merge_${RUN}_$n.log)"; exit 1; }
     hf_repo=""; [ "$TRANSFER" = hf ] && hf_repo=$HF_REPO
