@@ -409,7 +409,7 @@ INIT_MODEL_REPO=${PILOT_INIT_MODEL%@*}
 INIT_MODEL_REVISION=${PILOT_INIT_MODEL##*@}
 [ "$INIT_MODEL_REPO" != "$INIT_MODEL_REVISION" ] && [ -n "$INIT_MODEL_REPO" ] || die "PILOT_INIT_MODEL must be repo@revision"
 step "stage GRPO init checkpoint $PILOT_INIT_MODEL and verify model.safetensors sha256"
-rssh "test -s $TOKEN_FILE && mkdir -p $PILOT_INIT_MODEL_DIR && HF_TOKEN=\$(cat $TOKEN_FILE) PILOT_INIT_REPO='$INIT_MODEL_REPO' PILOT_INIT_REVISION='$INIT_MODEL_REVISION' /venv/main/bin/python -c 'import os; from huggingface_hub import snapshot_download as s; s(repo_id=os.environ[\"PILOT_INIT_REPO\"], revision=os.environ[\"PILOT_INIT_REVISION\"], local_dir=\"$PILOT_INIT_MODEL_DIR\", token=os.environ[\"HF_TOKEN\"])' && sha256sum $PILOT_INIT_MODEL_DIR/model.safetensors | cut -d' ' -f1 | grep -qx $PILOT_INIT_MODEL_SHA256 && echo init model sha256 ok"
+rssh "test -s $TOKEN_FILE && mkdir -p $PILOT_INIT_MODEL_DIR && HF_TOKEN=\$(cat $TOKEN_FILE) PILOT_INIT_REPO='$INIT_MODEL_REPO' PILOT_INIT_REVISION='$INIT_MODEL_REVISION' /venv/main/bin/python -c 'import os; from huggingface_hub import snapshot_download as s; s(repo_id=os.environ[\"PILOT_INIT_REPO\"], revision=os.environ[\"PILOT_INIT_REVISION\"], local_dir=\"$PILOT_INIT_MODEL_DIR\", token=os.environ[\"HF_TOKEN\"])' && sha256sum $PILOT_INIT_MODEL_DIR/model.safetensors | cut -d' ' -f1 | grep -qx $PILOT_INIT_MODEL_SHA256 && cp /workspace/models/qwen3.5-0.8b-original/*preprocessor_config.json $PILOT_INIT_MODEL_DIR/ && echo init model sha256 ok"
 
 # ---------------------------------------------------------------------------------------------
 # stage_eval <label> <model dir on the box> : vLLM on the model, remote MiniWoB/WebShop,
@@ -483,21 +483,22 @@ if want baseline; then
 fi
 
 if want screen; then
-  step "stage screen: vLLM on the original model; MiniWoB and WebShop train goals via the 2019 Mac, then the curriculum manifest"
+  step "stage screen: vLLM on the GRPO init model; MiniWoB (box) and WebShop (M5) train goals in parallel via the 2019 Mac, then the curriculum manifest"
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin screen-$RUN"
-  rssh "$BOX/scripts/v2/box_vllm.sh start /workspace/models/qwen3.5-0.8b-original base $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
+  rssh "$BOX/scripts/v2/box_vllm.sh start $PILOT_INIT_MODEL_DIR init $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
   scr_tasks=$(python3 "$REPO/scripts/v2/suite_args.py" miniwob-screen)
-  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name base --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --thinking $PILOT_ENABLE_THINKING --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
-  rc=$(job_wait "screen-$RUN") || die "screen: box lost"
-  [ "$rc" = 0 ] || { say "screen: MiniWoB screen exited $rc"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
-  pull_dir "$BOXRES/screen" "$RES/screen"
+  job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name init --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --thinking $PILOT_ENABLE_THINKING --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
   ws_train=$(python3 "$REPO/scripts/v2/suite_args.py" webshop-train "$PILOT_SCREEN_WEBSHOP_GOALS")
   run mkdir -p "$RES/screen"
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
-        --model-url "$VLLM_M5" --model-name base --base http://127.0.0.1:3311 \
+        --model-url "$VLLM_M5" --model-name init --base http://127.0.0.1:3311 \
         --split train --indices "$ws_train" --samples "$PILOT_SCREEN_WEBSHOP_SAMPLES" --temperature 0.8 \
+        --concurrency "$PILOT_SCREEN_WEBSHOP_CONCURRENCY" \
         --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
         --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/screen/webshop.jsonl"
+  rc=$(job_wait "screen-$RUN") || die "screen: box lost"
+  [ "$rc" = 0 ] || { say "screen: MiniWoB screen exited $rc"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
+  pull_dir "$BOXRES/screen" "$RES/screen"
   rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end screen-$RUN" || true
   run "$M5_PY" scripts/v2/curriculum_manifest.py --run "$RUN" \

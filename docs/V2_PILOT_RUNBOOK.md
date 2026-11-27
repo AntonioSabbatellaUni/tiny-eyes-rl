@@ -422,8 +422,10 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 - WebShop candidates come from the existing synthetic train split, one goal per ASIN, with categories
   inferred from the goal instructions: 26 apparel/footwear, 15 home/lighting, 6 personal care,
   4 electronics, and 1 grocery. The list interleaves categories and covers color, size, style, and
-  flavor constraints. All held-out splits are preserved. The 5.1-hour screen estimate scales the prior
-  estimate by rollout count. Actual runtime is unmeasured.
+  flavor constraints. All held-out splits are preserved.
+- The screen serves the GRPO init model (`PILOT_INIT_MODEL`), so the curriculum is selected for the model
+  that is trained next. MiniWoB (box, 32 parallel) and WebShop (M5, `PILOT_SCREEN_WEBSHOP_CONCURRENCY`
+  parallel) run at the same time. Estimate ~0.6 h; actual runtime is unmeasured.
 - `scripts/v2/curriculum_manifest.py`: a group is a prompt's rollouts (MiniWoB: task x seed; WebShop: goal).
   A task with no mixed group is dropped (no reward variance). Target mixture MiniWoB 50 / WebShop 35 / WebArena 15.
   Shares of environments that cannot be trained, or have no mixed group, are re-normalised and recorded in

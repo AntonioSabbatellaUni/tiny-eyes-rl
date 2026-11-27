@@ -13,12 +13,16 @@ Run (host, MPS model, one process at a time):
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
+import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from uuid import uuid4
 
@@ -29,13 +33,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, select_action, user_message  # noqa: E402
 from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
 from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
-from webshop_smoke import http, instruction_of, reward_of  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
 HISTORY_EXCHANGES = 3  # keep the last N (observation, reply, result) turns in the prompt
 
 
 SPLITS = ("train", "validation", "generalization_test", "test")
+
+
+def http(method, url, data=None, timeout=120):
+    body = urllib.parse.urlencode(data).encode() if data is not None else None
+    req = urllib.request.Request(url, data=body, method=method)
+    t0 = time.perf_counter()
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        page = r.read().decode("utf-8", "replace")
+        final = r.geturl()
+    return page, final, time.perf_counter() - t0
+
+
+def instruction_of(page):
+    m = re.search(r'id="instruction-text".*?<h4>.*?<br>\s*(.*?)</h4>', page, re.S)
+    return html.unescape(re.sub(r"\s+", " ", m.group(1))).strip() if m else None
+
+
+def reward_of(page):
+    """WebShop's native reward, printed only on the purchase page."""
+    m = re.search(r'id="reward">.*?<pre>\s*([-0-9.eE]+)\s*</pre>', page, re.S)
+    return float(m.group(1)) if m else None
 
 
 def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split="unassigned",
@@ -133,6 +157,8 @@ def main() -> None:
                     help="manifest split: train, validation, generalization_test or test")
     ap.add_argument("--indices", default="", help="comma list; default = every manifest entry of the split")
     ap.add_argument("--samples", type=int, default=8)
+    ap.add_argument("--concurrency", type=int, default=1,
+                    help="episodes in parallel (remote --model-url only; one sampler per thread)")
     ap.add_argument("--max-decisions", type=int, default=10)
     ap.add_argument("--out", default="results/v2/webshop_rollouts.jsonl")
     ap.add_argument("--temperature", type=float, default=0.8)
@@ -153,27 +179,44 @@ def main() -> None:
         from tiny_eyes.v2_model_client import ModelClient, RemoteSampler, api_key_from_env
 
         client = ModelClient(args.model_url, model=args.model_name, api_key=api_key_from_env())
-        sampler = RemoteSampler(client, max_new_tokens=args.max_new_tokens,
-                                temperature=args.temperature, enable_thinking=enable_thinking)
+        local = threading.local()  # the sampler keeps per-call stats (last_thinking_tokens)
+
+        def get_sampler():
+            if not hasattr(local, "s"):
+                local.s = RemoteSampler(client, max_new_tokens=args.max_new_tokens,
+                                        temperature=args.temperature, enable_thinking=enable_thinking)
+            return local.s
     else:
+        if args.concurrency > 1:
+            raise SystemExit("--concurrency > 1 needs --model-url (the local sampler is single-threaded)")
         os.environ["PILOT_ENABLE_THINKING"] = str(enable_thinking).lower()
         from rollout_model import make_sampler
 
         sampler = make_sampler(args.checkpoint, model_url=None, model_name=args.model_name,
                                temperature=args.temperature)
+
+        def get_sampler():
+            return sampler
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
+    from concurrent.futures import ThreadPoolExecutor
+
+    jobs = [(index, sample) for index in indices for sample in range(args.samples)]
+    lock = threading.Lock()
     with out.open("w") as f:
-        for index in indices:
-            for sample in range(args.samples):
-                seed = index * 100000 + sample * 997
-                ep = run_episode(args.base, index, sample, seed, sampler, args.max_decisions,
-                                 args.split, enable_thinking=enable_thinking)
+        def one(job):
+            index, sample = job
+            ep = run_episode(args.base, index, sample, index * 100000 + sample * 997, get_sampler(),
+                             args.max_decisions, args.split, enable_thinking=enable_thinking)
+            with lock:
                 f.write(json.dumps(ep, ensure_ascii=False) + "\n")
                 f.flush()
                 print(json.dumps({"idx": index, "s": sample, "reward": ep["reward"],
                                   "why": ep["terminal_reason"], "dec": len(ep["decisions"]),
                                   "invalid": ep["invalid"]}), flush=True)
+
+        with ThreadPoolExecutor(max(1, args.concurrency)) as pool:
+            list(pool.map(one, jobs))
 
 
 if __name__ == "__main__":
