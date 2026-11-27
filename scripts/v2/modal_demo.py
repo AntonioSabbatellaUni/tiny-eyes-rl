@@ -65,8 +65,9 @@ app = modal.App("tiny-eyes-v2-vllm" if MODE == "vllm" else "tiny-eyes-v2-demo")
 runs = modal.Volume.from_name("tiny-eyes-runs", create_if_missing=True)
 if MODE == "vllm":
     hf_cache = modal.Volume.from_name("tiny-eyes-hf-cache", create_if_missing=True)
-    image = (modal.Image.from_registry("vllm/vllm-openai:v0.32.0-cu129")
-             .entrypoint([]).env({**SETTINGS, "PILOT_INIT_MODEL": HF_MODEL}))
+    image = (modal.Image.debian_slim(python_version="3.12")
+             .uv_pip_install("vllm==0.32.0")  # no nvcc in this image: FlashInfer sampler off below
+             .env({**SETTINGS, "PILOT_INIT_MODEL": HF_MODEL, "VLLM_USE_FLASHINFER_SAMPLER": "0"}))
     if modal.is_local():
         image = image.add_local_file(Path(__file__).with_name("box_vllm.sh"), "/root/box_vllm.sh")
 else:
