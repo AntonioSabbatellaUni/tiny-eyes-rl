@@ -63,7 +63,7 @@ HF_CACHE = "/hf-cache"
 BASE_REPO = "Qwen/Qwen3.5-0.8B"
 HF_MODEL = os.environ.get("PILOT_INIT_MODEL", BASE_REPO)
 
-app = modal.App("tiny-eyes-v2-vllm" if MODE == "vllm" else "tiny-eyes-v2-demo")
+app = modal.App(os.environ.get("APP_NAME", "tiny-eyes-v2-vllm") if MODE == "vllm" else "tiny-eyes-v2-demo")
 runs = modal.Volume.from_name("tiny-eyes-runs", create_if_missing=True)
 if MODE == "vllm":
     hf_cache = modal.Volume.from_name("tiny-eyes-hf-cache", create_if_missing=True)

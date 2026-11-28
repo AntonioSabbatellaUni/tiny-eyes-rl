@@ -675,6 +675,8 @@ if want screen; then
   stage_end
 fi
 
+mini_eval_running() { [ -f "$RES/mini_eval/.pid" ] && kill -0 "$(cut -d' ' -f1 "$RES/mini_eval/.pid")" 2>/dev/null; }
+
 if want pilot; then
   stage_begin pilot
   ensure_env_tunnel
@@ -715,28 +717,31 @@ PY
         | PILOT_GUARD_MIN_ENTROPY=$PILOT_GUARD_MIN_ENTROPY PILOT_GUARD_MAX_GRAD=$PILOT_GUARD_MAX_GRAD python3 "$REPO/scripts/v2/train_guard.py") || true
       if [ -n "$verdict" ]; then  # divergence guard: kill the job's session; saved checkpoints stay
         say "!!!!!! DIVERGENCE GUARD: $verdict -> stopping training (exit 98) !!!!!!"
+        GUARD_FIRED=1  # no more mini-evals for this run
         # .exit first (job_wait then returns 98 -> final pull + report), again after the kill in case the
         # dying job wrapper wrote its own code; then free the GPU (Ray actors, vLLM engine) for the final pull
         rssh "echo 98 > /workspace/logs/$RUN.exit; kill -TERM -- -\$(cat /workspace/logs/$RUN.pid) 2>/dev/null; sleep 20; \
           echo 98 > /workspace/logs/$RUN.exit; ray stop --force >/dev/null 2>&1; pkill -9 -f 'VLLM::EngineCore' || true" || true
       fi
       "$REPO/scripts/v2/pull_pilot.sh" "$HOST" "$PORT" "$RUN" "$REPO/runs/weights" >> "$LOCAL_RUN/pull.log" 2>&1
-      [ "${PILOT_CKPT_MINI_EVAL:-0}" = 1 ] && mini_eval_round
+      [ "${PILOT_CKPT_MINI_EVAL:-0}" = 1 ] && [ "${GUARD_FIRED:-0}" = 0 ] && mini_eval_round
       return 0
     }
-    # Opt-in (PILOT_CKPT_MINI_EVAL=1, HF transfer): the oldest verified step without a mini-eval gets
+    # Opt-in (PILOT_CKPT_MINI_EVAL=1, HF transfer): the oldest verified step without a summary gets
     # scripts/v2/ckpt_mini_eval.sh in the background, one at a time; later steps wait for the next round.
+    # A step that ended without summary.json is retried once (.tries), then reported as failed.
     mini_eval_round() {
       [ "$PILOT_CHECKPOINT_TRANSFER" = hf ] || return 0
-      [ -f "$RES/mini_eval/.pid" ] && kill -0 "$(cat "$RES/mini_eval/.pid")" 2>/dev/null && return 0
-      local ok n
+      mini_eval_running && return 0
+      local ok n d
       for ok in $(ls -d "$REPO"/runs/weights/hf_"${RUN}"_step*/.ok 2>/dev/null | sort -V); do
-        n=${ok%/.ok}; n=${n##*_step}
-        [ -d "$RES/mini_eval/step$n" ] && continue
-        mkdir -p "$RES/mini_eval/step$n"
-        nohup "$REPO/scripts/v2/ckpt_mini_eval.sh" "${PILOT_HF_REPO//\{run\}/$RUN}@step$n" "$RES/mini_eval/step$n" \
-          > "$RES/mini_eval/step$n/run.log" 2>&1 < /dev/null &
-        echo $! > "$RES/mini_eval/.pid"; say "mini-eval step$n started (log: $RES/mini_eval/step$n/run.log)"
+        n=${ok%/.ok}; n=${n##*_step}; d=$RES/mini_eval/step$n
+        [ -f "$d/summary.json" ] && continue
+        [ "$(cat "$d/.tries" 2>/dev/null || echo 0)" -ge 2 ] && continue
+        mkdir -p "$d"; echo $(( $(cat "$d/.tries" 2>/dev/null || echo 0) + 1 )) > "$d/.tries"
+        nohup "$REPO/scripts/v2/ckpt_mini_eval.sh" "${PILOT_HF_REPO//\{run\}/$RUN}@step$n" "$d" \
+          >> "$d/run.log" 2>&1 < /dev/null &
+        echo "$! $n" > "$RES/mini_eval/.pid"; say "mini-eval step$n started (try $(cat "$d/.tries"); log: $d/run.log)"
         return 0
       done
     }
@@ -757,14 +762,23 @@ PY
     if [ "${TRAIN_RC:-1}" != 0 ] || [ "$check_ok" != 1 ]; then STAGE_FAILS=$((STAGE_FAILS + 1)); fi
   fi
   if [ "${PILOT_CKPT_MINI_EVAL:-0}" = 1 ] && [ -d "$RES/mini_eval" ]; then
-    say "mini-eval summaries (a running or missing one has no line; it keeps running in the background):"
-    cat "$RES"/mini_eval/step*/summary.json 2>/dev/null | "$M5_PY" -c '
+    for _ in $(seq 40); do mini_eval_running || break; sleep 30; done  # bounded wait: <= 20 min
+    say "mini-eval per pulled step (a running one keeps running in the background):"
+    for ok in $(ls -d "$REPO"/runs/weights/hf_"${RUN}"_step*/.ok 2>/dev/null | sort -V); do
+      n=${ok%/.ok}; n=${n##*_step}; d=$RES/mini_eval/step$n
+      if [ -f "$d/summary.json" ]; then st=done; elif mini_eval_running && [ "$(cut -d' ' -f2 "$RES/mini_eval/.pid")" = "$n" ]; then st=running
+      elif [ -f "$d/.tries" ]; then st=failed; else st=not-run; fi
+      printf 'step%s %s %s\n' "$n" "$st" "$(cat "$d/summary.json" 2>/dev/null)"
+    done | "$M5_PY" -c '
 import json, sys
-k = ["label", "miniwob_successes", "webshop_purchases", "webshop_full", "webshop_mean_reward",
-     "share_click", "share_fill", "share_unparseable", "mean_thinking_tokens"]
-print(" | ".join(k))
+k = ["miniwob_successes", "miniwob_episodes", "webshop_purchases", "webshop_full", "webshop_episodes",
+     "webshop_mean_reward", "share_click", "share_fill", "share_unparseable", "share_rejected",
+     "mean_thinking_tokens"]
+print(" | ".join(["step", "status", *k]))
 for line in sys.stdin:
-    if line.strip(): d = json.loads(line); print(" | ".join(str(d.get(x)) for x in k))' || true
+    step, status, rest = (line.rstrip("\n").split(" ", 2) + [""])[:3]
+    d = json.loads(rest) if rest.strip() else {}
+    print(" | ".join([step, status, *(str(d.get(x, "")) for x in k)]))' || true
   fi
   stage_end
 fi

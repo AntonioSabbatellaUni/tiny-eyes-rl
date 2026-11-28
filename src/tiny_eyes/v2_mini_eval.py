@@ -1,6 +1,7 @@
 """One-line summary of a checkpoint mini-eval (scripts/v2/ckpt_mini_eval.sh).
 
   python -m tiny_eyes.v2_mini_eval <miniwob.jsonl> <webshop.jsonl> [--label L]  -> JSON on stdout
+share_unparseable: the reply had no parseable action; share_rejected: parsed, but the env refused it.
 """
 from __future__ import annotations
 
@@ -26,8 +27,14 @@ def summarize(miniwob: list[dict], webshop: list[dict], label: str = "") -> dict
     thinking: list[int] = []
     items = [i for ep in miniwob for i in ep.get("actions", [])]
     items += [i for ep in webshop for i in ep.get("decisions", [])]
-    for item in items:  # both scripts mark a reply that does not parse as kind "invalid"
-        k = "unparseable" if item.get("kind") == "invalid" else _kind(item.get("action"))
+    for item in items:
+        k = _kind(item.get("action"))
+        # unparseable: no action in the reply (MiniWoB kind "invalid"; WebShop error "unsafe_or_invalid").
+        # rejected: parsed, but the env refused it (MiniWoB "rejected"; any other WebShop invalid).
+        if item.get("kind") == "invalid":
+            k = "unparseable" if item.get("error", "unsafe_or_invalid") == "unsafe_or_invalid" else "rejected"
+        elif item.get("rejected"):
+            k = "rejected"
         kinds[k] = kinds.get(k, 0) + 1
         thinking.append(int(item.get("thinking_tokens") or 0))
     total = sum(kinds.values())
@@ -45,7 +52,7 @@ def summarize(miniwob: list[dict], webshop: list[dict], label: str = "") -> dict
         "webshop_episodes": len(webshop),
         "webshop_mean_reward": round(sum(rewards) / len(rewards), 3) if rewards else None,
         "share_click": share("click"), "share_fill": share("fill"),
-        "share_unparseable": share("unparseable"),
+        "share_unparseable": share("unparseable"), "share_rejected": share("rejected"),
         "mean_thinking_tokens": round(sum(thinking) / len(thinking), 1) if thinking else None,
     }
 
