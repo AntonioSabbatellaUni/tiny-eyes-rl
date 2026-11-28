@@ -346,6 +346,15 @@ def test_screenshot_request_is_rejected_when_policy_is_off(loop_mod, monkeypatch
     assert IMAGE_TOKEN not in out.response_ids
 
 
+def test_invalid_penalty_shapes_reward_capped_and_keeps_native(loop_mod, monkeypatch):
+    monkeypatch.setenv("TINY_EYES_V2_INVALID_PENALTY", "0.05")
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 2 + ["click('12')"])
+    assert out.extra_fields["invalid_actions"] == 2
+    assert out.extra_fields["native_reward"] == 1.0 and abs(out.reward_score - 0.9) < 1e-9
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 6 + ["click('12')"], max_turns=8)
+    assert abs(out.reward_score - 0.8) < 1e-9  # 6 * 0.05 = 0.3, capped at 0.2
+
+
 def test_screenshot_budget_is_enforced_with_feedback(loop_mod, monkeypatch):
     out, _, env = _run(loop_mod, monkeypatch,
                        ["get_screenshot()", "get_screenshot()", "click('12')"], max_screenshots=1)
