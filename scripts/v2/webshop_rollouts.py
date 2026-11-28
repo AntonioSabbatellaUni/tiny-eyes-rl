@@ -79,7 +79,7 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
     history: list[dict] = []
     error = None
     for d in range(max_decisions):
-        tree, elements = render_webshop(page)
+        tree, elements = render_webshop(page, url)
         user = user_message(goal, tree, url.replace(sid, "fixed_session"), error)
         messages = [{"role": "system", "content": SYSTEM}, *history,
                     {"role": "user", "content": [{"type": "text", "text": user}]}]

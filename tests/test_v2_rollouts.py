@@ -79,3 +79,26 @@ def test_is_mixed():
     assert is_mixed([0.0, 1.0, 0.0])
     assert not is_mixed([0.0] * 8)
     assert not is_mixed([0.5, 0.5000000001])
+
+
+ITEM_PAGE = """
+<div class="radio-toolbar"><h4>size</h4>
+<input type="radio" id="radio_size0" name="size" value="large" data-url="/item_page/s1/B1/k/1/{'size': 'large'}">
+<label for="radio_size0">large</label>
+<input type="radio" id="radio_size1" name="size" value="x-large" data-url="/item_page/s1/B1/k/1/{'size': 'x-large'}">
+<label for="radio_size1">x-large</label></div>
+<div class="radio-toolbar"><h4>color</h4>
+<input type="radio" name="color" value="red" checked data-url="/item_page/s1/B1/k/1/{'color': 'red'}">
+</div>
+"""
+
+
+def test_render_radios_show_group_and_selected_state():
+    url = "/item_page/s1/B1/k/1/%7B%27size%27%3A%20%27x-large%27%7D"
+    tree, els = render_webshop(ITEM_PAGE, url)
+    assert "[1] radio size 'large'\n" in tree
+    assert "[2] radio size 'x-large' (selected)" in tree
+    assert "[3] radio color 'red' (selected)" in tree  # checked attribute
+    assert els["2"]["name"] == "x-large"
+    assert els["2"]["target"] == "/item_page/s1/B1/k/1/{'size': 'x-large'}"
+    assert "(selected)" not in render_webshop(ITEM_PAGE)[0].split("color")[0]
