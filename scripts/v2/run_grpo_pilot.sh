@@ -53,6 +53,7 @@ ARGS=(
   actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=1
   actor_rollout_ref.actor.entropy_from_logits_with_chunking=True
   actor_rollout_ref.actor.entropy_checkpointing=True
+  actor_rollout_ref.actor.entropy_coeff=0 actor_rollout_ref.actor.calculate_entropy=False  # no entropy forward
   actor_rollout_ref.actor.use_kl_loss=False algorithm.use_kl_in_reward=False
   actor_rollout_ref.actor.fsdp_config.optimizer_offload="$PILOT_OPTIMIZER_OFFLOAD"
   actor_rollout_ref.rollout.name=vllm actor_rollout_ref.rollout.mode=async

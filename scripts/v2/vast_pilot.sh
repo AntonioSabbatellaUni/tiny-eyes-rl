@@ -463,7 +463,7 @@ else
   rssh "test -f /workspace/.setup_ok || (REPO=$BOX bash $BOX/scripts/vast/setup.sh && touch /workspace/.setup_ok)"
   stage_end
 fi
-vllm_check='import vllm, verl, transformers; print("vllm", vllm.__version__, "transformers", transformers.__version__)'
+vllm_check='import vllm, verl, transformers, fla; from transformers.models.qwen3_5 import modeling_qwen3_5 as m; print("vllm", vllm.__version__, "transformers", transformers.__version__, "fla", fla.__version__, "gdn", m.torch_chunk_gated_delta_rule.__module__)'
 if [ "$DRY" = 1 ]; then
   rssh "/venv/main/bin/python -c '$vllm_check'"
   show "# abort unless vllm is the v1 template build 0.23.1rc"
@@ -471,6 +471,7 @@ else
   versions=$(rssh "/venv/main/bin/python -c '$vllm_check'") || die "trainer env check failed"
   say "$versions"
   case "$versions" in "vllm 0.23.1rc"*) ;; *) die "expected the v1 template vLLM 0.23.1rc; got: $versions" ;; esac
+  case "$versions" in *"gdn fla."*) ;; *) die "Qwen3.5 GatedDeltaNet is not on the fla kernels (slow torch path): $versions" ;; esac
 fi
 if [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then
   rssh "/venv/main/bin/python -c 'import hf_transfer' 2>/dev/null || uv pip install --python /venv/main/bin/python -q hf_transfer || echo 'hf_transfer not installed: HF copies use the plain HTTP path'"
@@ -587,15 +588,23 @@ if want smoke; then
   step "stage smoke: 1 GRPO update on CUDA (MiniWoB train list from manifests/v2_miniwob_tasks.json; nothing published)"
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin smoke-$RUN"
   rssh "/venv/main/bin/python $BOX/scripts/v2/make_dataset.py /workspace/data/v2"
-  job_start "smoke-$RUN" "PILOT_UPDATES=1 PILOT_SAVE_EVERY=1 PILOT_EVAL_EVERY=1 REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT smoke-$RUN" \
-    || true
-  rc=$(job_wait "smoke-$RUN") || die "smoke: box lost"
-  [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end smoke-$RUN" || true
-  if [ "$DRY" = 0 ]; then
-    [ "$rc" = 0 ] || die "smoke failed (exit $rc)"
-    rssh "test -d /workspace/ckpt/smoke-$RUN/global_step_1" || die "smoke step 1 checkpoint missing"
-    say "smoke PASSED: 1 update, checkpoint written"
-  fi
+  # PILOT_SMOKE_AB_OFFLOAD=1: a second smoke with optimizer_offload=False for the offload A/B
+  smokes="smoke-$RUN"; [ "${PILOT_SMOKE_AB_OFFLOAD:-0}" = 1 ] && smokes+=" smoke-nooffload-$RUN"
+  for s in $smokes; do
+    flags=""; [ "$s" = "smoke-$RUN" ] || flags="--disable-optimizer-offload --token-budget-validated"
+    [ "$DRY" = 1 ] || [ "$s" = "smoke-$RUN" ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin $s"
+    job_start "$s" "PILOT_UPDATES=1 PILOT_SAVE_EVERY=1 PILOT_EVAL_EVERY=1 REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT $s $flags" \
+      || true
+    rc=$(job_wait "$s") || die "smoke: box lost"
+    [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end $s" || true
+    if [ "$DRY" = 0 ]; then
+      [ "$rc" = 0 ] || die "$s failed (exit $rc)"
+      rssh "test -d /workspace/ckpt/$s/global_step_1" || die "$s step 1 checkpoint missing"
+      say "$s PASSED: 1 update, checkpoint written"
+      # veRL console metrics of step 1: per-phase timings and actor peak memory
+      say "$s step 1: $(rssh "grep -a -oE 'step:1 .*' /workspace/logs/$s.nohup | tr ' ' '\\n' | grep -E '^(timing_s/(gen|old_log_prob|update_actor|step)|actor/perf/max_memory_allocated_gb):' | tr '\\n' ' '" || true)"
+    fi
+  done
   stage_end
 fi
 

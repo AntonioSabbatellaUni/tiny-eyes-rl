@@ -54,8 +54,10 @@ MODELS = os.environ.get(
 )
 GPU = os.environ.get("GPU", "L4" if MODE == "vllm" else "T4")
 SCALEDOWN = int(os.environ.get("SCALEDOWN", "60"))
+VLLM_MAX_LEN = os.environ.get("PILOT_VLLM_MAX_LEN", "16384")  # read at deploy time; box_vllm.sh MAX_LEN
 SPECS = dict(item.split("=", 1) for item in MODELS.split(",") if item)
-SETTINGS = {"MODE": MODE, "DEMO_MODELS": MODELS, "GPU": GPU, "SCALEDOWN": str(SCALEDOWN)}
+SETTINGS = {"MODE": MODE, "DEMO_MODELS": MODELS, "GPU": GPU, "SCALEDOWN": str(SCALEDOWN),
+            "PILOT_VLLM_MAX_LEN": VLLM_MAX_LEN}
 VOL = "/vol"
 HF_CACHE = "/hf-cache"
 BASE_REPO = "Qwen/Qwen3.5-0.8B"
@@ -200,7 +202,8 @@ elif MODE == "vllm":
 
         # vLLM's environment equivalent of --api-key keeps the key out of argv and CLI logs.
         env = dict(os.environ, VLLM_API_KEY=api_key, VLLM_HOST="0.0.0.0", PORT="8100",
-                   VLLM="vllm", PY="python3")
+                   VLLM="vllm", PY="python3",
+                   MAX_LEN=VLLM_MAX_LEN)
         subprocess.Popen(["bash", "/root/box_vllm.sh", "serve", str(path), HF_MODEL], env=env)
 elif MODE == "all":
     @app.function(image=image, gpu=GPU, volumes={VOL: runs}, scaledown_window=SCALEDOWN,
