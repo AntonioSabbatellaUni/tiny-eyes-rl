@@ -184,6 +184,11 @@ def retrieved_data(answer: str) -> list:
     return value if isinstance(value, list) else [value]
 
 
+def reward_key(r) -> float:
+    """Rewards that compare equal after this rounding are one GRPO outcome."""
+    return round(float(r or 0), 6)
+
+
 def is_mixed(rewards: list[float]) -> bool:
     """A GRPO group carries signal only when its samples do not all share one reward."""
-    return len({round(float(r), 6) for r in rewards}) > 1
+    return len({reward_key(r) for r in rewards}) > 1

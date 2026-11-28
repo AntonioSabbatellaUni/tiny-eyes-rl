@@ -23,6 +23,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
 
+from tiny_eyes.v2_rollouts import reward_key
+
 ENVS = ("miniwob", "webshop", "webarena")
 TARGET_MIX = {"miniwob": 0.50, "webshop": 0.35, "webarena": 0.15}
 # What the v2 GRPO loop can train today; WebArena stays evaluation-only by policy.
@@ -72,7 +74,7 @@ def screen(episodes: Mapping[str, Iterable[Mapping]], scores: Mapping | None = N
     for env, rows in episodes.items():
         for ep in rows:
             buckets[env][task_key(env, ep)][_group_key(env, ep)].append(
-                round(float(ep.get("reward", 0) or 0), 4) if env == "webshop" else success(env, ep, scores))
+                reward_key(ep.get("reward", 0)) if env == "webshop" else success(env, ep, scores))
     out: dict[str, dict] = {}
     for env, tasks in buckets.items():
         out[env] = {}

@@ -30,7 +30,11 @@ if [ ! -d /opt/miniwob-plusplus ]; then
 fi
 
 # --- trainer venv: verl on top of the template's vLLM ---
-uv pip install --python /venv/main/bin/python "transformers>=5.16.1,<5.17" \
+# flash-linear-attention: Triton Gated DeltaNet kernels; without it transformers falls back to the slow
+# pure-torch torch_chunk_gated_delta_rule. Base install needs only einops + transformers>=5.6.2 (torch and
+# triton only come with the [cuda] extra), so the template torch/triton stay as they are; causal-conv1d is
+# left out (source build, no wheel for this torch).
+uv pip install --python /venv/main/bin/python "transformers>=5.16.1,<5.17" "flash-linear-attention==0.6.0" \
   "verl @ git+https://github.com/volcengine/verl@${VERL_SHA}" "TransferQueue>=0.1.12" -e "$REPO"
 
 cat >> /etc/environment <<ENV

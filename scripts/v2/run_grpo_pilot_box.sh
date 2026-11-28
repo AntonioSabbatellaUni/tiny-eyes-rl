@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Next-run training wrapper. Keeps the pilot's 4 prompts x 8 rollouts unchanged unless overridden.
+# Next-run training wrapper. Keeps the pilot's 8 prompts x 8 rollouts unchanged unless overridden.
 set -euo pipefail
 usage() { echo "usage: $0 <axtree|mm> <run> [--agent-workers N|--max-parallel-trajectories N] [--ppo-micro-batch N] [--static-bsz] [--ppo-max-token-len N] [--log-prob-max-token-len N] [hydra overrides...]"; }
 workers=${PILOT_AGENT_WORKERS:-2}
@@ -35,7 +35,7 @@ if [ "$offload" = False ] || [ "$offload" = false ]; then
       exit 2
     }
 fi
-# Preserve the pilot's 4 prompts x 8 rollouts by default; env slots only bound concurrent environments.
+# Preserve the pilot's 8 prompts x 8 rollouts by default; env slots only bound concurrent environments.
 extra=("actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=$micro"
        "actor_rollout_ref.actor.use_dynamic_bsz=$dynamic"
        "actor_rollout_ref.actor.fsdp_config.optimizer_offload=$offload"
