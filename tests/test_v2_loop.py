@@ -200,7 +200,7 @@ class ScriptedEnv:
 
 
 def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
-         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128):
+         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128, split="train"):
     env = ScriptedEnv()
 
     async def fake_open_env(**kwargs):
@@ -213,14 +213,14 @@ def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
                                         screenshot_policy=policy, task="browsergym/miniwob.click-button")
     server = ScriptedServer(replies)
     loop.server_manager = server
-    return _drive(loop), server, env
+    return _drive(loop, split), server, env
 
 
-def _drive(loop):
+def _drive(loop, split="train"):
     import asyncio
 
     return asyncio.run(loop.run({}, extra_info={"task": "browsergym/miniwob.click-button",
-                                                "seed": 42}))
+                                                "seed": 42, "split": split}))
 
 
 def _trained(out):
@@ -346,13 +346,19 @@ def test_screenshot_request_is_rejected_when_policy_is_off(loop_mod, monkeypatch
     assert IMAGE_TOKEN not in out.response_ids
 
 
-def test_invalid_penalty_shapes_reward_capped_and_keeps_native(loop_mod, monkeypatch):
+def test_invalid_penalty_shapes_train_reward_only(loop_mod, monkeypatch):
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 2 + ["click('12')"])
+    assert out.reward_score == 1.0  # default 0: unchanged
     monkeypatch.setenv("TINY_EYES_V2_INVALID_PENALTY", "0.05")
     out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 2 + ["click('12')"])
     assert out.extra_fields["invalid_actions"] == 2
     assert out.extra_fields["native_reward"] == 1.0 and abs(out.reward_score - 0.9) < 1e-9
     out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 6 + ["click('12')"], max_turns=8)
     assert abs(out.reward_score - 0.8) < 1e-9  # 6 * 0.05 = 0.3, capped at 0.2
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 3, max_turns=3)
+    assert out.extra_fields["native_reward"] == 0.0 and abs(out.reward_score + 0.15) < 1e-9
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 2 + ["click('12')"], split="validation")
+    assert out.reward_score == 1.0  # validation rollouts are never shaped
 
 
 def test_screenshot_budget_is_enforced_with_feedback(loop_mod, monkeypatch):

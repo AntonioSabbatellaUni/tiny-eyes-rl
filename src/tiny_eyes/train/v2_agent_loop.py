@@ -419,10 +419,12 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             if truncated and os.getenv("PILOT_MASK_TRUNCATED", "0") == "1":
                 st.response_mask = [0] * len(st.response_mask)  # reward still counts in the GRPO group baseline
             native_reward = reward
-            # Shaping: each invalid action (unparseable/unsafe reply, rejected screenshot, env action_error)
-            # costs TINY_EYES_V2_INVALID_PENALTY, total capped at INVALID_PENALTY_CAP. Default 0 = native.
+            # Shaping (train rows only; make_dataset.py tags val rows split="validation"): each invalid action
+            # (unparseable/unsafe reply, rejected screenshot, env action_error) costs
+            # TINY_EYES_V2_INVALID_PENALTY, total capped at INVALID_PENALTY_CAP. Default 0 = native.
             penalty = min(INVALID_PENALTY_CAP,
-                          float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions)
+                          float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions
+                          ) if split == "train" else 0.0
             reward = native_reward - penalty
             n = len(st.response_mask)
             if n > self.response_length:  # cannot happen: overflow is reverted in _merge_context
@@ -437,7 +439,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "task": task, "seed": seed, "split": split, "env_type": env_type,
                 # weight version(s) that generated the episode = the GRPO step, for per-step post-mortems
                 "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
-                "reward": reward, "native_reward": native_reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
+                "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, **thinking,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
