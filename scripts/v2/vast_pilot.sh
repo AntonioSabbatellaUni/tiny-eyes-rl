@@ -181,6 +181,31 @@ job_start() {
   return 255
 }
 
+# heal_sleep: sleep 2 min, checking the M5->Mac env-pool forward every 30 s. When the env-server
+# line is DOWN (or status itself fails), restart the Mac tunnel and re-ensure the box tunnel, so the
+# agent loop's 180 s transport wait keeps the step. WebShop/synth DOWN alone does not heal (it would
+# kill healthy leases every 30 s).
+heal_sleep() {
+  local i j out mac=$REPO/scripts/v2/tunnel_mac2019.sh log=$LOCAL_RUN/tunnel_heal.log
+  for i in 1 2 3 4; do
+    sleep 30
+    out=$("$mac" status 2>&1) || out="$out FAILED"
+    grep -Eq '^env-server.*DOWN|FAILED' <<< "$out" || continue
+    say "env tunnel DOWN; healing (tunnel_mac2019.sh down/up + box tunnel)"
+    { echo "--- $(date) status: $out"; "$mac" down
+      for j in 1 2 3 4 5 6 7 8 9 10; do
+        out=$("$mac" status 2>&1) || true
+        case "$out" in *"tunnel: down"*) break ;; esac; sleep 1
+      done
+      "$mac" up && "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT"; } >>"$log" 2>&1 \
+      || say "env tunnel heal failed (see $log); retrying in 30 s"
+    out=$("$mac" status 2>&1) || out="$out FAILED"
+    echo "$out" >>"$log"
+    if grep -Eq '^env-server.*DOWN|FAILED' <<< "$out"; then say "env tunnel still DOWN after heal"
+    else say "env tunnel healed"; fi
+  done
+}
+
 # job_wait <name> [pull-hook]: poll every 2 min; prints the exit code; 1 when the box stays unreachable 30 min
 job_wait() {
   local name=$1 hook=${2:-} fails=0 state
@@ -199,7 +224,7 @@ job_wait() {
     [ -n "$hook" ] && { $hook || say "pull round failed (see $LOCAL_RUN/pull.log); retrying next round"; }
     case "$state" in DONE*) echo "${state#DONE }"; return 0 ;; esac
     say "job $name: running"
-    sleep 120
+    heal_sleep
   done
 }
 
