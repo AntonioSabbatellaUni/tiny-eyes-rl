@@ -120,7 +120,7 @@ show() { printf '   $ %s\n' "$*"; }
 run() { show "$(printf '%q ' "$@")"; [ "$DRY" = 1 ] || "$@"; }
 
 BOX_SSH=(-i "$SSH_KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15
-         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+         -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=15)
 
 # rssh '<remote shell>': run on the box over the direct ssh port
 rssh() {
@@ -416,6 +416,10 @@ print("ok" if reply.get("success") is True else reply.get("error", "failed"))
     sleep 5
   done
   BOX_READY=1
+  # The vast image drops a client after 2 missed 10 s keepalives (sshd ClientAliveCountMax 2): a 20 s
+  # network stall killed the env tunnel and long waits (v2pilot4). Allow 10 min instead.
+  rssh "sed -i 's/^ClientAliveCountMax .*/ClientAliveCountMax 60/' /etc/ssh/sshd_config && sshd -t && pkill -HUP -o sshd" \
+    || say "warning: could not relax the box sshd keepalive"
 fi
 
 # ---------------------------------------------------------------------------------------------
