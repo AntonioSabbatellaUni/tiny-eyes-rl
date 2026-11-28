@@ -53,12 +53,13 @@ def test_pilot_settings_match_the_owner_spec():
     assert env["PILOT_MINI_BATCH_PROMPTS"] == env["PILOT_PROMPTS_PER_UPDATE"]  # one step per update
     assert env["PILOT_ENABLE_THINKING"] == "true"
     assert env["PILOT_MAX_NEW_TOKENS"] == "512" and env["PILOT_ACTION_TOKENS"] == "48"
-    assert env["PILOT_MAX_TURNS"] == "6"
+    assert env["PILOT_MAX_TURNS"] == "12"
     # veRL asserts that a packed micro-batch cap is >= the longest possible sequence
     longest = int(env["PILOT_MAX_PROMPT_LEN"]) + int(env["PILOT_MAX_RESPONSE_LEN"])
     assert longest <= int(env["PILOT_PPO_MAX_TOKEN_LEN_PER_GPU"])
     assert longest <= int(env["PILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU"])
-    assert env["PILOT_INIT_MODEL"] == "Antonyo/tiny-eyes-v2-v2pilot3@step10"
+    assert env["PILOT_INIT_MODEL"] == "Antonyo/tiny-eyes-v2-v2pilot4-fast10@step10"
+    assert int(env["PILOT_MAX_PROMPT_LEN"]) >= 1210  # measured longest first prompt of the broader curriculum
     assert len(env["PILOT_INIT_MODEL_SHA256"]) == 64
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
     assert env["PILOT_SAVE_EVERY"] == "5" and env["PILOT_EVAL_EVERY"] == "10"
@@ -148,7 +149,7 @@ def test_launcher_dry_run_prints_every_step_and_touches_nothing(tmp_path):
     assert "PUT https://console.vast.ai/api/v0/instances/424242/" in out
     assert "HARD_STOP_HOURS=8" in out
     assert "enable_thinking=true" in out
-    assert "thought_budget=512" in out and "init=Antonyo/tiny-eyes-v2-v2pilot3@step10" in out
+    assert "thought_budget=512" in out and "init=Antonyo/tiny-eyes-v2-v2pilot4-fast10@step10" in out
     assert "sha256sum /workspace/models/v2pilot-init/model.safetensors" in out
     assert "TINY_EYES_V2_ENV_URL" in out and "never printed" in out
     assert "v1 template build" in out and "0.23.1rc" in out

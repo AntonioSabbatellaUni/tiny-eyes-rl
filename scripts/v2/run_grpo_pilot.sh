@@ -24,6 +24,9 @@ DATA=${DATA:-/workspace/data/v2}
 CKPT=${CKPT:-/workspace/ckpt}
 LOGS=${LOGS:-/workspace/logs}
 NCPU=${NCPU:-$(nproc --all 2>/dev/null || getconf _NPROCESSORS_ONLN)}
+# Ray starts one idle worker per CPU (~10 threads each): on a 96-core box that hit the container pids.max
+# (2816 on a vast RTX 6000 Ada) and every worker aborted at start. One GPU needs far fewer.
+[ "$NCPU" -gt 16 ] && NCPU=16
 
 export TINY_EYES_V2_MAX_LOCAL_ENVS=$PILOT_MAX_LOCAL_ENVS TINY_EYES_V2_MAX_TURNS=$PILOT_MAX_TURNS
 export PILOT_ENABLE_THINKING PILOT_MAX_NEW_TOKENS PILOT_ACTION_TOKENS

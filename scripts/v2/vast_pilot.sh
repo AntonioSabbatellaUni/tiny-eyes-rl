@@ -536,7 +536,7 @@ stage_eval() {
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin eval-$label"
   seeds=$(seq -s ' ' "$PILOT_EVAL_SEED_BASE" $((PILOT_EVAL_SEED_BASE + PILOT_EVAL_MINIWOB_SEEDS - 1)))
   step "frozen eval [$label] on the box: vLLM ($model), MiniWoB test"
-  rssh "$BOX/scripts/v2/box_vllm.sh start $model $label $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" \
+  rssh "MAX_LEN=$PILOT_VLLM_MAX_LEN $BOX/scripts/v2/box_vllm.sh start $model $label $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" \
     || [ "$DRY" = 1 ] || die "vLLM did not come up for $label"
   if [ "$DRY" = 0 ] && [ "${PILOT_EVAL_M5_SUITES:-0}" = 1 ]; then
     curl -sf -m 10 "$VLLM_M5/models" > /dev/null || die "M5 cannot reach box vLLM through $VLLM_M5 (tunnel down?)"
@@ -557,7 +557,7 @@ stage_eval() {
   local wshop_test; wshop_test=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" webshop-test)
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
         --model-url "$VLLM_M5" --model-name "$label" --base http://127.0.0.1:3310 \
-        --indices "$wshop_test" --samples 1 --temperature 0 --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
+        --split test --indices "$wshop_test" --samples 1 --temperature 0 --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
         --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
         --out "results/v2/$RUN/$label/webshop_heldout.jsonl"
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 TINY_EYES_WA_RUN_ROOT="$RES/$label/webarena_eval" \
@@ -592,8 +592,9 @@ if want smoke; then
   rc=$(job_wait "smoke-$RUN") || die "smoke: box lost"
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end smoke-$RUN" || true
   if [ "$DRY" = 0 ]; then
-    [ "$rc" = 0 ] && rssh "test -d /workspace/ckpt/smoke-$RUN/global_step_1" >/dev/null 2>&1 \
-      && say "smoke PASSED: 1 update, checkpoint written" || { say "smoke FAILED (exit $rc)"; STAGE_FAILS=$((STAGE_FAILS + 1)); }
+    [ "$rc" = 0 ] || die "smoke failed (exit $rc)"
+    rssh "test -d /workspace/ckpt/smoke-$RUN/global_step_1" || die "smoke step 1 checkpoint missing"
+    say "smoke PASSED: 1 update, checkpoint written"
   fi
   stage_end
 fi
@@ -609,7 +610,7 @@ if want screen; then
   ensure_env_tunnel
   step "stage screen: vLLM on the GRPO init model; MiniWoB (box) and WebShop (M5) train goals in parallel via the 2019 Mac, then the curriculum manifest"
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin screen-$RUN"
-  rssh "$BOX/scripts/v2/box_vllm.sh start $PILOT_INIT_MODEL_DIR init $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
+  rssh "MAX_LEN=$PILOT_VLLM_MAX_LEN $BOX/scripts/v2/box_vllm.sh start $PILOT_INIT_MODEL_DIR init $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" || [ "$DRY" = 1 ] || die "vLLM did not come up for screen"
   scr_tasks=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" miniwob-screen)
   job_start "screen-$RUN" "mkdir -p $BOXRES/screen && cd $BOX && PYTHONPATH=src /venv/env/bin/python scripts/v2/miniwob_screen.py --purpose screen --model-url $VLLM_BOX --model-name init --env-url $ENV_BOX_URL --tasks ${scr_tasks//,/ } --seeds ${PILOT_SCREEN_SEEDS//,/ } --group-size $PILOT_SCREEN_GROUP --concurrency ${PILOT_EVAL_CONCURRENCY:-${PILOT_ENV_SLOTS:-32}} --max-steps $PILOT_MAX_TURNS --max-new-tokens $PILOT_MAX_NEW_TOKENS --thinking $PILOT_ENABLE_THINKING --screenshot-policy initial+on_demand --temperature 0.8 --output $BOXRES/screen/miniwob.jsonl"
   ws_train=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" webshop-train "$PILOT_SCREEN_WEBSHOP_GOALS")
