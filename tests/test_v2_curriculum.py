@@ -169,3 +169,11 @@ def test_max_success_drops_near_solved_tasks():
     status = {t["task"]: (t["status"], t["weight"]) for t in m["tasks"]}
     assert status["browsergym/miniwob.easy"] == ("dropped_easy", 0.0)
     assert status["browsergym/miniwob.hard"] == ("train", 1.0)
+
+
+def test_max_success_never_drops_webshop_goals():
+    from tiny_eyes.v2_curriculum import build_manifest, screen
+    eps = {"webshop": [{"task_id": 7, "sample": i, "reward": r} for i, r in enumerate([0.5, 1.0] * 4)]}
+    m = build_manifest(screen(eps), run="t", created="2026-11-28", trainable=("miniwob", "webshop"), max_success=0.9)
+    row = next(t for t in m["tasks"] if t["env"] == "webshop")
+    assert row["status"] == "train"  # bought 8/8 but graded rewards differ: still GRPO signal

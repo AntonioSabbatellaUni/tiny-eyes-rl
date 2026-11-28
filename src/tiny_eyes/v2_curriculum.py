@@ -129,10 +129,12 @@ def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, c
                 why = "all_success" if row["groups"]["all_success"] and not row["groups"]["all_fail"] else (
                     "all_fail" if row["groups"]["all_fail"] and not row["groups"]["all_success"] else "no groups")
                 row.update(status="dropped_no_variance", reason=f"no mixed group ({why})")
-            elif max_success < 1.0 and row["success_rate"] >= max_success:  # near-solved: little GRPO signal
-                row.update(status="dropped_easy", reason=f"success >= {max_success}")
             elif env == "webarena":  # eval-only by policy, whatever `trainable` says
                 row.update(status="eval_only", reason=NOT_TRAINABLE_REASON["webarena"])
+            # near-solved MiniWoB: little GRPO signal. Not WebShop: its success_rate is the purchase rate, and a
+            # goal bought 8/8 times can still have graded-reward variance (options, attributes).
+            elif env == "miniwob" and max_success < 1.0 and (row["success_rate"] or 0) >= max_success:
+                row.update(status="dropped_easy", reason=f"success >= {max_success}")
             elif env in trainable:
                 row.update(status="train", reason=f"{row['groups']['mixed']} mixed group(s)")
             else:
