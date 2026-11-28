@@ -104,4 +104,8 @@ for n in $steps; do
     copy_box_dir "step $n HF export" "/workspace/hf_${RUN}_step$n" "$out" "$hf_repo" "step$n" || exit 1
   fi
 done
+# rollouts (every episode of every step) -> runs/<run>/rollouts, gitignored
+mkdir -p "$REPO/runs/$RUN/rollouts"
+rsync -a --partial -e "ssh ${SSH_OPTS[*]}" "root@$HOST:/workspace/rollouts/$RUN/" "$REPO/runs/$RUN/rollouts/" \
+  && say "rollouts copied to runs/$RUN/rollouts" || say "rollouts copy FAILED (or none on the box)"
 say "pull complete for $RUN (tracker: $done_n, transfer: $TRANSFER${HF_REPO:+, repo $HF_REPO})"

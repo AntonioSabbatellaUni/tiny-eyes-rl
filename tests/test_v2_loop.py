@@ -551,3 +551,28 @@ def test_loop_runs_end_to_end_against_the_real_env_pool(loop_mod, monkeypatch):
     assert _trained(out) == server.generated
     assert len(out.multi_modal_data["images"]) == 1
     assert browser.slots == {}  # the lease was released at the end of the episode
+
+
+def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
+    import json
+    import os
+
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(tmp_path))
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"])
+    out2, _, _ = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"])
+    lines = (tmp_path / f"traj_{os.getpid()}.jsonl").read_text().splitlines()
+    assert len(lines) == 2  # append mode: one line per episode
+    rec = json.loads(lines[0])
+    assert rec["task"] == "browsergym/miniwob.click-button" and rec["seed"] == 42
+    assert rec["reward"] == out.reward_score and rec["num_turns"] == out.num_turns
+    assert rec["actions"] == out.extra_fields["actions"] and rec["invalid_actions"] == out.extra_fields["invalid_actions"]
+    for k in ("thinking_tokens", "thinking_tokens_per_decision", "forced_close_share"):
+        assert rec[k] == out.extra_fields[k]
+    assert "click('12')" in rec["text"]
+    assert "min_global_steps" in rec and "max_global_steps" in rec  # per-step post-mortems
+    # an unwritable dir must not fail the rollout (diagnostics only)
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("")
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(blocker / "sub"))
+    out3, _, _ = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"])
+    assert out3.reward_score == out.reward_score

@@ -40,6 +40,20 @@ gpu_loop() {
   done
 }
 
+push_rollouts() {  # push_rollouts <run> <step>: snapshot /workspace/rollouts/<run> to a private HF dataset branch
+  local run=$1 n=$2 src=/workspace/rollouts/$1 snap=/workspace/rollouts_snap_$1 repo=Antonyo/tiny-eyes-v2-$1-rollouts
+  [ -d "$src" ] && [ -f "$TOKEN_FILE" ] || return 0
+  [ "$(cat "$snap/.pushed" 2>/dev/null)" = "step$n" ] && return 0
+  rm -rf "$snap" && cp -r "$src" "$snap" \
+    && find "$snap" -name '*.jsonl' -exec "$PY" -c 'import sys
+for p in sys.argv[1:]:  # writers may be mid-line: drop a torn last line
+    b = open(p, "rb").read(); open(p, "wb").write(b[:b.rfind(b"\n") + 1])' {} + \
+    && (cd "$snap" && find . -type f ! -name SHA256SUMS ! -name '.*' -print0 | xargs -0 sha256sum > SHA256SUMS) \
+    && "$PY" "$REPO/scripts/v2/hf_checkpoint.py" push --folder "$snap" --repo-id "$repo" --revision "step$n" \
+      --repo-type dataset --token-file "$TOKEN_FILE" --run "$run" && echo "step$n" > "$snap/.pushed" \
+    && echo "$(date +%T) rollouts step $n: pushed to $repo" || echo "$(date +%T) rollouts step $n: push FAILED"
+}
+
 export_loop() {
   local run=$1 repo override=${PILOT_HF_REPO:-}
   # shellcheck disable=SC1091
@@ -72,6 +86,8 @@ export_loop() {
         && echo "$(date +%T) step $n: pushed" || echo "$(date +%T) step $n: push FAILED, retry next round"
       exec 9>&-
     done
+    # rollouts are cumulative: push them once per new checkpoint (latest step); a failure retries next round
+    [ "$done_n" -gt 0 ] && push_rollouts "$run" "$done_n"
     sleep 60
   done
 }
@@ -79,7 +95,7 @@ export_loop() {
 case "${1:-status}" in
   start)
     run=${2:?run name}
-    export -f gpu_loop export_loop
+    export -f gpu_loop export_loop push_rollouts
     export REPO PY LOGS TOKEN_FILE
     launch gpu bash -c gpu_loop
     if [ -n "${TINY_EYES_V2_ENV_URL:-}" ]; then

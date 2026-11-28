@@ -72,7 +72,8 @@ def _check_names(repo_id: str, revision: str) -> None:
         raise SystemExit(f"bad revision: {revision!r} (expected step<N>)")
 
 
-def push(folder: Path, repo_id: str, revision: str, token_file: Path, run: str = "") -> dict:
+def push(folder: Path, repo_id: str, revision: str, token_file: Path, run: str = "",
+         repo_type: str = "model") -> dict:
     _check_names(repo_id, revision)
     token = token_file.read_text().strip() if token_file.is_file() else ""
     if not token:
@@ -81,12 +82,12 @@ def push(folder: Path, repo_id: str, revision: str, token_file: Path, run: str =
     from huggingface_hub import HfApi
 
     api = HfApi(token=token)
-    api.create_repo(repo_id, repo_type="model", private=True, exist_ok=True)
-    if not getattr(api.repo_info(repo_id), "private", False):
+    api.create_repo(repo_id, repo_type=repo_type, private=True, exist_ok=True)
+    if not getattr(api.repo_info(repo_id, repo_type=repo_type), "private", False):
         raise SystemExit(f"refusing to upload: {repo_id} exists and is not private")
-    api.create_branch(repo_id, branch=revision, repo_type="model", exist_ok=True)
+    api.create_branch(repo_id, branch=revision, repo_type=repo_type, exist_ok=True)
     commit = api.upload_folder(repo_id=repo_id, folder_path=str(folder), revision=revision,
-                               repo_type="model", ignore_patterns=IGNORE,
+                               repo_type=repo_type, ignore_patterns=IGNORE,
                                commit_message=f"{run or 'pilot'} {revision}")
     return {"repo_id": repo_id, "revision": revision, "files": files,
             "commit": getattr(commit, "oid", None) or str(commit)}
@@ -112,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     p_push.add_argument("--revision", required=True)
     p_push.add_argument("--token-file", type=Path, required=True)
     p_push.add_argument("--run", default="")
+    p_push.add_argument("--repo-type", default="model", choices=["model", "dataset"])
     p_pull = sub.add_parser("pull")
     p_pull.add_argument("--repo-id", required=True)
     p_pull.add_argument("--revision", required=True)
@@ -124,7 +126,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     _configure_transfer()
     if args.cmd == "push":
-        result = push(args.folder, args.repo_id, args.revision, args.token_file, args.run)
+        result = push(args.folder, args.repo_id, args.revision, args.token_file, args.run,
+                      args.repo_type)
     else:
         result = pull(args.repo_id, args.revision, args.dest)
     print(json.dumps(result))  # never contains a token

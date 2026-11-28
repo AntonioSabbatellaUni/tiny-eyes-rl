@@ -74,7 +74,7 @@ class _FakeApi:
     def create_repo(self, repo_id, **kwargs):
         _FakeApi.created.append((repo_id, kwargs))
 
-    def repo_info(self, repo_id):
+    def repo_info(self, repo_id, repo_type="model"):
         return types.SimpleNamespace(private=_FakeApi.private)
 
     def create_branch(self, repo_id, branch, **kwargs):
