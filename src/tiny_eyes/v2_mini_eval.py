@@ -1,7 +1,11 @@
 """One-line summary of a checkpoint mini-eval (scripts/v2/ckpt_mini_eval.sh).
 
   python -m tiny_eyes.v2_mini_eval <miniwob.jsonl> <webshop.jsonl> [--label L]  -> JSON on stdout
-share_unparseable: the reply had no parseable action; share_rejected: parsed, but the env refused it.
+share_unparseable: no valid action for the current page (unparseable or unsafe reply, or a BID not in the tree:
+  MiniWoB kind "invalid", WebShop error "unsafe_or_invalid"); share_rejected: a valid-looking action the env refused.
+Greedy runs are not bit-reproducible on vLLM (batch composition changes the math): on 2026-11-28 two runs of
+v2pilot4 step10 gave MiniWoB 5 vs 4 of 13 and WebShop mean 0.596 vs 0.545, so read differences below ~1-2
+MiniWoB tasks or ~0.05 WebShop mean as noise.
 """
 from __future__ import annotations
 
@@ -29,7 +33,8 @@ def summarize(miniwob: list[dict], webshop: list[dict], label: str = "") -> dict
     items += [i for ep in webshop for i in ep.get("decisions", [])]
     for item in items:
         k = _kind(item.get("action"))
-        # unparseable: no action in the reply (MiniWoB kind "invalid"; WebShop error "unsafe_or_invalid").
+        # unparseable: no valid action for this page (MiniWoB kind "invalid": unparseable, unsafe or BID not in tree;
+        # WebShop error "unsafe_or_invalid").
         # rejected: parsed, but the env refused it (MiniWoB "rejected"; any other WebShop invalid).
         if item.get("kind") == "invalid":
             k = "unparseable" if item.get("error", "unsafe_or_invalid") == "unsafe_or_invalid" else "rejected"
