@@ -709,7 +709,16 @@ PY
     show "each round: $REPO/scripts/v2/pull_pilot.sh $HOST $PORT $RUN $REPO/runs/weights"
     TRAIN_RC=0
   else
-    pull_round() { "$REPO/scripts/v2/pull_pilot.sh" "$HOST" "$PORT" "$RUN" "$REPO/runs/weights" >> "$LOCAL_RUN/pull.log" 2>&1; }
+    pull_round() {
+      local verdict
+      verdict=$(rssh "grep -a -oE 'step:[0-9]+ .*' /workspace/logs/train_$RUN.log 2>/dev/null" \
+        | PILOT_GUARD_MIN_ENTROPY=$PILOT_GUARD_MIN_ENTROPY PILOT_GUARD_MAX_GRAD=$PILOT_GUARD_MAX_GRAD python3 "$REPO/scripts/v2/train_guard.py") || true
+      if [ -n "$verdict" ]; then  # divergence guard: kill the job's session; saved checkpoints stay
+        say "!!!!!! DIVERGENCE GUARD: $verdict -> stopping training (exit 98) !!!!!!"
+        rssh "kill -TERM -- -\$(cat /workspace/logs/$RUN.pid) 2>/dev/null; echo 98 > /workspace/logs/$RUN.exit" || true
+      fi
+      "$REPO/scripts/v2/pull_pilot.sh" "$HOST" "$PORT" "$RUN" "$REPO/runs/weights" >> "$LOCAL_RUN/pull.log" 2>&1
+    }
     TRAIN_RC=$(job_wait "$RUN" pull_round) || die "pilot: box lost"
   fi
   show "# final pull, then the reload check of the last export (real vision tensors, finite logits)"
