@@ -59,20 +59,20 @@ def _group_key(env: str, ep: Mapping) -> str:
     return f"seed{ep['seed']}" if env == "miniwob" else "all"  # webshop/webarena: one group per task
 
 
-def classify(outcomes: list[bool]) -> str:
-    if outcomes and all(outcomes):
-        return "all_success"
-    if not any(outcomes):
-        return "all_fail"
-    return "mixed"
+def classify(outcomes: list) -> str:
+    """Outcomes are bools, or rounded native rewards for graded WebShop: mixed iff >=2 distinct values."""
+    if len(set(outcomes)) > 1:
+        return "mixed"
+    return "all_success" if outcomes and outcomes[0] else "all_fail"
 
 
 def screen(episodes: Mapping[str, Iterable[Mapping]], scores: Mapping | None = None) -> dict:
     """{env: {task_key: {family, rollouts, success_rate, groups: {all_success, all_fail, mixed}}}}"""
-    buckets: dict[str, dict[str, dict[str, list[bool]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    buckets: dict[str, dict[str, dict[str, list]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     for env, rows in episodes.items():
         for ep in rows:
-            buckets[env][task_key(env, ep)][_group_key(env, ep)].append(success(env, ep, scores))
+            buckets[env][task_key(env, ep)][_group_key(env, ep)].append(
+                round(float(ep.get("reward", 0) or 0), 4) if env == "webshop" else success(env, ep, scores))
     out: dict[str, dict] = {}
     for env, tasks in buckets.items():
         out[env] = {}
@@ -84,7 +84,7 @@ def screen(episodes: Mapping[str, Iterable[Mapping]], scores: Mapping | None = N
             out[env][key] = {
                 "family": family_of(key) if env == "miniwob" else key,
                 "rollouts": len(flat),
-                "success_rate": round(sum(flat) / len(flat), 4) if flat else None,
+                "success_rate": round(sum(map(bool, flat)) / len(flat), 4) if flat else None,
                 "groups": counts,
             }
     return out
