@@ -41,7 +41,7 @@ Shared (`configs/v2/pilot.env`, sourced by the GPU-box launcher and the Mac laun
 | Checkpoint check | sha256 `04b1c301…e4696` | the published LFS hash; the local smoke shard matches it |
 | Algorithm / optimizer | GRPO, AdamW, KL off, lr `1e-6` | lr is the v1 reference value, to validate |
 | Group | 8 prompts × 8 rollouts = 64 trajectories per update | `data.train_batch_size=8`, `rollout.n=8` |
-| Optimizer steps | 1 per update (`ppo_mini_batch_size=4`) | on-policy, no hidden multi-epoch |
+| Optimizer steps | 1 per update (`ppo_mini_batch_size=8`) | on-policy, no hidden multi-epoch |
 | Updates | **20** (10 → eval, 20 → decision) | SPEC §12 |
 | Native checkpoint | veRL `save_freq=10`: steps 10 and 20 | full actor **and AdamW state** (resumable) |
 | HF export | merged from each native checkpoint | step 0 = the original HF checkpoint, sha256-checked |

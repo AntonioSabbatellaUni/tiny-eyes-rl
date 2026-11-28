@@ -268,3 +268,9 @@ for script in sys.argv[1:]:
     subprocess.run([sys.executable, "-c", code, *[str(SCRIPTS / s) for s in sorted(scripts)]],
                    cwd=ROOT, env={**os.environ, "PYTHONPATH": "src", "HF_HUB_OFFLINE": "1"},
                    capture_output=True, text=True, check=True, timeout=30)
+
+
+def test_offload_ab_dry_run_adds_a_second_smoke_without_optimizer_offload(tmp_path):
+    proc, out, _ = _dry(tmp_path, extra_env={"PILOT_SMOKE_AB_OFFLOAD": "1"})
+    assert proc.returncode == 0, out
+    assert "smoke-nooffload-t-stage --disable-optimizer-offload --token-budget-validated" in out

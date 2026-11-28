@@ -592,6 +592,9 @@ if want smoke; then
   smokes="smoke-$RUN"; [ "${PILOT_SMOKE_AB_OFFLOAD:-0}" = 1 ] && smokes+=" smoke-nooffload-$RUN"
   for s in $smokes; do
     flags=""; [ "$s" = "smoke-$RUN" ] || flags="--disable-optimizer-offload --token-budget-validated"
+    # the A/B smoke must not share the GPU with leftovers of the first one (Ray/vLLM): wait until it is free
+    [ "$DRY" = 1 ] || [ "$s" = "smoke-$RUN" ] || rssh 'for i in $(seq 60); do m=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | head -1); [ "$m" -lt 2000 ] && exit 0; sleep 5; done; exit 1' \
+      || die "GPU still busy before $s"
     [ "$DRY" = 1 ] || [ "$s" = "smoke-$RUN" ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py begin $s"
     job_start "$s" "PILOT_UPDATES=1 PILOT_SAVE_EVERY=1 PILOT_EVAL_EVERY=1 REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT $s $flags" \
       || true
