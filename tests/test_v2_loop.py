@@ -384,6 +384,33 @@ def test_worker_error_is_an_infra_failure_not_a_zero_reward(loop_mod, monkeypatc
     assert env.closed
 
 
+def test_transport_failures_wait_and_retry_on_a_fresh_lease(loop_mod, monkeypatch):
+    envs = []
+
+    async def flaky_open_env(**kwargs):
+        if len(envs) < 3:  # tunnel down for three attempts, then healed
+            envs.append(None)
+            raise loop_mod._TransportError("env pool POST /leases failed: ConnectionResetError")
+        envs.append(ScriptedEnv())
+        return envs[-1]
+
+    async def no_sleep(_):
+        return None
+
+    monkeypatch.setattr(loop_mod, "open_env", flaky_open_env)
+    monkeypatch.setattr(loop_mod.asyncio, "sleep", no_sleep)
+    loop = loop_mod.TinyEyesV2AgentLoop(response_length=4096, max_turns=1, max_new_tokens=128,
+                                        max_screenshots=0, screenshot_policy="off")
+    loop.server_manager = ScriptedServer(["click('12')"])
+    out = _drive(loop)
+    assert out.extra_fields["env_restarts"] == 3 and envs[-1].closed
+
+    monkeypatch.setattr(loop_mod, "ENV_TRANSPORT_WAIT_S", 0.0)
+    envs.clear()
+    with pytest.raises(loop_mod._TransportError):
+        _drive(loop)
+
+
 def test_policy_gets_the_variant_system_prompt(loop_mod, monkeypatch):
     seen = []
     real = loop_mod.system_prompt

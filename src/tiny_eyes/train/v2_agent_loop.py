@@ -20,6 +20,7 @@ deliver exactly one image.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -38,6 +39,8 @@ from tiny_eyes.v2_prompt_variants import system_prompt
 
 logger = logging.getLogger(__name__)
 ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
+# Transport failures (tunnel down) retry on a time budget instead, so a tunnel heal keeps the step.
+ENV_TRANSPORT_WAIT_S = float(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_WAIT_S", "180"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
 SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
@@ -155,18 +158,28 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
     async def run(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
         """Restart the whole episode (new lease, same task/seed, current weights) when the pool
         loses the browser; only the completed attempt reaches the trainer, so GRPO groups stay 8/8."""
-        for restart in range(ENV_RESTARTS + 1):
-            try:
+        restarts, waited, delay = 0, 0.0, 2.0
+        while True:
+            try:  # each attempt opens a new lease and releases it in _run_attempt's finally
                 out = await self._run_attempt(sampling_params, **kwargs)
-            except (EnvInfraError, _TransportError) as err:
-                if restart == ENV_RESTARTS:
+            except _TransportError as err:
+                if waited >= ENV_TRANSPORT_WAIT_S:
                     raise
-                logger.warning("env infra failure, restarting episode (%d/%d): %s",
-                               restart + 1, ENV_RESTARTS, err)
+                logger.warning("env pool unreachable, retrying in %.0fs (%.0f/%.0fs): %s",
+                               delay, waited, ENV_TRANSPORT_WAIT_S, err)
+                await asyncio.sleep(delay)
+                waited, delay = waited + delay, min(delay * 2, 30.0)
+                restarts += 1
                 continue
-            out.extra_fields["env_restarts"] = restart
+            except EnvInfraError as err:
+                if restarts >= ENV_RESTARTS:
+                    raise
+                restarts += 1
+                logger.warning("env infra failure, restarting episode (%d/%d): %s",
+                               restarts, ENV_RESTARTS, err)
+                continue
+            out.extra_fields["env_restarts"] = restarts
             return out
-        raise AssertionError("unreachable")
 
     async def _run_attempt(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
         from PIL import Image

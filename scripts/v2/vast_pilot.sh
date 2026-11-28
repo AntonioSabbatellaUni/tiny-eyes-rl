@@ -181,6 +181,20 @@ job_start() {
   return 255
 }
 
+# heal_sleep: sleep 2 min, checking the M5->Mac env tunnel every 30 s; when any forward is DOWN,
+# restart it and re-ensure the box tunnel, so the agent loop's 180 s transport wait keeps the step.
+heal_sleep() {
+  local i
+  for i in 1 2 3 4; do
+    sleep 30
+    "$REPO/scripts/v2/tunnel_mac2019.sh" status 2>/dev/null | grep -q DOWN || continue
+    say "env tunnel DOWN; healing (tunnel_mac2019.sh down/up + box tunnel)"
+    { "$REPO/scripts/v2/tunnel_mac2019.sh" down && "$REPO/scripts/v2/tunnel_mac2019.sh" up \
+      && "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT"; } >>"$LOCAL_RUN/tunnel_heal.log" 2>&1 \
+      || say "env tunnel heal failed (see $LOCAL_RUN/tunnel_heal.log); retrying in 30 s"
+  done
+}
+
 # job_wait <name> [pull-hook]: poll every 2 min; prints the exit code; 1 when the box stays unreachable 30 min
 job_wait() {
   local name=$1 hook=${2:-} fails=0 state
@@ -199,7 +213,7 @@ job_wait() {
     [ -n "$hook" ] && { $hook || say "pull round failed (see $LOCAL_RUN/pull.log); retrying next round"; }
     case "$state" in DONE*) echo "${state#DONE }"; return 0 ;; esac
     say "job $name: running"
-    sleep 120
+    heal_sleep
   done
 }
 
