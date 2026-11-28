@@ -274,3 +274,5 @@ def test_offload_ab_dry_run_adds_a_second_smoke_without_optimizer_offload(tmp_pa
     proc, out, _ = _dry(tmp_path, extra_env={"PILOT_SMOKE_AB_OFFLOAD": "1"})
     assert proc.returncode == 0, out
     assert "smoke-nooffload-t-stage --disable-optimizer-offload --token-budget-validated" in out
+    # pilot.env turns offload off: the real training job gets the two flags the box script requires
+    assert "run_grpo_pilot_box.sh mm t-stage --disable-optimizer-offload --token-budget-validated" in out

@@ -85,6 +85,8 @@ BOX=/workspace/tiny-eyes-rl
 BOXRES=/workspace/results/$RUN
 VLLM_BOX=http://127.0.0.1:$PILOT_VLLM_PORT/v1
 VLLM_M5=http://127.0.0.1:$PILOT_M5_VLLM_PORT/v1
+# run_grpo_pilot_box.sh refuses optimizer_offload=False without these two flags (budgets are validated by the smoke)
+OFFLOAD_FLAGS=""; [ "${PILOT_OPTIMIZER_OFFLOAD:-True}" = False ] && OFFLOAD_FLAGS="--disable-optimizer-offload --token-budget-validated"
 PILOT_INIT_MODEL_DIR=${PILOT_INIT_MODEL_DIR:-/workspace/models/v2pilot-init}
 export M5_PY=${M5_PY:-$REPO/runs/v2-smoke/venv/bin/python}
 [ "$DRY" = 0 ] || [ -x "$M5_PY" ] || M5_PY=python3
@@ -591,7 +593,7 @@ if want smoke; then
   # PILOT_SMOKE_AB_OFFLOAD=1: a second smoke with optimizer_offload=False for the offload A/B
   smokes="smoke-$RUN"; [ "${PILOT_SMOKE_AB_OFFLOAD:-0}" = 1 ] && smokes+=" smoke-nooffload-$RUN"
   for s in $smokes; do
-    flags=""; [ "$s" = "smoke-$RUN" ] || flags="--disable-optimizer-offload --token-budget-validated"
+    flags=$OFFLOAD_FLAGS; [ "$s" = "smoke-$RUN" ] || flags="--disable-optimizer-offload --token-budget-validated"
     # the A/B smoke must not share the GPU with leftovers of the first one (Ray/vLLM): wait until it is free
     [ "$DRY" = 1 ] || [ "$s" = "smoke-$RUN" ] || rssh 'for i in $(seq 60); do m=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | head -1); [ "$m" -lt 2000 ] && exit 0; sleep 5; done; exit 1' \
       || die "GPU still busy before $s"
@@ -676,7 +678,7 @@ PY
     show "rsync $CURRICULUM root@$HOST:$BOX/manifests/"
   fi
   rssh "/venv/main/bin/python $BOX/scripts/v2/make_dataset.py /workspace/data/v2 --curriculum $BOX/manifests/$(basename "$CURRICULUM")"
-  job_start "$RUN" "REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT $RUN" || true
+  job_start "$RUN" "REPO=$BOX scripts/v2/run_grpo_pilot_box.sh $VARIANT $RUN $OFFLOAD_FLAGS" || true
   show "# monitor every 2 min; each round pulls the finished checkpoints (HF private repo, rsync fallback) and verifies them here"
   if [ "$DRY" = 1 ]; then
     show "each round: $REPO/scripts/v2/pull_pilot.sh $HOST $PORT $RUN $REPO/runs/weights"
