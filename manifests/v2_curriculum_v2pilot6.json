@@ -31,9 +31,9 @@
    "unscreened": 2
   },
   "webshop": {
-   "train": 47,
+   "train": 48,
    "dropped_no_variance": 4,
-   "dropped_easy": 1,
+   "dropped_easy": 0,
    "eval_only": 0,
    "blocked": 0,
    "unscreened": 0
@@ -464,7 +464,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -479,7 +479,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -494,7 +494,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -509,7 +509,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -524,7 +524,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -539,7 +539,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -554,7 +554,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -569,9 +569,9 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.0,
-   "status": "dropped_easy",
-   "reason": "success >= 0.9"
+   "weight": 0.010417,
+   "status": "train",
+   "reason": "1 mixed group(s)"
   },
   {
    "env": "webshop",
@@ -584,7 +584,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -599,7 +599,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -614,7 +614,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -629,7 +629,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -644,7 +644,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -659,7 +659,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -674,7 +674,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -689,7 +689,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -704,7 +704,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -719,7 +719,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -734,7 +734,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -749,7 +749,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -764,7 +764,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -779,7 +779,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -794,7 +794,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -824,7 +824,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -839,7 +839,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -854,7 +854,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -869,7 +869,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -899,7 +899,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -914,7 +914,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -929,7 +929,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -944,7 +944,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -959,7 +959,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -974,7 +974,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -989,7 +989,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1004,7 +1004,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1019,7 +1019,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1034,7 +1034,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1049,7 +1049,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1064,7 +1064,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1079,7 +1079,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1094,7 +1094,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1124,7 +1124,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1139,7 +1139,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1154,7 +1154,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1184,7 +1184,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1199,7 +1199,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1214,7 +1214,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -1229,7 +1229,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.010638,
+   "weight": 0.010417,
    "status": "train",
    "reason": "1 mixed group(s)"
   }
