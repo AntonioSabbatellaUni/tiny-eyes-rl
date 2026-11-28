@@ -463,7 +463,7 @@ else
   rssh "test -f /workspace/.setup_ok || (REPO=$BOX bash $BOX/scripts/vast/setup.sh && touch /workspace/.setup_ok)"
   stage_end
 fi
-vllm_check='import vllm, verl, transformers, fla; from transformers.models.qwen3_5 import modeling_qwen3_5 as m; print("vllm", vllm.__version__, "transformers", transformers.__version__, "fla", fla.__version__, "gdn", m.torch_chunk_gated_delta_rule.__module__)'
+vllm_check='import vllm, verl, transformers, fla; from transformers.integrations.hub_kernels import resolve_internal_import as r; g = r(fla, "ops.gated_delta_rule.chunk_gated_delta_rule"); print("vllm", vllm.__version__, "transformers", transformers.__version__, "fla", fla.__version__, "gdn", g.__module__)'
 if [ "$DRY" = 1 ]; then
   rssh "/venv/main/bin/python -c '$vllm_check'"
   show "# abort unless vllm is the v1 template build 0.23.1rc"
