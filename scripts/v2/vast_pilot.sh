@@ -721,6 +721,24 @@ PY
           echo 98 > /workspace/logs/$RUN.exit; ray stop --force >/dev/null 2>&1; pkill -9 -f 'VLLM::EngineCore' || true" || true
       fi
       "$REPO/scripts/v2/pull_pilot.sh" "$HOST" "$PORT" "$RUN" "$REPO/runs/weights" >> "$LOCAL_RUN/pull.log" 2>&1
+      [ "${PILOT_CKPT_MINI_EVAL:-0}" = 1 ] && mini_eval_round
+      return 0
+    }
+    # Opt-in (PILOT_CKPT_MINI_EVAL=1, HF transfer): the oldest verified step without a mini-eval gets
+    # scripts/v2/ckpt_mini_eval.sh in the background, one at a time; later steps wait for the next round.
+    mini_eval_round() {
+      [ "$PILOT_CHECKPOINT_TRANSFER" = hf ] || return 0
+      [ -f "$RES/mini_eval/.pid" ] && kill -0 "$(cat "$RES/mini_eval/.pid")" 2>/dev/null && return 0
+      local ok n
+      for ok in $(ls -d "$REPO"/runs/weights/hf_"${RUN}"_step*/.ok 2>/dev/null | sort -V); do
+        n=${ok%/.ok}; n=${n##*_step}
+        [ -d "$RES/mini_eval/step$n" ] && continue
+        mkdir -p "$RES/mini_eval/step$n"
+        nohup "$REPO/scripts/v2/ckpt_mini_eval.sh" "${PILOT_HF_REPO//\{run\}/$RUN}@step$n" "$RES/mini_eval/step$n" \
+          > "$RES/mini_eval/step$n/run.log" 2>&1 < /dev/null &
+        echo $! > "$RES/mini_eval/.pid"; say "mini-eval step$n started (log: $RES/mini_eval/step$n/run.log)"
+        return 0
+      done
     }
     TRAIN_RC=$(job_wait "$RUN" pull_round) || die "pilot: box lost"
   fi
@@ -737,6 +755,16 @@ PY
     case "$check" in *'"ok": true'*) check_ok=1 ;; esac
     say "export check ok=$check_ok (details: $LOCAL_RUN/export_check.txt); training exit code: ${TRAIN_RC:-?}"
     if [ "${TRAIN_RC:-1}" != 0 ] || [ "$check_ok" != 1 ]; then STAGE_FAILS=$((STAGE_FAILS + 1)); fi
+  fi
+  if [ "${PILOT_CKPT_MINI_EVAL:-0}" = 1 ] && [ -d "$RES/mini_eval" ]; then
+    say "mini-eval summaries (a running or missing one has no line; it keeps running in the background):"
+    cat "$RES"/mini_eval/step*/summary.json 2>/dev/null | "$M5_PY" -c '
+import json, sys
+k = ["label", "miniwob_successes", "webshop_purchases", "webshop_full", "webshop_mean_reward",
+     "share_click", "share_fill", "share_unparseable", "mean_thinking_tokens"]
+print(" | ".join(k))
+for line in sys.stdin:
+    if line.strip(): d = json.loads(line); print(" | ".join(str(d.get(x)) for x in k))' || true
   fi
   stage_end
 fi
