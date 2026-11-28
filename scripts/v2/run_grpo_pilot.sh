@@ -23,6 +23,7 @@ MODEL=${MODEL:-${PILOT_INIT_MODEL_DIR:-/workspace/models/qwen3.5-0.8b-original}}
 DATA=${DATA:-/workspace/data/v2}
 CKPT=${CKPT:-/workspace/ckpt}
 LOGS=${LOGS:-/workspace/logs}
+ROLLOUTS=${ROLLOUTS:-/workspace/rollouts}
 NCPU=${NCPU:-$(nproc --all 2>/dev/null || getconf _NPROCESSORS_ONLN)}
 # Ray starts one idle worker per CPU (~10 threads each): on a 96-core box that hit the container pids.max
 # (2816 on a vast RTX 6000 Ada) and every worker aborted at start. One GPU needs far fewer.
@@ -30,6 +31,7 @@ NCPU=${NCPU:-$(nproc --all 2>/dev/null || getconf _NPROCESSORS_ONLN)}
 
 export TINY_EYES_V2_MAX_LOCAL_ENVS=$PILOT_MAX_LOCAL_ENVS TINY_EYES_V2_MAX_TURNS=$PILOT_MAX_TURNS
 export PILOT_ENABLE_THINKING PILOT_MAX_NEW_TOKENS PILOT_ACTION_TOKENS
+export TINY_EYES_V2_TRAJ_DIR=${TINY_EYES_V2_TRAJ_DIR:-$ROLLOUTS/$NAME/episodes}  # one jsonl line per episode
 export TINY_EYES_V2_ENV_PYTHON=${TINY_EYES_V2_ENV_PYTHON:-/venv/env/bin/python}
 export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export RAY_ADDRESS=local OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
@@ -83,6 +85,7 @@ ARGS=(
   trainer.val_before_train=True
   trainer.test_freq="$PILOT_EVAL_EVERY" trainer.save_freq="$PILOT_SAVE_EVERY" trainer.max_actor_ckpt_to_keep="${PILOT_KEEP_CKPTS:-2}"
   trainer.default_local_dir="$CKPT/$NAME"
+  trainer.rollout_data_dir="$ROLLOUTS/$NAME/verl"   # veRL per-step jsonl: input/output/score
   trainer.total_training_steps="$PILOT_UPDATES"
   "$@"
 )
@@ -98,5 +101,5 @@ if [ "${PRINT_ONLY:-0}" = 1 ]; then
   exit 0
 fi
 
-mkdir -p "$DATA" "$CKPT" "$LOGS"
+mkdir -p "$DATA" "$CKPT" "$LOGS" "$ROLLOUTS/$NAME"
 /venv/main/bin/python -m verl.trainer.main_ppo "${ARGS[@]}" 2>&1 | tee "$LOGS/train_$NAME.log"

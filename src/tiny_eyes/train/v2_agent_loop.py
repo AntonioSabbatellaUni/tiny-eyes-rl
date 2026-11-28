@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import logging
 import os
 from dataclasses import dataclass, field
@@ -397,6 +398,15 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 raise ValueError(f"response mask {n} exceeds response_length {self.response_length}")
             prompt_out = st.prompt_ids[:-n] if n else st.prompt_ids
             response_out = st.prompt_ids[-n:] if n else []
+            thinking = {"thinking_tokens": float(thinking_tokens),
+                        "thinking_tokens_per_decision": thinking_tokens / max(1, decisions),
+                        "truncated_thinking_decisions": float(forced_closes),
+                        "forced_close_share": forced_closes / max(1, decisions)}
+            write_trajectory(os.environ.get("TINY_EYES_V2_TRAJ_DIR"), {
+                "task": task, "seed": seed, "split": split, "env_type": env_type,
+                "reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
+                "invalid_actions": invalid_actions, **thinking,
+                "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
                 prompt_ids=prompt_out,
                 response_ids=response_out,
@@ -405,11 +415,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 multi_modal_data={"images": st.image_data} if st.image_data else {},
                 num_turns=len(actions) * 2 + 1,
                 reward_score=reward,
-                metrics={"thinking_tokens": float(thinking_tokens),
-                         "thinking_tokens_per_decision": thinking_tokens / max(1, decisions),
-                         "truncated_thinking_decisions": float(forced_closes),
-                         "forced_close_share": forced_closes / max(1, decisions)},
-                extra_fields={**extra, "task": task, "seed": seed, "actions": actions,
+                metrics=thinking,  # veRL's AgentLoopMetrics drops these keys; they reach extra_fields
+                extra_fields={**extra, **thinking, "task": task, "seed": seed, "actions": actions,
                               "invalid_actions": invalid_actions,
                               "screenshot_policy": policy,
                               "initial_screenshot": first_image is not None,
@@ -422,6 +429,15 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             )
         finally:
             await env.close()
+
+
+def write_trajectory(out_dir: str | None, record: dict) -> None:
+    """Append one episode as a jsonl line to <out_dir>/traj_<pid>.jsonl (one file per worker: no locks)."""
+    if not out_dir:
+        return
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, f"traj_{os.getpid()}.jsonl"), "a") as f:
+        f.write(json.dumps(record, default=str) + "\n")
 
 
 def _parse_safe_reply(reply: str, tree: str) -> str | None:
