@@ -384,29 +384,52 @@ def test_worker_error_is_an_infra_failure_not_a_zero_reward(loop_mod, monkeypatc
     assert env.closed
 
 
-def test_transport_failures_wait_and_retry_on_a_fresh_lease(loop_mod, monkeypatch):
+def test_transport_and_infra_retries_have_separate_budgets_and_fresh_leases(loop_mod, monkeypatch):
+    """Lease fails, then the tunnel drops mid-episode, then the browser is lost twice: the episode
+    still completes on a fresh lease with only the last attempt's tokens trained."""
+    plan = ["lease", "mid", "infra", "infra", "ok"]
     envs = []
 
+    class Flaky(ScriptedEnv):
+        def __init__(self, fail):
+            super().__init__()
+            self.fail = fail
+
+        async def request(self, payload):
+            if self.fail == "mid" and len(self.payloads) == 1:  # one step goes through, then the tunnel dies
+                self.payloads.append(payload)
+                return [{"type": "action_error", "error": "unsafe_or_invalid"}, OBS]
+            if self.fail == "mid":
+                raise loop_mod._TransportError("env pool POST step failed: ConnectionResetError")
+            if self.fail == "infra":
+                raise loop_mod.EnvInfraError("browser lost")
+            return await super().request(payload)
+
     async def flaky_open_env(**kwargs):
-        if len(envs) < 3:  # tunnel down for three attempts, then healed
-            envs.append(None)
+        fail = plan.pop(0)
+        if fail == "lease":
             raise loop_mod._TransportError("env pool POST /leases failed: ConnectionResetError")
-        envs.append(ScriptedEnv())
+        envs.append(Flaky(fail))
         return envs[-1]
 
     async def no_sleep(_):
         return None
 
     monkeypatch.setattr(loop_mod, "open_env", flaky_open_env)
-    monkeypatch.setattr(loop_mod.asyncio, "sleep", no_sleep)
-    loop = loop_mod.TinyEyesV2AgentLoop(response_length=4096, max_turns=1, max_new_tokens=128,
+    monkeypatch.setattr(loop_mod, "_sleep", no_sleep)
+    monkeypatch.setattr(loop_mod, "ENV_RESTARTS", 2)
+    loop = loop_mod.TinyEyesV2AgentLoop(response_length=4096, max_turns=4, max_new_tokens=128,
                                         max_screenshots=0, screenshot_policy="off")
-    loop.server_manager = ScriptedServer(["click('12')"])
+    server = ScriptedServer(["click('12')"] * 5)
+    loop.server_manager = server
     out = _drive(loop)
-    assert out.extra_fields["env_restarts"] == 3 and envs[-1].closed
+    assert out.extra_fields["env_restarts"] == 2
+    assert out.extra_fields["env_transport_retries"] == 2
+    assert all(e.closed for e in envs)
+    assert _trained(out) == server.tok.encode("click('12')") + [server.tok.im_end]
 
     monkeypatch.setattr(loop_mod, "ENV_TRANSPORT_WAIT_S", 0.0)
-    envs.clear()
+    plan[:] = ["lease"]
     with pytest.raises(loop_mod._TransportError):
         _drive(loop)
 

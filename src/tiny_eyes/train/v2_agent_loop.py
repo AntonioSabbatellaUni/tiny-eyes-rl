@@ -26,6 +26,8 @@ import io
 import json
 import logging
 import os
+import random
+import time
 from dataclasses import dataclass, field
 from uuid import uuid4
 
@@ -38,6 +40,7 @@ from tiny_eyes.v2_policy import parse_observation_call, parse_reply, user_messag
 from tiny_eyes.v2_prompt_variants import system_prompt
 
 logger = logging.getLogger(__name__)
+_sleep = asyncio.sleep  # patched in tests
 ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
 # Transport failures (tunnel down) retry on a time budget instead, so a tunnel heal keeps the step.
 ENV_TRANSPORT_WAIT_S = float(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_WAIT_S", "180"))
@@ -158,18 +161,22 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
     async def run(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
         """Restart the whole episode (new lease, same task/seed, current weights) when the pool
         loses the browser; only the completed attempt reaches the trainer, so GRPO groups stay 8/8."""
-        restarts, waited, delay = 0, 0.0, 2.0
+        restarts, transport_retries, first_fail, delay = 0, 0, None, 2.0
         while True:
             try:  # each attempt opens a new lease and releases it in _run_attempt's finally
                 out = await self._run_attempt(sampling_params, **kwargs)
             except _TransportError as err:
-                if waited >= ENV_TRANSPORT_WAIT_S:
+                now = time.monotonic()
+                first_fail = first_fail or now
+                left = ENV_TRANSPORT_WAIT_S - (now - first_fail)
+                if left <= 0:
                     raise
-                logger.warning("env pool unreachable, retrying in %.0fs (%.0f/%.0fs): %s",
-                               delay, waited, ENV_TRANSPORT_WAIT_S, err)
-                await asyncio.sleep(delay)
-                waited, delay = waited + delay, min(delay * 2, 30.0)
-                restarts += 1
+                pause = min(delay * random.uniform(0.75, 1.25), left)
+                logger.warning("env pool unreachable, retrying in %.0fs (%.0fs left): %s",
+                               pause, left, err)
+                await _sleep(pause)
+                delay = min(delay * 2, 30.0)
+                transport_retries += 1
                 continue
             except EnvInfraError as err:
                 if restarts >= ENV_RESTARTS:
@@ -179,6 +186,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                                restarts, ENV_RESTARTS, err)
                 continue
             out.extra_fields["env_restarts"] = restarts
+            out.extra_fields["env_transport_retries"] = transport_retries
             return out
 
     async def _run_attempt(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
