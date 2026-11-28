@@ -15,20 +15,25 @@ mkdir -p "$OUT"
 say() { echo "$(date +%T) [mini-eval $REF] $*"; }
 trap 'modal app stop -y "$APP" >/dev/null 2>&1 || true' EXIT
 
-scripts/v2/tunnel_mac2019.sh status 2>/dev/null | grep -q '^env-server .*DOWN' \
-  && { scripts/v2/tunnel_mac2019.sh up; }
-scripts/v2/tunnel_mac2019.sh status | grep '^env-server' | grep -qv DOWN || { say "env-server tunnel down"; exit 2; }
+# status output captured first: a `status | grep -q` pipe can die of SIGPIPE under pipefail
+st=$(scripts/v2/tunnel_mac2019.sh status 2>&1) || true
+grep -Eq '^env-server.*"ok": true' <<< "$st" || { scripts/v2/tunnel_mac2019.sh up >/dev/null 2>&1 || true
+  st=$(scripts/v2/tunnel_mac2019.sh status 2>&1) || true; }
+grep -Eq '^env-server.*"ok": true' <<< "$st" || { say "env-server tunnel down"; exit 2; }
 
 say "deploy"
-url=$(MODE=vllm GPU=${GPU:-A10G} PILOT_INIT_MODEL="$REF" modal deploy scripts/v2/modal_demo.py 2>&1 \
-  | tee "$OUT/deploy.log" | grep -oE 'https://[^ ]*modal\.run' | tail -1)
+MODE=vllm GPU=${GPU:-A10G} PILOT_INIT_MODEL="$REF" modal deploy scripts/v2/modal_demo.py > "$OUT/deploy.log" 2>&1 \
+  || { say "modal deploy failed (see $OUT/deploy.log)"; exit 1; }
+# the deploy output wraps long URLs; ask the deployed app for its endpoint (prints <url>/v1)
+url=$(MODE=vllm PILOT_INIT_MODEL="$REF" "${MODAL_PY:-$HOME/.local/share/uv/tools/modal/bin/python}" scripts/v2/modal_demo.py 2>/dev/null | tail -1)
+url=${url%/v1}
 [ -n "$url" ] || { say "no URL in deploy output (see $OUT/deploy.log)"; exit 1; }
 TINY_EYES_MODEL_TOKEN=$(cat "$HOME/.config/tiny-eyes/model_server_token"); export TINY_EYES_MODEL_TOKEN
 TINY_EYES_V2_ENV_TOKEN=$(cat "${TINY_EYES_POOL_TOKEN_FILE:-$HOME/.config/tiny-eyes/env_pool_token}"); export TINY_EYES_V2_ENV_TOKEN
 for _ in $(seq 60); do  # cold start ~4 min
-  curl -sf -m 30 -H "Authorization: Bearer $TINY_EYES_MODEL_TOKEN" "$url/v1/models" >/dev/null && break; sleep 10
+  curl -sfL -m 30 -H "Authorization: Bearer $TINY_EYES_MODEL_TOKEN" "$url/v1/models" >/dev/null && break; sleep 10
 done
-curl -sf -m 30 -H "Authorization: Bearer $TINY_EYES_MODEL_TOKEN" "$url/v1/models" >/dev/null || { say "/v1/models never answered"; exit 1; }
+curl -sfL -m 30 -H "Authorization: Bearer $TINY_EYES_MODEL_TOKEN" "$url/v1/models" >/dev/null || { say "/v1/models never answered"; exit 1; }
 
 say "benchmark ($url)"
 common=(--temperature 0 --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" --concurrency 13 --model-url "$url/v1")
