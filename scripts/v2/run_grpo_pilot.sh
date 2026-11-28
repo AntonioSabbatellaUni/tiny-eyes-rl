@@ -30,7 +30,7 @@ NCPU=${NCPU:-$(nproc --all 2>/dev/null || getconf _NPROCESSORS_ONLN)}
 [ "$NCPU" -gt 16 ] && NCPU=16
 
 export TINY_EYES_V2_MAX_LOCAL_ENVS=$PILOT_MAX_LOCAL_ENVS TINY_EYES_V2_MAX_TURNS=$PILOT_MAX_TURNS
-export PILOT_ENABLE_THINKING PILOT_MAX_NEW_TOKENS PILOT_ACTION_TOKENS
+export PILOT_ENABLE_THINKING PILOT_MAX_NEW_TOKENS PILOT_ACTION_TOKENS PILOT_MASK_TRUNCATED
 export TINY_EYES_V2_TRAJ_DIR=${TINY_EYES_V2_TRAJ_DIR:-$ROLLOUTS/$NAME/episodes}  # one jsonl line per episode
 export TINY_EYES_V2_ENV_PYTHON=${TINY_EYES_V2_ENV_PYTHON:-/venv/env/bin/python}
 export VLLM_USE_V1=1 HF_HUB_DISABLE_TELEMETRY=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -56,7 +56,10 @@ ARGS=(
   actor_rollout_ref.actor.entropy_from_logits_with_chunking=True
   actor_rollout_ref.actor.entropy_checkpointing=True
   actor_rollout_ref.actor.entropy_coeff=0 actor_rollout_ref.actor.calculate_entropy=False  # no entropy forward
-  actor_rollout_ref.actor.use_kl_loss=False algorithm.use_kl_in_reward=False
+  # KL anchor to the frozen init (ref = same model.path); v2pilot5 collapsed without it
+  actor_rollout_ref.actor.use_kl_loss=True actor_rollout_ref.actor.kl_loss_coef="$PILOT_KL_COEF"
+  actor_rollout_ref.actor.kl_loss_type=low_var_kl algorithm.use_kl_in_reward=False
+  actor_rollout_ref.actor.optim.clip_grad="$PILOT_CLIP_GRAD"   # veRL default is already 1.0; explicit
   actor_rollout_ref.actor.fsdp_config.optimizer_offload="$PILOT_OPTIMIZER_OFFLOAD"
   actor_rollout_ref.rollout.name=vllm actor_rollout_ref.rollout.mode=async
   actor_rollout_ref.rollout.n="$PILOT_ROLLOUTS_PER_PROMPT"
@@ -68,6 +71,8 @@ ARGS=(
   actor_rollout_ref.rollout.gpu_memory_utilization="$PILOT_GPU_MEM_UTIL"
   actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=1
   actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=1
+  actor_rollout_ref.ref.log_prob_use_dynamic_bsz="$PILOT_LOG_PROB_USE_DYNAMIC_BSZ"
+  actor_rollout_ref.ref.log_prob_max_token_len_per_gpu="$PILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU"
   actor_rollout_ref.rollout.agent.default_agent_loop=tiny_eyes_v2
   actor_rollout_ref.rollout.agent.agent_loop_config_path="$AGENT_CFG"
   actor_rollout_ref.rollout.agent.num_workers="$PILOT_AGENT_WORKERS"

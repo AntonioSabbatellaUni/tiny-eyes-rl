@@ -403,7 +403,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if not await self._merge_context(st, previous):
                     break
 
-            if result is None:  # budget, overflow or turn limit: a native stop, no more actions
+            truncated = result is None
+            if truncated:  # budget, overflow or turn limit: a native stop, no more actions
                 result = (await env.request({"kind": "stop"}))[-1]
             if result.get("type") != "result":
                 raise EnvError(f"expected a terminal result, got {result.get('type')}")
@@ -414,6 +415,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 raise RuntimeError("expected one policy-requested image to reach the model, "
                                    f"got {screenshots_delivered}")
 
+            if truncated and os.getenv("PILOT_MASK_TRUNCATED", "0") == "1":
+                st.response_mask = [0] * len(st.response_mask)  # reward still counts in the GRPO group baseline
             n = len(st.response_mask)
             if n > self.response_length:  # cannot happen: overflow is reverted in _merge_context
                 raise ValueError(f"response mask {n} exceeds response_length {self.response_length}")
