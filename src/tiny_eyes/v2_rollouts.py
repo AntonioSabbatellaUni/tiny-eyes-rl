@@ -12,8 +12,10 @@ frozen v2 grammar, so the driver checks for it before parse_reply and this modul
 """
 from __future__ import annotations
 
+import ast
 import json
 import re
+import urllib.parse
 import html
 from html.parser import HTMLParser
 
@@ -24,8 +26,9 @@ _FINAL = re.compile(r"\s*send_msg_to_user\s*\(?\s*(['\"])(.*)\1\s*\)?\s*")
 
 
 class _WebShopTree(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, options: dict | None = None) -> None:
         super().__init__(convert_charrefs=True)
+        self._options = options or {}
         self.lines: list[str] = []
         self.elements: dict[str, dict] = {}
         self._text: list[str] = []
@@ -42,14 +45,14 @@ class _WebShopTree(HTMLParser):
         if text:
             self.lines.append(text)
 
-    def _emit(self, role: str, name: str, target: str, method: str) -> None:
+    def _emit(self, role: str, name: str, target: str, method: str, label: str = "") -> None:
         self._flush()
         self._next += 1
         bid = str(self._next)
         name = " ".join(name.split())
         self.elements[bid] = {"bid": bid, "role": role, "name": name,
                               "target": target, "method": method}
-        self.lines.append(f"[{bid}] {role} '{name}'")
+        self.lines.append(f"[{bid}] {role} " + (label or f"'{name}'"))
 
     def handle_starttag(self, tag, attrs):
         a = {k: (v or "") for k, v in attrs}
@@ -69,7 +72,10 @@ class _WebShopTree(HTMLParser):
         elif tag == "input":
             kind = a.get("type", "text").lower()
             if kind == "radio":
-                self._emit("radio", a.get("value", ""), a.get("data-url", ""), "GET")
+                group, value = a.get("name", ""), a.get("value", "")
+                selected = "checked" in a or str(self._options.get(group)) == value
+                label = f"{group} '{' '.join(value.split())}'" + (" (selected)" if selected else "")
+                self._emit("radio", value, a.get("data-url", ""), "GET", label)
             elif a.get("name") == "search_query":
                 form = self._forms[-1] if self._forms else {}
                 self._emit("searchbox", a.get("placeholder") or "search",
@@ -102,9 +108,24 @@ class _WebShopTree(HTMLParser):
         return "\n".join(self.lines), self.elements
 
 
-def render_webshop(page: str) -> tuple[str, dict[str, dict]]:
-    """Text-mode observation of a WebShop page: visible text plus BID-tagged controls."""
-    parser = _WebShopTree()
+def _url_options(url: str) -> dict:
+    """Selected options from an item_page URL's last segment (WebShop literal_evals it)."""
+    if "/item_page/" not in url:
+        return {}
+    try:
+        value = ast.literal_eval(urllib.parse.unquote(url.rstrip("/").rsplit("/", 1)[-1]))
+    except (ValueError, SyntaxError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def render_webshop(page: str, url: str = "") -> tuple[str, dict[str, dict]]:
+    """Text-mode observation of a WebShop page: visible text plus BID-tagged controls.
+
+    Radios show their option group and whether they are selected (from a checked attribute,
+    else from the options segment of the page URL).
+    """
+    parser = _WebShopTree(_url_options(url))
     parser.feed(page)
     return parser.finish()
 

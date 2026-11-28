@@ -293,7 +293,7 @@ class BrowserWorker:
     def _webshop_obs(self, slot: dict) -> dict:
         from tiny_eyes.v2_rollouts import render_webshop
 
-        tree, elements = render_webshop(slot["page"])
+        tree, elements = render_webshop(slot["page"], slot["url"])
         policy_url = slot["url"].replace(slot["sid"], "fixed_session")
         return {"goal": slot["goal"], "url": policy_url, "axtree": tree,
                 "bids": list(elements), "title": "WebShop"}
@@ -332,7 +332,7 @@ class BrowserWorker:
         slot = self._slot(k)
         if slot.get("kind") != "webshop":
             raise ValueError("lease is not a WebShop episode")
-        _tree, elements = render_webshop(slot["page"])
+        _tree, elements = render_webshop(slot["page"], slot["url"])
         req = webshop_request(action, elements)
         if req is None:
             return "WebShop does not support this action on the selected BID"
