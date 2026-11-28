@@ -481,6 +481,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 episode["result"] = response
                 break
             if response["type"] == "action_error":
+                item["rejected"] = True  # parsed, but the env refused it (stale/invalid BID)
                 history.extend([{"role": "user", "content": content},
                                 {"role": "assistant", "content": reply},
                                 {"role": "tool", "content": "Rejected invalid/stale BID action."}])
