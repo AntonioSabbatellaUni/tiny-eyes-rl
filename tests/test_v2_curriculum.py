@@ -145,3 +145,17 @@ def test_render_lists_every_task_with_its_status():
     md = cur.render_markdown(m)
     assert "| miniwob | a | 8 | 0.50 | 0 | 0 | 1 | train |" in md
     assert "Achieved: miniwob 100%" in md
+
+
+def test_webshop_graded_rewards_mixed_iff_two_distinct_values():
+    ws = ([{"task_id": 0, "sample": s, "reward": r} for s, r in enumerate([0.5, 1.0] * 4)]
+          + [{"task_id": 1, "sample": s, "reward": 0.67} for s in range(8)]
+          + [{"task_id": 2, "sample": s, "reward": 0.0} for s in range(8)])
+    out = cur.screen({"webshop": ws})["webshop"]
+    assert out["webshop/goal0"]["groups"]["mixed"] == 1 and out["webshop/goal0"]["success_rate"] == 1.0
+    assert out["webshop/goal1"]["groups"] == {"all_success": 1, "all_fail": 0, "mixed": 0}
+    assert out["webshop/goal2"]["groups"] == {"all_success": 0, "all_fail": 1, "mixed": 0}
+    m = cur.build_manifest({"webshop": out}, run="t", created="2026-11-28", trainable=("webshop",))
+    status = {t["task"]: t["status"] for t in m["tasks"]}
+    assert status["webshop/goal0"] == "train"
+    assert status["webshop/goal1"] == status["webshop/goal2"] == "dropped_no_variance"
