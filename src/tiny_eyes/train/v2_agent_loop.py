@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 _sleep = asyncio.sleep  # patched in tests
 ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
 # Transport failures (tunnel down) retry on a time budget instead, so a tunnel heal keeps the step.
+INVALID_PENALTY_CAP = 0.2  # shaped reward >= native - 0.2 (native min is 0, so >= -0.2)
 ENV_TRANSPORT_WAIT_S = float(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_WAIT_S", "180"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
@@ -417,6 +418,14 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
 
             if truncated and os.getenv("PILOT_MASK_TRUNCATED", "0") == "1":
                 st.response_mask = [0] * len(st.response_mask)  # reward still counts in the GRPO group baseline
+            native_reward = reward
+            # Shaping (train rows only; make_dataset.py tags val rows split="validation"): each invalid action
+            # (unparseable/unsafe reply, rejected screenshot, env action_error) costs
+            # TINY_EYES_V2_INVALID_PENALTY, total capped at INVALID_PENALTY_CAP. Default 0 = native.
+            penalty = min(INVALID_PENALTY_CAP,
+                          float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions
+                          ) if split == "train" else 0.0
+            reward = native_reward - penalty
             n = len(st.response_mask)
             if n > self.response_length:  # cannot happen: overflow is reverted in _merge_context
                 raise ValueError(f"response mask {n} exceeds response_length {self.response_length}")
@@ -430,7 +439,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "task": task, "seed": seed, "split": split, "env_type": env_type,
                 # weight version(s) that generated the episode = the GRPO step, for per-step post-mortems
                 "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
-                "reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
+                "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, **thinking,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
@@ -443,7 +452,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 reward_score=reward,
                 metrics=thinking,  # veRL's AgentLoopMetrics drops these keys; they reach extra_fields
                 extra_fields={**extra, **thinking, "task": task, "seed": seed, "actions": actions,
-                              "invalid_actions": invalid_actions,
+                              "invalid_actions": invalid_actions, "native_reward": native_reward,
                               "screenshot_policy": policy,
                               "initial_screenshot": first_image is not None,
                               "screenshot_requests": screenshot_requests,
