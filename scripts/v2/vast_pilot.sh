@@ -667,7 +667,7 @@ if want screen; then
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end screen-$RUN" || true
   run "$M5_PY" scripts/v2/curriculum_manifest.py --run "$RUN" \
       --miniwob "results/v2/$RUN/screen/miniwob.jsonl" --webshop "results/v2/$RUN/screen/webshop.jsonl" \
-      --candidates manifests/v2_miniwob_tasks.proposed.json \
+      --candidates manifests/v2_miniwob_tasks.proposed.json --max-success "$PILOT_SCREEN_MAX_SUCCESS" \
       --mix "miniwob=$PILOT_MIX_MINIWOB,webshop=$PILOT_MIX_WEBSHOP,webarena=$PILOT_MIX_WEBARENA" \
       --out "manifests/v2_curriculum_$RUN.json" --report "results/v2/$RUN/screen/curriculum.md" \
       --created "$(date -u +%Y-%m-%d)"
