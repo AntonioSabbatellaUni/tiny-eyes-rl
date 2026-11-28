@@ -99,7 +99,8 @@ def test_run_grpo_pilot_prints_the_intended_overrides_for_both_variants():
                        "actor_rollout_ref.rollout.n=8", "trainer.total_training_steps=20",
                        "trainer.save_freq=5", "trainer.test_freq=10", "trainer.val_before_train=True",
                        "fsdp_config.optimizer_offload=False", "calculate_log_probs=True",
-                       "use_kl_loss=True", "kl_loss_type=low_var_kl", "clip_grad=1.0", "default_agent_loop=tiny_eyes_v2", "ray_init.num_cpus=13"):
+                       "use_kl_loss=True", "kl_loss_coef=0.01", "kl_loss_type=low_var_kl", "clip_grad=1.0",
+                       "ref.log_prob_use_dynamic_bsz=true", "ref.log_prob_max_token_len_per_gpu=13312", "default_agent_loop=tiny_eyes_v2", "ray_init.num_cpus=13"):
             assert needle in out, needle
         assert "+data.apply_chat_template_kwargs.enable_thinking=true" in out
         assert "actor_rollout_ref.model.path=/workspace/models/v2pilot-init" in out
@@ -314,7 +315,12 @@ def test_divergence_guard_needs_two_consecutive_bad_steps():
     spec = importlib.util.spec_from_file_location("train_guard", SCRIPTS / "train_guard.py")
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
-    log = ("step:12 - actor/entropy:np.float64(0.9) - actor/grad_norm:4.0\n"
-           "step:13 - actor/entropy:np.float64(0.55) - actor/grad_norm:5.0\n")
-    assert not guard.diverged(guard.parse_steps(log))
-    assert guard.diverged(guard.parse_steps(log + "step:14 - actor/entropy:0.8 - actor/grad_norm:15.2\n"))
+    ok = "step:12 - actor/entropy:np.float64(0.9) - actor/grad_norm:4.0\n"
+    low_entropy = "step:13 - actor/entropy:np.float64(0.55) - actor/grad_norm:5.0\n"
+    high_grad = "step:15 - actor/entropy:0.8 - actor/grad_norm:15.2\n"
+    val = "step:14 - val-core/miniwob/reward/mean@1:0.4\n"  # no actor metrics: ignored
+    assert not guard.diverged(guard.parse_steps(ok + low_entropy))
+    assert guard.diverged(guard.parse_steps(ok + low_entropy + val + high_grad))
+    assert guard.diverged(guard.parse_steps(high_grad + high_grad.replace("15:", "16:")))  # grad only
+    nan = "step:16 - actor/entropy:0.8 - actor/grad_norm:np.float64(nan)\n"
+    assert guard.diverged(guard.parse_steps(high_grad + nan))
