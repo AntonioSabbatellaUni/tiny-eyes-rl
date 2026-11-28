@@ -108,7 +108,7 @@ def load_webarena_scores(root: Path) -> dict[tuple[int, int], float]:
 def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, created: str,
                    candidates: Mapping[str, Iterable[str]] | None = None,
                    target: Mapping[str, float] = TARGET_MIX, trainable: Iterable[str] = TRAINABLE,
-                   min_mixed: int = 1) -> dict:
+                   min_mixed: int = 1, max_success: float = 1.0) -> dict:
     """The sampling manifest. Raises ValueError when no environment is admitted (nothing to train)."""
     candidates = candidates or {}
     trainable = set(trainable)
@@ -131,6 +131,10 @@ def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, c
                 row.update(status="dropped_no_variance", reason=f"no mixed group ({why})")
             elif env == "webarena":  # eval-only by policy, whatever `trainable` says
                 row.update(status="eval_only", reason=NOT_TRAINABLE_REASON["webarena"])
+            # near-solved MiniWoB: little GRPO signal. Not WebShop: its success_rate is the purchase rate, and a
+            # goal bought 8/8 times can still have graded-reward variance (options, attributes).
+            elif env == "miniwob" and max_success < 1.0 and (row["success_rate"] or 0) >= max_success:
+                row.update(status="dropped_easy", reason=f"success >= {max_success}")
             elif env in trainable:
                 row.update(status="train", reason=f"{row['groups']['mixed']} mixed group(s)")
             else:
@@ -149,11 +153,11 @@ def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, c
             t["weight"] = round(share[t["env"]] / n_train[t["env"]], 6)
     achieved = {env: round(share.get(env, 0.0), 4) for env in ENVS}
     summary = {env: {s: sum(1 for t in tasks if t["env"] == env and t["status"] == s)
-                     for s in ("train", "dropped_no_variance", "eval_only", "blocked", "unscreened")}
+                     for s in ("train", "dropped_no_variance", "dropped_easy", "eval_only", "blocked", "unscreened")}
                for env in ENVS}
     return {"name": f"v2_curriculum_{run}", "run": run, "created": created,
             "target_mix": {env: target[env] for env in ENVS}, "achieved_mix": achieved,
-            "reallocated_from": reallocated, "min_mixed_groups": min_mixed,
+            "reallocated_from": reallocated, "min_mixed_groups": min_mixed, "max_success": max_success,
             "trainable_envs": sorted(trainable), "summary": summary, "tasks": tasks,
             "policy": ("Only tasks with reward variance (mixed groups) train. Eval sets are never sampled "
                        "here: test families and WebArena tasks are reserved for frozen evaluation.")}
@@ -162,6 +166,7 @@ def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, c
 def render_markdown(manifest: Mapping) -> str:
     lines = [f"# Curriculum screen -> sampling manifest: {manifest['run']}", "",
              f"Target mix: {_mix(manifest['target_mix'])}. Achieved: {_mix(manifest['achieved_mix'])}.",
+             f"Max success: {manifest.get('max_success', 1.0)} (tasks at or above are dropped_easy).",
              f"Reallocated away from: {_mix(manifest['reallocated_from']) or 'none'}.", "",
              "| env | task | rollouts | success | all-success | all-fail | mixed | status | weight | reason |",
              "|---|---|---|---|---|---|---|---|---|---|"]

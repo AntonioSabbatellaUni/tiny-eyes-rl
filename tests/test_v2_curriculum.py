@@ -159,3 +159,21 @@ def test_webshop_graded_rewards_mixed_iff_two_distinct_values():
     status = {t["task"]: t["status"] for t in m["tasks"]}
     assert status["webshop/goal0"] == "train"
     assert status["webshop/goal1"] == status["webshop/goal2"] == "dropped_no_variance"
+
+
+def test_max_success_drops_near_solved_tasks():
+    g = {"all_success": 1, "all_fail": 0, "mixed": 1}
+    screened = {"miniwob": {"browsergym/miniwob.easy": {"family": "easy", "rollouts": 16, "success_rate": .94, "groups": g},
+                            "browsergym/miniwob.hard": {"family": "hard", "rollouts": 16, "success_rate": .5, "groups": g}}}
+    m = cur.build_manifest(screened, run="t", created="2026-11-28", trainable=("miniwob",), max_success=0.9)
+    status = {t["task"]: (t["status"], t["weight"]) for t in m["tasks"]}
+    assert status["browsergym/miniwob.easy"] == ("dropped_easy", 0.0)
+    assert status["browsergym/miniwob.hard"] == ("train", 1.0)
+
+
+def test_max_success_never_drops_webshop_goals():
+    from tiny_eyes.v2_curriculum import build_manifest, screen
+    eps = {"webshop": [{"task_id": 7, "sample": i, "reward": r} for i, r in enumerate([0.5, 1.0] * 4)]}
+    m = build_manifest(screen(eps), run="t", created="2026-11-28", trainable=("miniwob", "webshop"), max_success=0.9)
+    row = next(t for t in m["tasks"] if t["env"] == "webshop")
+    assert row["status"] == "train"  # bought 8/8 but graded rewards differ: still GRPO signal

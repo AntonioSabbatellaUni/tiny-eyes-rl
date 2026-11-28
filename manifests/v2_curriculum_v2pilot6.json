@@ -1,0 +1,1238 @@
+{
+ "name": "v2_curriculum_v2pilot6",
+ "run": "v2pilot6",
+ "created": "2026-11-28",
+ "target_mix": {
+  "miniwob": 0.5,
+  "webshop": 0.5,
+  "webarena": 0.0
+ },
+ "achieved_mix": {
+  "miniwob": 0.5,
+  "webshop": 0.5,
+  "webarena": 0.0
+ },
+ "reallocated_from": {
+  "webarena": 0.0
+ },
+ "min_mixed_groups": 1,
+ "max_success": 0.9,
+ "trainable_envs": [
+  "miniwob",
+  "webshop"
+ ],
+ "summary": {
+  "miniwob": {
+   "train": 11,
+   "dropped_no_variance": 11,
+   "dropped_easy": 3,
+   "eval_only": 0,
+   "blocked": 0,
+   "unscreened": 2
+  },
+  "webshop": {
+   "train": 47,
+   "dropped_no_variance": 4,
+   "dropped_easy": 1,
+   "eval_only": 0,
+   "blocked": 0,
+   "unscreened": 0
+  },
+  "webarena": {
+   "train": 0,
+   "dropped_no_variance": 0,
+   "dropped_easy": 0,
+   "eval_only": 0,
+   "blocked": 0,
+   "unscreened": 0
+  }
+ },
+ "tasks": [
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.book-flight",
+   "family": "book-flight",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.buy-ticket",
+   "family": "buy-ticket",
+   "rollouts": 16,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.click-collapsible-2",
+   "family": "click-collapsible-2",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.click-option",
+   "family": "click-option",
+   "rollouts": 16,
+   "success_rate": 0.4375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.click-scroll-list",
+   "family": "click-scroll-list",
+   "rollouts": 16,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 1
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.click-widget",
+   "family": "click-widget",
+   "rollouts": 16,
+   "success_rate": 1.0,
+   "groups": {
+    "all_success": 2,
+    "all_fail": 0,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_success)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.copy-paste-2",
+   "family": "copy-paste-2",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.daily-calendar",
+   "family": "daily-calendar",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.enter-date",
+   "family": "enter-date",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.enter-password",
+   "family": "enter-password",
+   "rollouts": 16,
+   "success_rate": 0.75,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.enter-text",
+   "family": "enter-text",
+   "rollouts": 0,
+   "success_rate": null,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "unscreened",
+   "reason": "no screening rollouts yet"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.enter-text-2",
+   "family": "enter-text-2",
+   "rollouts": 16,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.enter-text-dynamic",
+   "family": "enter-text-dynamic",
+   "rollouts": 16,
+   "success_rate": 0.9375,
+   "groups": {
+    "all_success": 1,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.0,
+   "status": "dropped_easy",
+   "reason": "success >= 0.9"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.enter-time",
+   "family": "enter-time",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.guess-number",
+   "family": "guess-number",
+   "rollouts": 16,
+   "success_rate": 0.0625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 1
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.login-user",
+   "family": "login-user",
+   "rollouts": 16,
+   "success_rate": 0.5625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.login-user-popup",
+   "family": "login-user-popup",
+   "rollouts": 16,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.multi-layouts",
+   "family": "multi-layouts",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.multi-orderings",
+   "family": "multi-orderings",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.number-checkboxes",
+   "family": "number-checkboxes",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.phone-book",
+   "family": "phone-book",
+   "rollouts": 16,
+   "success_rate": 0.9375,
+   "groups": {
+    "all_success": 1,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.0,
+   "status": "dropped_easy",
+   "reason": "success >= 0.9"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.read-table",
+   "family": "read-table",
+   "rollouts": 16,
+   "success_rate": 0.9375,
+   "groups": {
+    "all_success": 1,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.0,
+   "status": "dropped_easy",
+   "reason": "success >= 0.9"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.simple-algebra",
+   "family": "simple-algebra",
+   "rollouts": 16,
+   "success_rate": 0.5625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.simple-arithmetic",
+   "family": "simple-arithmetic",
+   "rollouts": 0,
+   "success_rate": null,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "unscreened",
+   "reason": "no screening rollouts yet"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.social-media",
+   "family": "social-media",
+   "rollouts": 16,
+   "success_rate": 0.3125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 2
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "2 mixed group(s)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.social-media-some",
+   "family": "social-media-some",
+   "rollouts": 16,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 2,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "miniwob",
+   "task": "browsergym/miniwob.stock-market",
+   "family": "stock-market",
+   "rollouts": 16,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 1
+   },
+   "weight": 0.045455,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1203",
+   "family": "webshop/goal1203",
+   "rollouts": 8,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1212",
+   "family": "webshop/goal1212",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1225",
+   "family": "webshop/goal1225",
+   "rollouts": 8,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1245",
+   "family": "webshop/goal1245",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1450",
+   "family": "webshop/goal1450",
+   "rollouts": 8,
+   "success_rate": 0.5,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1509",
+   "family": "webshop/goal1509",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1700",
+   "family": "webshop/goal1700",
+   "rollouts": 11,
+   "success_rate": 0.6364,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1722",
+   "family": "webshop/goal1722",
+   "rollouts": 10,
+   "success_rate": 0.9,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.0,
+   "status": "dropped_easy",
+   "reason": "success >= 0.9"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1741",
+   "family": "webshop/goal1741",
+   "rollouts": 8,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1761",
+   "family": "webshop/goal1761",
+   "rollouts": 8,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1802",
+   "family": "webshop/goal1802",
+   "rollouts": 10,
+   "success_rate": 0.7,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1832",
+   "family": "webshop/goal1832",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal185",
+   "family": "webshop/goal185",
+   "rollouts": 11,
+   "success_rate": 0.1818,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal1887",
+   "family": "webshop/goal1887",
+   "rollouts": 8,
+   "success_rate": 0.75,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal2161",
+   "family": "webshop/goal2161",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal2226",
+   "family": "webshop/goal2226",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal2359",
+   "family": "webshop/goal2359",
+   "rollouts": 8,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal237",
+   "family": "webshop/goal237",
+   "rollouts": 16,
+   "success_rate": 0.875,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal2395",
+   "family": "webshop/goal2395",
+   "rollouts": 8,
+   "success_rate": 0.75,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal2835",
+   "family": "webshop/goal2835",
+   "rollouts": 8,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal297",
+   "family": "webshop/goal297",
+   "rollouts": 16,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal303",
+   "family": "webshop/goal303",
+   "rollouts": 11,
+   "success_rate": 0.8182,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal31",
+   "family": "webshop/goal31",
+   "rollouts": 16,
+   "success_rate": 0.6875,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal3145",
+   "family": "webshop/goal3145",
+   "rollouts": 8,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal3247",
+   "family": "webshop/goal3247",
+   "rollouts": 8,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal3414",
+   "family": "webshop/goal3414",
+   "rollouts": 8,
+   "success_rate": 0.875,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal3429",
+   "family": "webshop/goal3429",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal3494",
+   "family": "webshop/goal3494",
+   "rollouts": 8,
+   "success_rate": 0.5,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal3535",
+   "family": "webshop/goal3535",
+   "rollouts": 8,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal370",
+   "family": "webshop/goal370",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal378",
+   "family": "webshop/goal378",
+   "rollouts": 8,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4115",
+   "family": "webshop/goal4115",
+   "rollouts": 8,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4171",
+   "family": "webshop/goal4171",
+   "rollouts": 16,
+   "success_rate": 0.6875,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4256",
+   "family": "webshop/goal4256",
+   "rollouts": 11,
+   "success_rate": 0.5455,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4312",
+   "family": "webshop/goal4312",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4326",
+   "family": "webshop/goal4326",
+   "rollouts": 10,
+   "success_rate": 0.4,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4409",
+   "family": "webshop/goal4409",
+   "rollouts": 8,
+   "success_rate": 0.75,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4658",
+   "family": "webshop/goal4658",
+   "rollouts": 8,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal4954",
+   "family": "webshop/goal4954",
+   "rollouts": 8,
+   "success_rate": 0.5,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal5002",
+   "family": "webshop/goal5002",
+   "rollouts": 8,
+   "success_rate": 0.75,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal5062",
+   "family": "webshop/goal5062",
+   "rollouts": 8,
+   "success_rate": 0.25,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal54",
+   "family": "webshop/goal54",
+   "rollouts": 16,
+   "success_rate": 0.125,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal5764",
+   "family": "webshop/goal5764",
+   "rollouts": 8,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal5946",
+   "family": "webshop/goal5946",
+   "rollouts": 8,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal63",
+   "family": "webshop/goal63",
+   "rollouts": 11,
+   "success_rate": 0.4545,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal630",
+   "family": "webshop/goal630",
+   "rollouts": 8,
+   "success_rate": 0.75,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal656",
+   "family": "webshop/goal656",
+   "rollouts": 16,
+   "success_rate": 0.625,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal657",
+   "family": "webshop/goal657",
+   "rollouts": 8,
+   "success_rate": 0.0,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 1,
+    "mixed": 0
+   },
+   "weight": 0.0,
+   "status": "dropped_no_variance",
+   "reason": "no mixed group (all_fail)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal660",
+   "family": "webshop/goal660",
+   "rollouts": 8,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal6640",
+   "family": "webshop/goal6640",
+   "rollouts": 8,
+   "success_rate": 0.375,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal780",
+   "family": "webshop/goal780",
+   "rollouts": 11,
+   "success_rate": 0.5455,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  },
+  {
+   "env": "webshop",
+   "task": "webshop/goal847",
+   "family": "webshop/goal847",
+   "rollouts": 8,
+   "success_rate": 0.875,
+   "groups": {
+    "all_success": 0,
+    "all_fail": 0,
+    "mixed": 1
+   },
+   "weight": 0.010638,
+   "status": "train",
+   "reason": "1 mixed group(s)"
+  }
+ ],
+ "policy": "Only tasks with reward variance (mixed groups) train. Eval sets are never sampled here: test families and WebArena tasks are reserved for frozen evaluation."
+}

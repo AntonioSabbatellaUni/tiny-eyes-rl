@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--report")
     ap.add_argument("--created", default=dt.date.today().isoformat())
     ap.add_argument("--min-mixed", type=int, default=1)
+    ap.add_argument("--max-success", type=float, default=1.0, help="drop tasks with screen success >= X")
     ap.add_argument("--mix", default="", help="target mixture, e.g. miniwob=0.5,webshop=0.35,webarena=0.15")
     args = ap.parse_args(argv)
 
@@ -57,7 +58,8 @@ def main(argv: list[str] | None = None) -> int:
         if set(target) != set(cur.ENVS):
             raise SystemExit(f"--mix must name exactly {', '.join(cur.ENVS)}")
     manifest = cur.build_manifest(screened, run=args.run, created=args.created,
-                                  candidates=candidates, target=target, min_mixed=args.min_mixed)
+                                  candidates=candidates, target=target, min_mixed=args.min_mixed,
+                                  max_success=args.max_success)
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest, indent=1) + "\n")
