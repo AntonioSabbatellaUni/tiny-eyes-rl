@@ -404,6 +404,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         "forced_close_share": forced_closes / max(1, decisions)}
             write_trajectory(os.environ.get("TINY_EYES_V2_TRAJ_DIR"), {
                 "task": task, "seed": seed, "split": split, "env_type": env_type,
+                # weight version(s) that generated the episode = the GRPO step, for per-step post-mortems
+                "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
                 "reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, **thinking,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
@@ -435,9 +437,12 @@ def write_trajectory(out_dir: str | None, record: dict) -> None:
     """Append one episode as a jsonl line to <out_dir>/traj_<pid>.jsonl (one file per worker: no locks)."""
     if not out_dir:
         return
-    os.makedirs(out_dir, exist_ok=True)
-    with open(os.path.join(out_dir, f"traj_{os.getpid()}.jsonl"), "a") as f:
-        f.write(json.dumps(record, default=str) + "\n")
+    try:  # diagnostics only: a full disk or a bad value must never fail the rollout
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, f"traj_{os.getpid()}.jsonl"), "a") as f:
+            f.write(json.dumps(record, default=str) + "\n")
+    except Exception as err:  # noqa: BLE001
+        logger.warning("trajectory not saved: %s", err)
 
 
 def _parse_safe_reply(reply: str, tree: str) -> str | None:

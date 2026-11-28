@@ -569,3 +569,10 @@ def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
     for k in ("thinking_tokens", "thinking_tokens_per_decision", "forced_close_share"):
         assert rec[k] == out.extra_fields[k]
     assert "click('12')" in rec["text"]
+    assert "min_global_steps" in rec and "max_global_steps" in rec  # per-step post-mortems
+    # an unwritable dir must not fail the rollout (diagnostics only)
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("")
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(blocker / "sub"))
+    out3, _, _ = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"])
+    assert out3.reward_score == out.reward_score
