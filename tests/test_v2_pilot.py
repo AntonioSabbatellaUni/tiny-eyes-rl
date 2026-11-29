@@ -159,6 +159,21 @@ def test_launcher_dry_run_prints_every_step_and_touches_nothing(tmp_path):
     assert not calls.exists(), calls.read_text() if calls.exists() else ""  # no curl/ssh/rsync ran
 
 
+def test_eval_webshop_only_skips_webarena_and_daytoday(tmp_path):
+    home = tmp_path / "home"
+    (home / ".config/vastai").mkdir(parents=True)
+    (home / ".config/vastai/vast_api_key").write_text("FAKEKEY\n")
+    env = {**os.environ, "HOME": str(home), "PILOT_EVAL_M5_SUITES": "webshop", "PILOT_EVAL_MINIWOB_SEEDS": "3"}
+    proc = subprocess.run(["bash", str(ROOT / "scripts/v2/vast_pilot.sh"), "--dry-run", "--variant", "mm",
+                           "--instance", "424242", "--run", "t-dry", "--stages", "eval", "--skip-setup"],
+                          env=env, capture_output=True, text=True, cwd=ROOT)
+    out = proc.stdout + proc.stderr
+    assert proc.returncode == 0, out
+    assert out.count("webshop_rollouts.py --model-url") == 2       # step10 and step20
+    assert "webarena_rollouts.py --model-url" not in out and "daytoday_bench.py --model-url" not in out
+    assert "--seeds 200000 200001 200002 " in out
+
+
 def test_launcher_refuses_bad_arguments():
     cases = (["--variant", "mm"],                                  # no instance id: never guess one
              ["--dry-run", "--instance", "1", "--variant", "video"],

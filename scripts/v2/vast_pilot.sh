@@ -281,7 +281,7 @@ show "# stages (canonical order): ${ORDERED:-none}   run: $RUN   variant: $VARIA
 [ "$DRY" = 1 ] || [[ "$INSTANCE" =~ ^[0-9]+$ ]] || die "invalid instance id"
 m5_help="eval_table suite_args"
 if want screen; then m5_help="$m5_help webshop_rollouts curriculum_manifest"; fi
-if { want baseline || want eval; } && [ "${PILOT_EVAL_M5_SUITES:-0}" = 1 ]; then
+if { want baseline || want eval; } && [ "${PILOT_EVAL_M5_SUITES:-0}" != 0 ]; then
   m5_help="$m5_help webshop_rollouts webarena_rollouts daytoday_bench"
 fi
 if want pilot && [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then m5_help="$m5_help hf_checkpoint"; fi
@@ -346,7 +346,7 @@ PYLEASE
   if want screen; then
     curl -fsS --max-time 5 http://127.0.0.1:3311/ >/dev/null || die "WebShop screen forward on port 3311 failed"
   fi
-  if { want baseline || want eval; } && [ "${PILOT_EVAL_M5_SUITES:-0}" = 1 ]; then
+  if { want baseline || want eval; } && [ "${PILOT_EVAL_M5_SUITES:-0}" != 0 ]; then
     curl -fsS --max-time 5 http://127.0.0.1:3310/ >/dev/null || die "WebShop held-out forward on port 3310 failed"
   fi
   mkdir -p "$LOCAL_RUN" "$RES"
@@ -566,7 +566,7 @@ stage_eval() {
   step "frozen eval [$label] on the box: vLLM ($model), MiniWoB test"
   rssh "MAX_LEN=$PILOT_VLLM_MAX_LEN $BOX/scripts/v2/box_vllm.sh start $model $label $PILOT_VLLM_GPU_UTIL && $BOX/scripts/v2/box_vllm.sh wait" \
     || [ "$DRY" = 1 ] || die "vLLM did not come up for $label"
-  if [ "$DRY" = 0 ] && [ "${PILOT_EVAL_M5_SUITES:-0}" = 1 ]; then
+  if [ "$DRY" = 0 ] && [ "${PILOT_EVAL_M5_SUITES:-0}" != 0 ]; then
     curl -sf -m 10 "$VLLM_M5/models" > /dev/null || die "M5 cannot reach box vLLM through $VLLM_M5 (tunnel down?)"
   fi
   local tasks; tasks=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" miniwob-test)
@@ -574,8 +574,9 @@ stage_eval() {
   local rc; rc=$(job_wait "eval-$RUN-$label") || die "eval $label: box lost"
   [ "$rc" = 0 ] || die "MiniWoB test eval [$label] exited $rc (see /workspace/logs/eval-$RUN-$label.nohup)"
   pull_dir "$BOXRES/$label" "$RES/$label"
-  # Mac-side WebArena/day-to-day eval is optional during a paid run; enable with PILOT_EVAL_M5_SUITES=1.
-  if [ "${PILOT_EVAL_M5_SUITES:-0}" != 1 ]; then
+  # Mac-side suites are optional during a paid run: PILOT_EVAL_M5_SUITES=1 WebShop + WebArena + day-to-day,
+  # =webshop WebShop held-out only (the same 13 human goals as the Modal benchmark).
+  if [ "${PILOT_EVAL_M5_SUITES:-0}" = 0 ]; then
     rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
     [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end eval-$label" || true
     return 0
@@ -588,15 +589,17 @@ stage_eval() {
         --split test --indices "$wshop_test" --samples 1 --temperature 0 --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
         --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
         --out "results/v2/$RUN/$label/webshop_heldout.jsonl"
-  run env PYTHONPATH=src HF_HUB_OFFLINE=1 TINY_EYES_WA_RUN_ROOT="$RES/$label/webarena_eval" \
-      "$M5_PY" scripts/v2/webarena_rollouts.py \
-      --model-url "$VLLM_M5" --model-name "$label" --tasks "$wa_ids" --samples 1 --temperature 0 \
-      --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/$label/webarena_heldout.jsonl"
-  run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/daytoday_bench.py \
-      --model-url "$VLLM_M5" --model-name "$label" --split test --run-name "$label" \
-      --out-dir "results/v2/$RUN/$label" --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
-      --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
-      --screenshot-policy initial+on_demand
+  if [ "$PILOT_EVAL_M5_SUITES" = 1 ]; then
+    run env PYTHONPATH=src HF_HUB_OFFLINE=1 TINY_EYES_WA_RUN_ROOT="$RES/$label/webarena_eval" \
+        "$M5_PY" scripts/v2/webarena_rollouts.py \
+        --model-url "$VLLM_M5" --model-name "$label" --tasks "$wa_ids" --samples 1 --temperature 0 \
+        --max-decisions "$PILOT_EVAL_MAX_DECISIONS" --out "results/v2/$RUN/$label/webarena_heldout.jsonl"
+    run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/daytoday_bench.py \
+        --model-url "$VLLM_M5" --model-name "$label" --split test --run-name "$label" \
+        --out-dir "results/v2/$RUN/$label" --max-decisions "$PILOT_EVAL_MAX_DECISIONS" \
+        --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
+        --screenshot-policy initial+on_demand
+  fi
   rssh "$BOX/scripts/v2/box_vllm.sh stop" || true
   [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end eval-$label" || true
 }
