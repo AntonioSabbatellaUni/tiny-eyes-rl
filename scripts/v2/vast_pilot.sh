@@ -281,8 +281,10 @@ show "# stages (canonical order): ${ORDERED:-none}   run: $RUN   variant: $VARIA
 [ "$DRY" = 1 ] || [[ "$INSTANCE" =~ ^[0-9]+$ ]] || die "invalid instance id"
 m5_help="eval_table suite_args"
 if want screen; then m5_help="$m5_help webshop_rollouts curriculum_manifest"; fi
+case "${PILOT_EVAL_M5_SUITES:-0}" in 0|1|webshop) ;; *) die "PILOT_EVAL_M5_SUITES must be 0, 1 or webshop" ;; esac
 if { want baseline || want eval; } && [ "${PILOT_EVAL_M5_SUITES:-0}" != 0 ]; then
-  m5_help="$m5_help webshop_rollouts webarena_rollouts daytoday_bench"
+  m5_help="$m5_help webshop_rollouts"
+  [ "$PILOT_EVAL_M5_SUITES" = 1 ] && m5_help="$m5_help webarena_rollouts daytoday_bench"
 fi
 if want pilot && [ "$PILOT_CHECKPOINT_TRANSFER" = hf ]; then m5_help="$m5_help hf_checkpoint"; fi
 for script in $m5_help; do
@@ -581,7 +583,6 @@ stage_eval() {
     [ "$DRY" = 1 ] || rssh "python3 $BOX/scripts/v2/gpu_stage_memory.py end eval-$label" || true
     return 0
   fi
-  local wa_ids; wa_ids=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" webarena-eval "$PILOT_EVAL_WEBARENA_N")
   run mkdir -p "$RES/$label"
   local wshop_test; wshop_test=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" webshop-test)
   run env PYTHONPATH=src HF_HUB_OFFLINE=1 "$M5_PY" scripts/v2/webshop_rollouts.py \
@@ -590,6 +591,7 @@ stage_eval() {
         --max-new-tokens "$PILOT_MAX_NEW_TOKENS" --thinking "$PILOT_ENABLE_THINKING" \
         --out "results/v2/$RUN/$label/webshop_heldout.jsonl"
   if [ "$PILOT_EVAL_M5_SUITES" = 1 ]; then
+    local wa_ids; wa_ids=$("$M5_PY" "$REPO/scripts/v2/suite_args.py" webarena-eval "$PILOT_EVAL_WEBARENA_N")
     run env PYTHONPATH=src HF_HUB_OFFLINE=1 TINY_EYES_WA_RUN_ROOT="$RES/$label/webarena_eval" \
         "$M5_PY" scripts/v2/webarena_rollouts.py \
         --model-url "$VLLM_M5" --model-name "$label" --tasks "$wa_ids" --samples 1 --temperature 0 \
