@@ -424,7 +424,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             # Shaping (train rows only; make_dataset.py tags val rows split="validation"): each invalid action
             # (unparseable/unsafe reply, rejected screenshot, env action_error) costs
             # TINY_EYES_V2_INVALID_PENALTY; an episode with any empty reply (v2pilot6 learned to answer
-            # an empty "<think></think>" after a rejected action) also costs TINY_EYES_V2_EMPTY_PENALTY
+            # empty "<think></think>" replies and to repeat them for the rest of the episode) also costs TINY_EYES_V2_EMPTY_PENALTY
             # once (std-normalised GRPO makes its size matter little; once avoids paying to quit early).
             # Total capped at INVALID_PENALTY_CAP. Defaults 0 = native.
             penalty = min(INVALID_PENALTY_CAP,
