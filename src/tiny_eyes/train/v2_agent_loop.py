@@ -423,9 +423,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             native_reward = reward
             # Shaping (train rows only; make_dataset.py tags val rows split="validation"): each invalid action
             # (unparseable/unsafe reply, rejected screenshot, env action_error) costs
-            # TINY_EYES_V2_INVALID_PENALTY; an episode with any empty reply (v2pilot6 learned to answer
-            # empty "<think></think>" replies and to repeat them for the rest of the episode) also costs TINY_EYES_V2_EMPTY_PENALTY
-            # once (std-normalised GRPO makes its size matter little; once avoids paying to quit early).
+            # TINY_EYES_V2_INVALID_PENALTY; an episode with any empty reply also costs
+            # TINY_EYES_V2_EMPTY_PENALTY, once (v2pilot6 learned empty "<think></think>" replies and
+            # repeated them to the end; std-normalised GRPO makes the size matter little, and a
+            # per-reply charge would reward quitting early).
             # Total capped at INVALID_PENALTY_CAP. Defaults 0 = native.
             penalty = min(INVALID_PENALTY_CAP,
                           float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions
