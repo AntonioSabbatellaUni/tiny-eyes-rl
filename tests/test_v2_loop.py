@@ -361,6 +361,22 @@ def test_invalid_penalty_shapes_train_reward_only(loop_mod, monkeypatch):
     assert out.reward_score == 1.0  # validation rollouts are never shaped
 
 
+def test_empty_reply_penalty_is_charged_once_per_train_episode(loop_mod, monkeypatch):
+    out, _, _ = _run(loop_mod, monkeypatch, [""] * 2 + ["click('12')"])
+    assert out.extra_fields["empty_replies"] == 2 and out.reward_score == 1.0  # default 0
+    monkeypatch.setenv("TINY_EYES_V2_EMPTY_PENALTY", "0.05")
+    out, _, _ = _run(loop_mod, monkeypatch, [""] * 2 + ["click('12')"])
+    assert out.extra_fields["invalid_actions"] == 2  # empty replies are invalid actions too
+    assert abs(out.reward_score - 0.95) < 1e-9  # charged once, not per empty reply
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk", "click('12')"])
+    assert out.extra_fields["empty_replies"] == 0 and out.reward_score == 1.0
+    monkeypatch.setenv("TINY_EYES_V2_INVALID_PENALTY", "0.05")
+    out, _, _ = _run(loop_mod, monkeypatch, [""] * 4 + ["click('12')"], max_turns=6)
+    assert abs(out.reward_score - 0.8) < 1e-9  # 4 * 0.05 + 0.05 = 0.25, capped at 0.2
+    out, _, _ = _run(loop_mod, monkeypatch, [""] + ["click('12')"], split="validation")
+    assert out.reward_score == 1.0
+
+
 def test_screenshot_budget_is_enforced_with_feedback(loop_mod, monkeypatch):
     out, _, env = _run(loop_mod, monkeypatch,
                        ["get_screenshot()", "get_screenshot()", "click('12')"], max_screenshots=1)

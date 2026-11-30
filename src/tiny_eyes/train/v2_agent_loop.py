@@ -210,6 +210,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         result: dict | None = None
         reward = 0.0
         invalid_actions = 0
+        empty_replies = 0  # no action text at all (also counted in invalid_actions)
         screenshot_requests = 0
         screenshots_delivered = 0
         thinking_tokens = 0
@@ -377,6 +378,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     parsed, error = _parse_safe_reply(reply, tree), BID_ERROR
                 if parsed is None:
                     invalid_actions += 1
+                    empty_replies += not reply
                     st.messages.append({"role": "tool", "content": error})
                     st.messages.append({"role": "user", "content": _user_prompt(
                         obs, "unsafe_or_invalid" if error == BID_ERROR else error)})
@@ -421,9 +423,14 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             native_reward = reward
             # Shaping (train rows only; make_dataset.py tags val rows split="validation"): each invalid action
             # (unparseable/unsafe reply, rejected screenshot, env action_error) costs
-            # TINY_EYES_V2_INVALID_PENALTY, total capped at INVALID_PENALTY_CAP. Default 0 = native.
+            # TINY_EYES_V2_INVALID_PENALTY; an episode with any empty reply also costs
+            # TINY_EYES_V2_EMPTY_PENALTY, once (v2pilot6 learned empty "<think></think>" replies and
+            # repeated them to the end; std-normalised GRPO makes the size matter little, and a
+            # per-reply charge would reward quitting early).
+            # Total capped at INVALID_PENALTY_CAP. Defaults 0 = native.
             penalty = min(INVALID_PENALTY_CAP,
                           float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions
+                          + float(os.getenv("TINY_EYES_V2_EMPTY_PENALTY", "0")) * (empty_replies > 0)
                           ) if split == "train" else 0.0
             reward = native_reward - penalty
             n = len(st.response_mask)
@@ -440,7 +447,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 # weight version(s) that generated the episode = the GRPO step, for per-step post-mortems
                 "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
                 "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
-                "invalid_actions": invalid_actions, **thinking,
+                "invalid_actions": invalid_actions, "empty_replies": empty_replies, **thinking,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
                 prompt_ids=prompt_out,
@@ -452,7 +459,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 reward_score=reward,
                 metrics=thinking,  # veRL's AgentLoopMetrics drops these keys; they reach extra_fields
                 extra_fields={**extra, **thinking, "task": task, "seed": seed, "actions": actions,
-                              "invalid_actions": invalid_actions, "native_reward": native_reward,
+                              "invalid_actions": invalid_actions, "empty_replies": empty_replies,
+                              "native_reward": native_reward,
                               "screenshot_policy": policy,
                               "initial_screenshot": first_image is not None,
                               "screenshot_requests": screenshot_requests,
