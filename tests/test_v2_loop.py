@@ -660,6 +660,8 @@ def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
         assert rec[k] == out.extra_fields[k]
     assert "click('12')" in rec["text"]
     assert "min_global_steps" in rec and "max_global_steps" in rec  # per-step post-mortems
+    assert rec["t_end"] >= rec["t_start"] > 0 and rec["env_s"] >= 0 and rec["gen_s"] >= 0
+    assert len(rec["turn_times"]) == 1 and all(g >= 0 and e >= 0 for g, e in rec["turn_times"])  # click(99) is rejected locally
     # an unwritable dir must not fail the rollout (diagnostics only)
     blocker = tmp_path / "not_a_dir"
     blocker.write_text("")

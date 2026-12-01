@@ -181,14 +181,14 @@ job_start() {
   return 255
 }
 
-# heal_sleep: sleep 2 min, checking the M5->Mac env-pool forward every 30 s. When the env-server
+# heal_sleep: sleep 2 min, checking the M5->Mac env-pool forward every 10 s. When the env-server
 # line is DOWN (or status itself fails), restart the Mac tunnel and re-ensure the box tunnel, so the
 # agent loop's 180 s transport wait keeps the step. WebShop/synth DOWN alone does not heal (it would
-# kill healthy leases every 30 s).
+# kill healthy leases every 10 s).
 heal_sleep() {
   local i j out mac=$REPO/scripts/v2/tunnel_mac2019.sh log=$LOCAL_RUN/tunnel_heal.log
-  for i in 1 2 3 4; do
-    sleep 30
+  for i in $(seq 12); do
+    sleep 10
     out=$("$mac" status 2>&1) || out="$out FAILED"
     grep -Eq '^env-server.*DOWN|FAILED' <<< "$out" || continue
     say "env tunnel DOWN; healing (tunnel_mac2019.sh down/up + box tunnel)"
@@ -198,7 +198,7 @@ heal_sleep() {
         case "$out" in *"tunnel: down"*) break ;; esac; sleep 1
       done
       "$mac" up && "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT"; } >>"$log" 2>&1 \
-      || say "env tunnel heal failed (see $log); retrying in 30 s"
+      || say "env tunnel heal failed (see $log); retrying in 10 s"
     out=$("$mac" status 2>&1) || out="$out FAILED"
     echo "$out" >>"$log"
     if grep -Eq '^env-server.*DOWN|FAILED' <<< "$out"; then say "env tunnel still DOWN after heal"

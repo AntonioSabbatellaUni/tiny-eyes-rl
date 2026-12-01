@@ -38,7 +38,7 @@ case "$cmd" in
     box_ssh=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$SSH_KEY" -p "$SSH_PORT")
     cmd_ssh=(ssh -f -N "${box_ssh[@]}" -o ExitOnForwardFailure=yes
-             -o ServerAliveInterval=30 -o ServerAliveCountMax=3
+             -o ServerAliveInterval=5 -o TCPKeepAlive=yes -o ServerAliveCountMax=3
              -R "127.0.0.1:${ENV_PORT}:127.0.0.1:${ENV_PORT}"
              -L "127.0.0.1:${VLLM_FWD}:127.0.0.1:${VLLM_BOX}"
              "root@${HOST}")
@@ -51,11 +51,11 @@ case "$cmd" in
     fi
     "$REPO/scripts/v2/tunnel_mac2019.sh" up > /dev/null
     if ! listening "$WA_PORT"; then
-      ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=30 \
+      ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=5 -o TCPKeepAlive=yes \
           -L "$WA_PORT:127.0.0.1:$WA_PORT" "$MAC" && echo "WebArena: M5 $WA_PORT -> Mac $WA_PORT"
     fi
     if ! listening "$WS_TRAIN_PORT"; then
-      ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=30 \
+      ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=5 -o TCPKeepAlive=yes \
           -L "$WS_TRAIN_PORT:127.0.0.1:$WS_TRAIN_REMOTE" "$MAC" && echo "WebShop synthetic: M5 $WS_TRAIN_PORT -> Mac $WS_TRAIN_REMOTE"
     fi
     if running; then
