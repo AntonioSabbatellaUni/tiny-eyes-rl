@@ -85,6 +85,30 @@ def parse_reply(reply: str, tree: str) -> str | None:
     return candidate if bid in tree_bids(tree) else None
 
 
+ALLOWED_FORMS = ("click('BID'), dblclick('BID'), fill('BID', 'text'), clear('BID'), focus('BID'), "
+                 "hover('BID'), press('BID', 'Enter'), select_option('BID', 'value'), done()")
+
+
+WEBSHOP_FORMS = "click('BID'), fill('BID', 'text')"
+
+
+def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
+    """A short reason why parse_reply rejected `reply`, so the model can fix its next call.
+
+    Training only: the frozen eval harnesses keep the generic error so scores stay comparable."""
+    candidate = reply.strip()
+    if not candidate:
+        return "empty reply: write exactly one call"
+    observation = parse_observation_call(candidate)
+    match = _FILL.fullmatch(candidate) or _ACTION.fullmatch(candidate)
+    bid = (observation or {}).get("bid") or (next((g for g in match.groups() if g), None) if match else None)
+    if bid is None:
+        return f"not one permitted call; allowed forms: {forms}"
+    bids = sorted(tree_bids(tree), key=lambda b: (len(b), b))
+    label = "valid BIDs" if len(bids) <= 12 else "some valid BIDs"
+    return f"BID '{bid}' is not in the current tree; {label}: [{', '.join(bids[:12])}]"
+
+
 def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
     """Pick the first permitted call on its own line; report every other non-empty line as dropped.
 

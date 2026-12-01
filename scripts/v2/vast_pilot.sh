@@ -789,7 +789,7 @@ for line in sys.stdin:
 fi
 
 if want eval; then
-  for n in 10 "$PILOT_UPDATES"; do
+  for n in $(printf '%s\n' 10 "$PILOT_UPDATES" | sort -un); do  # a 10-update run evaluates step10 once
     if [ "$DRY" = 0 ]; then
       rssh "test -f /workspace/hf_${RUN}_step$n/SHA256SUMS" > /dev/null 2>&1 \
         || { say "eval step$n: /workspace/hf_${RUN}_step$n is missing (run the pilot stage first)"; STAGE_FAILS=$((STAGE_FAILS + 1)); continue; }

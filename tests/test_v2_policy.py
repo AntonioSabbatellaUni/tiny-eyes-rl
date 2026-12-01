@@ -1,7 +1,7 @@
 import ast
 
 from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, SYSTEM, parse_reply,
-                                 select_action, user_message)
+                                 reject_reason, select_action, user_message, WEBSHOP_FORMS)
 from tiny_eyes.v2_rollouts import webshop_request
 
 
@@ -52,6 +52,13 @@ def test_reject_stale_unknown_malformed_and_multiaction_replies():
         "click('12')\nclick('13')", "Here: click('12')", "eval('x')",
     ):
         assert parse_reply(reply, TREE) is None
+
+
+def test_reject_reason_names_the_fix():
+    assert reject_reason("  ", TREE) == "empty reply: write exactly one call"
+    assert reject_reason("Here: click('12')", TREE).startswith("not one permitted call; allowed forms: click(")
+    assert reject_reason("hi", TREE, WEBSHOP_FORMS).endswith("click('BID'), fill('BID', 'text')")
+    assert reject_reason("click('99')", TREE) == "BID '99' is not in the current tree; valid BIDs: [12, 13]"
 
 
 def test_user_message_surfaces_last_action_error():
