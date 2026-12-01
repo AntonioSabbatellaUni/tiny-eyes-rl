@@ -85,6 +85,24 @@ def parse_reply(reply: str, tree: str) -> str | None:
     return candidate if bid in tree_bids(tree) else None
 
 
+ALLOWED_FORMS = ("click('BID'), dblclick('BID'), fill('BID', 'text'), clear('BID'), focus('BID'), "
+                 "hover('BID'), press('BID', 'Enter'), select_option('BID', 'value'), done()")
+
+
+def reject_reason(reply: str, tree: str) -> str:
+    """A short reason why parse_reply rejected `reply`, so the model can fix its next call."""
+    candidate = reply.strip()
+    if not candidate:
+        return "empty reply: write exactly one call"
+    match = (_FILL.fullmatch(candidate) or _ACTION.fullmatch(candidate)
+             or _OBSERVATION.fullmatch(candidate))
+    bid = next((group for group in match.groups() if group), None) if match else None
+    if bid is None:
+        return f"not one permitted call; allowed forms: {ALLOWED_FORMS}"
+    valid = sorted(tree_bids(tree), key=lambda b: (len(b), b))[:12]
+    return f"BID '{bid}' is not in the current tree; valid BIDs: [{', '.join(valid)}]"
+
+
 def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
     """Pick the first permitted call on its own line; report every other non-empty line as dropped.
 

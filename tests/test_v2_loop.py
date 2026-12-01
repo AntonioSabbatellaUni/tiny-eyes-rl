@@ -377,6 +377,15 @@ def test_empty_reply_penalty_is_charged_once_per_train_episode(loop_mod, monkeyp
     assert out.reward_score == 1.0
 
 
+def test_empty_streak_stops_the_episode_like_a_turn_limit(loop_mod, monkeypatch):
+    monkeypatch.setattr(loop_mod, "MAX_EMPTY_STREAK", 2)
+    out, server, env = _run(loop_mod, monkeypatch, ["", "", "click('12')"])
+    assert env.payloads[-1] == {"kind": "stop"} and len(server.calls) == 2
+    assert out.extra_fields["empty_replies"] == 2 and out.reward_score == 0.0
+    out, _, env = _run(loop_mod, monkeypatch, ["", "junk", "", "click('12')"])
+    assert out.reward_score == 1.0  # a non-empty reply resets the streak
+
+
 def test_screenshot_budget_is_enforced_with_feedback(loop_mod, monkeypatch):
     out, _, env = _run(loop_mod, monkeypatch,
                        ["get_screenshot()", "get_screenshot()", "click('12')"], max_screenshots=1)

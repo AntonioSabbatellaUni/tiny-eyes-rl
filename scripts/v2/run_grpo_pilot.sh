@@ -33,6 +33,7 @@ export TINY_EYES_V2_MAX_LOCAL_ENVS=$PILOT_MAX_LOCAL_ENVS TINY_EYES_V2_MAX_TURNS=
 export PILOT_ENABLE_THINKING PILOT_MAX_NEW_TOKENS PILOT_ACTION_TOKENS PILOT_MASK_TRUNCATED
 export TINY_EYES_V2_INVALID_PENALTY=${PILOT_INVALID_PENALTY:-0}
 export TINY_EYES_V2_EMPTY_PENALTY=${PILOT_EMPTY_PENALTY:-0}
+export TINY_EYES_V2_MAX_EMPTY_STREAK=${PILOT_MAX_EMPTY_STREAK:-0}
 export TINY_EYES_V2_TRAJ_DIR=${TINY_EYES_V2_TRAJ_DIR:-$ROLLOUTS/$NAME/episodes}  # one jsonl line per episode
 export TINY_EYES_V2_TRAJ_SCREENSHOTS=${PILOT_TRAJ_SCREENSHOTS:-0}
 export TINY_EYES_V2_ENV_PYTHON=${TINY_EYES_V2_ENV_PYTHON:-/venv/env/bin/python}
@@ -90,7 +91,7 @@ ARGS=(
   "+trainer.v1.sampler.sampler_kwargs.expected_sessions=\${actor_rollout_ref.rollout.n}"
   trainer.project_name=tiny-eyes-rl trainer.experiment_name="$NAME"
   trainer.logger='["console"]'
-  trainer.val_before_train=True
+  trainer.val_before_train="${PILOT_VAL_BEFORE_TRAIN:-True}"
   trainer.test_freq="$PILOT_EVAL_EVERY" trainer.save_freq="$PILOT_SAVE_EVERY" trainer.max_actor_ckpt_to_keep="${PILOT_KEEP_CKPTS:-2}"
   trainer.default_local_dir="$CKPT/$NAME"
   trainer.rollout_data_dir="$ROLLOUTS/$NAME/verl"   # veRL per-step jsonl: input/output/score

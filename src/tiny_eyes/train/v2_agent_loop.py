@@ -37,11 +37,13 @@ from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutp
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
-from tiny_eyes.v2_policy import parse_observation_call, parse_reply, user_message
+from tiny_eyes.v2_policy import parse_observation_call, parse_reply, reject_reason, user_message
 from tiny_eyes.v2_prompt_variants import system_prompt
 
 logger = logging.getLogger(__name__)
 _sleep = asyncio.sleep  # patched in tests
+# End the episode (as a turn-limit stop) after this many consecutive empty replies; 0 = off.
+MAX_EMPTY_STREAK = int(os.environ.get("TINY_EYES_V2_MAX_EMPTY_STREAK", "0"))
 ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
 # Transport failures (tunnel down) retry on a time budget instead, so a tunnel heal keeps the step.
 INVALID_PENALTY_CAP = 0.2  # shaped reward >= native - 0.2 (native min is 0, so >= -0.2)
@@ -226,6 +228,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         reward = 0.0
         invalid_actions = 0
         empty_replies = 0  # no action text at all (also counted in invalid_actions)
+        empty_streak = 0
         screenshot_requests = 0
         screenshots_delivered = 0
         thinking_tokens = 0
@@ -329,6 +332,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if action_ids[-len(im_end_ids):] != im_end_ids:
                     self._append_context_tokens(st, im_end_ids)
                 reply = self.tokenizer.decode(action_ids, skip_special_tokens=True).strip()
+                empty_streak = 0 if reply else empty_streak
                 full_reply = self.tokenizer.decode(assistant_ids, skip_special_tokens=False)
                 # Keep generated IDs in the trajectory as sampled. veRL CT appends those IDs,
                 # then suffix-diffs this message history; Qwen3.5 may re-render old <think> blocks.
@@ -374,7 +378,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         invalid_actions += 1
                         st.messages.append({"role": "tool", "content": BID_ERROR})
                         st.messages.append({"role": "user", "content": _user_prompt(
-                            obs, "unsafe_or_invalid")})
+                            obs, reject_reason(reply, tree))})
                         if not await self._merge_context(st, previous):
                             break
                         continue
@@ -400,9 +404,12 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if parsed is None:
                     invalid_actions += 1
                     empty_replies += not reply
+                    empty_streak += not reply
+                    if MAX_EMPTY_STREAK and empty_streak >= MAX_EMPTY_STREAK:
+                        break  # recovery after empties is rare: stop like a turn limit
                     st.messages.append({"role": "tool", "content": error})
                     st.messages.append({"role": "user", "content": _user_prompt(
-                        obs, "unsafe_or_invalid" if error == BID_ERROR else error)})
+                        obs, reject_reason(reply, tree) if error == BID_ERROR else error)})
                     if not await self._merge_context(st, previous):
                         break
                     continue

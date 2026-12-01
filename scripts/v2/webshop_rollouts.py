@@ -30,7 +30,8 @@ TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, select_action, user_message  # noqa: E402
+from tiny_eyes.v2_policy import (PROMPT_VERSION, SYSTEM, reject_reason, select_action,  # noqa: E402
+                                  user_message)
 from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
 from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 
@@ -122,7 +123,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
         episode["decisions"].append(item)
         if item["kind"] == "invalid":
             episode["invalid"] += 1
-            item["error"] = error = result
+            item["error"] = result
+            error = reject_reason(action_reply, tree) if result == "unsafe_or_invalid" else result
         else:
             error = None
         history.extend([{"role": "user", "content": user},
