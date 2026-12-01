@@ -49,6 +49,8 @@ ENV_RESTARTS = int(os.environ.get("TINY_EYES_V2_ENV_RESTARTS", "2"))
 # Transport failures (tunnel down) retry on a time budget instead, so a tunnel heal keeps the step.
 INVALID_PENALTY_CAP = 0.2  # shaped reward >= native - 0.2 (native min is 0, so >= -0.2)
 ENV_TRANSPORT_WAIT_S = float(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_WAIT_S", "180"))
+# Random 0..N s delay before an episode's first lease, so a GRPO step's episodes don't all hit the pool at once.
+START_JITTER_S = float(os.environ.get("TINY_EYES_V2_START_JITTER_S", "0"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
 SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
@@ -181,6 +183,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         """Restart the whole episode (new lease, same task/seed, current weights) when the pool
         loses the browser; only the completed attempt reaches the trainer, so GRPO groups stay 8/8."""
         restarts, transport_retries, first_fail, delay = 0, 0, None, 2.0
+        if START_JITTER_S > 0:  # first attempt only: restarts and retries go straight back to the pool
+            await _sleep(random.uniform(0, START_JITTER_S))
         while True:
             try:  # each attempt opens a new lease and releases it in _run_attempt's finally
                 out = await self._run_attempt(sampling_params, **kwargs)
@@ -223,7 +227,29 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         if initial and self.max_screenshots < 1:  # an episode may override the policy, not the budget
             raise ValueError("initial+on_demand needs max_screenshots >= 1 (the initial one counts)")
         request_id = uuid4().hex
+        t_start = time.time()
         env = await open_env()
+        # Logging only: seconds waiting on env requests and on generation. turn_times has one [gen, env]
+        # entry per env action request (locally rejected replies fold into the next one), so it can be
+        # shorter than num_turns; screenshots and the final stop count only in env_s.
+        timing = {"env": 0.0, "gen": 0.0, "turn_env": 0.0, "turn_gen": 0.0}
+        turn_times: list[list[float]] = []
+
+        def _timed_env(call):
+            async def wrapped(*args, **kw):
+                t0 = time.monotonic()
+                try:
+                    return await call(*args, **kw)
+                finally:
+                    dt = time.monotonic() - t0
+                    timing["env"] += dt
+                    timing["turn_env"] += dt
+                    if args and isinstance(args[0], dict) and args[0].get("kind") == "action":
+                        turn_times.append([round(timing["turn_gen"], 2), round(timing["turn_env"], 2)])
+                        timing["turn_gen"] = timing["turn_env"] = 0.0
+            return wrapped
+
+        env.reset, env.request = _timed_env(env.reset), _timed_env(env.request)
         st: _Traj | None = None
         result: dict | None = None
         reward = 0.0
@@ -275,10 +301,14 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 params = {**sampling_params, "max_tokens": max_tokens,
                           "stop_token_ids": list(set(
                               (sampling_params.get("stop_token_ids") or []) + stop_ids))}
+                t0 = time.monotonic()
                 generated = await self.server_manager.generate(
                     request_id=request_id, prompt_ids=st.prompt_ids, sampling_params=params,
                     image_data=st.image_data or None,
                 )
+                dt = time.monotonic() - t0
+                timing["gen"] += dt
+                timing["turn_gen"] += dt
                 for key, value in (generated.extra_fields or {}).items():
                     if key == "min_global_steps" and key in extra:
                         value = min(value, extra[key])
@@ -481,6 +511,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, "empty_replies": empty_replies, **thinking,
                 "screenshots": traj_screenshots,
+                "t_start": t_start, "t_end": time.time(), "env_s": round(timing["env"], 2),
+                "gen_s": round(timing["gen"], 2), "turn_times": turn_times,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
                 prompt_ids=prompt_out,

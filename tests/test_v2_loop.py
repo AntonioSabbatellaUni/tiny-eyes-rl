@@ -643,6 +643,21 @@ def test_loop_runs_end_to_end_against_the_real_env_pool(loop_mod, monkeypatch):
     assert browser.slots == {}  # the lease was released at the end of the episode
 
 
+def test_start_jitter_sleeps_once_before_the_first_attempt(loop_mod, monkeypatch):
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr(loop_mod, "_sleep", fake_sleep)
+    monkeypatch.setattr(loop_mod, "START_JITTER_S", 0.0)
+    _run(loop_mod, monkeypatch, ["click('12')"])
+    assert slept == []  # 0 = off
+    monkeypatch.setattr(loop_mod, "START_JITTER_S", 8.0)
+    _run(loop_mod, monkeypatch, ["click('12')"])
+    assert len(slept) == 1 and 0 <= slept[0] <= 8.0
+
+
 def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
     import json
     import os
@@ -660,6 +675,8 @@ def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
         assert rec[k] == out.extra_fields[k]
     assert "click('12')" in rec["text"]
     assert "min_global_steps" in rec and "max_global_steps" in rec  # per-step post-mortems
+    assert rec["t_end"] >= rec["t_start"] > 0 and rec["env_s"] >= 0 and rec["gen_s"] >= 0
+    assert len(rec["turn_times"]) == 1 and all(g >= 0 and e >= 0 for g, e in rec["turn_times"])  # click(99) is rejected locally
     # an unwritable dir must not fail the rollout (diagnostics only)
     blocker = tmp_path / "not_a_dir"
     blocker.write_text("")
