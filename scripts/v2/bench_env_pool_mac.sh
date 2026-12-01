@@ -30,7 +30,7 @@ echo "   demo + shopping-admin + llama-server up"
 
 echo "== sync server module to the Mac bench dir (not the working tree)"
 ssh "$MAC" 'mkdir -p ~/tey-pool-bench/src/tiny_eyes'
-rsync -a "$REPO/src/tiny_eyes/__init__.py" "$REPO/src/tiny_eyes/v2_env_server.py" \
+rsync -a "$REPO/src/tiny_eyes/__init__.py" "$REPO/src/tiny_eyes/v2_env_server.py" "$REPO/src/tiny_eyes/v2_obs.py" \
   "$MAC":tey-pool-bench/src/tiny_eyes/
 
 if ! lsof -t -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
