@@ -28,7 +28,7 @@ sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
 from tiny_eyes.train.v2_env import RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
-from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, parse_observation_call, reject_reason,
+from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, parse_observation_call,
                                  parse_reply, select_action, user_message)
 from tiny_eyes.v2_prompt_variants import system_prompt
 
@@ -485,8 +485,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 history.extend([{"role": "user", "content": content},
                                 {"role": "assistant", "content": reply},
                                 {"role": "tool", "content": "Rejected invalid/stale BID action."}])
-                last_error = (reject_reason(action_reply, "\n".join([obs["tree"], *tool_context]))
-                              if response["error"] == "unsafe_or_invalid" else response["error"])
+                last_error = response["error"]
                 obs = json.loads(worker.stdout.readline())
                 tool_context = []
             else:

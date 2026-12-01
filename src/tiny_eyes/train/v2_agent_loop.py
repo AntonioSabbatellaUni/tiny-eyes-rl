@@ -37,7 +37,8 @@ from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutp
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
-from tiny_eyes.v2_policy import parse_observation_call, parse_reply, reject_reason, user_message
+from tiny_eyes.v2_policy import (ALLOWED_FORMS, WEBSHOP_FORMS, parse_observation_call, parse_reply, reject_reason,
+                                 user_message)
 from tiny_eyes.v2_prompt_variants import system_prompt
 
 logger = logging.getLogger(__name__)
@@ -229,6 +230,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         invalid_actions = 0
         empty_replies = 0  # no action text at all (also counted in invalid_actions)
         empty_streak = 0
+        forms = WEBSHOP_FORMS if env_type == "webshop" else ALLOWED_FORMS  # for reject_reason
         screenshot_requests = 0
         screenshots_delivered = 0
         thinking_tokens = 0
@@ -378,7 +380,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         invalid_actions += 1
                         st.messages.append({"role": "tool", "content": BID_ERROR})
                         st.messages.append({"role": "user", "content": _user_prompt(
-                            obs, reject_reason(reply, tree))})
+                            obs, reject_reason(reply, tree, forms))})
                         if not await self._merge_context(st, previous):
                             break
                         continue
@@ -409,7 +411,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         break  # recovery after empties is rare: stop like a turn limit
                     st.messages.append({"role": "tool", "content": error})
                     st.messages.append({"role": "user", "content": _user_prompt(
-                        obs, reject_reason(reply, tree) if error == BID_ERROR else error)})
+                        obs, reject_reason(reply, tree, forms) if error == BID_ERROR else error)})
                     if not await self._merge_context(st, previous):
                         break
                     continue
