@@ -209,3 +209,27 @@ def test_resolve_history_and_cap_history():
     assert capped[0]["content"] == history_summary("http://a.test", "", "click('12')")
     assert capped[3] == history[3]
     assert "w10" not in capped[0]["content"]
+
+
+def test_flatten_tree_keeps_clickable_generic_bid():
+    pytest.importorskip("browsergym.utils.obs")
+    from tiny_eyes.v2_env_server import bids_of
+    from tiny_eyes.v2_obs import flatten_tree
+
+    def node(i, role, name, bid=None, kids=()):
+        n = {"nodeId": i, "role": {"value": role}, "name": {"value": name}, "childIds": list(kids)}
+        return n | ({"browsergym_id": bid} if bid else {})
+
+    axtree = {"nodes": [node("1", "RootWebArea", "", "1", ["2", "4"]),
+                        node("2", "generic", "", "12", ["3"]),
+                        node("3", "StaticText", "sollicitudin."),
+                        node("4", "link", "Home", "13")]}
+    props = {b: {"visibility": 1.0, "bbox": None, "clickable": True, "set_of_marks": True}
+             for b in ("1", "12", "13")}
+    tree = flatten_tree(axtree, props)
+    assert tree == ("[1] RootWebArea ''\n\t[12] generic, clickable=True\n"
+                    "\t\tStaticText 'sollicitudin.'\n\t[13] link 'Home'")
+    from browsergym.utils.obs import flatten_axtree_to_str
+    assert "[12]" not in flatten_axtree_to_str(axtree)  # the bug: BrowserGym drops it
+    assert {"12", "13"} <= set(bids_of(tree))
+    assert compress_observation(tree, props).text.count("[12]") == 1

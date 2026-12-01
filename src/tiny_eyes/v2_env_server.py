@@ -160,8 +160,9 @@ def observe_page(page, goal: str) -> dict:
     from browsergym.core.observation import (MarkingError, _post_extract, _pre_extract,
                                              extract_dom_extra_properties, extract_dom_snapshot,
                                              extract_focused_element_bid, extract_merged_axtree)
-    from browsergym.utils.obs import flatten_axtree_to_str
     from playwright.sync_api import Error as PlaywrightError
+
+    from tiny_eyes.v2_obs import flatten_tree
 
     try:
         for attempt in reversed(range(3)):
@@ -179,7 +180,7 @@ def observe_page(page, goal: str) -> dict:
                 time.sleep(0.5)
     finally:
         _post_extract(page)
-    tree = flatten_axtree_to_str(axtree)
+    tree = flatten_tree(axtree, props)
     return {"goal": goal, "url": page.url, "axtree": tree, "bids": bids_of(tree),
             "focused_bid": str(focused) if focused else None, "props": props,
             "title": page.title()}

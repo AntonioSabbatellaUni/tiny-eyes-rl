@@ -70,12 +70,11 @@ class BrowserSession:
         self._obs, _ = self.env.reset(seed=0)
 
     def observe(self) -> Observation:
-        from browsergym.utils.obs import flatten_axtree_to_str
-
-        from tiny_eyes.v2_obs import compress_observation
+        from tiny_eyes.v2_obs import compress_observation, flatten_tree
 
         # Same 3000-token compression as the training env pool (a full Wikipedia tree is ~100k chars).
-        tree = compress_observation(flatten_axtree_to_str(self._obs["axtree_object"]),
+        tree = compress_observation(flatten_tree(self._obs["axtree_object"],
+                                                 self._obs.get("extra_element_properties")),
                                     self._obs.get("extra_element_properties"),
                                     self._obs.get("focused_element_bid")).text
         return Observation(url=self._obs["url"], title=self._title(), tree=tree,
