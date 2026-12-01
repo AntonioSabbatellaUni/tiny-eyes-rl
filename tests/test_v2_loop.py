@@ -657,3 +657,25 @@ def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
     monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(blocker / "sub"))
     out3, _, _ = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"])
     assert out3.reward_score == out.reward_score
+
+
+def test_sampled_trajectory_screenshots_are_logging_only(loop_mod, monkeypatch, tmp_path):
+    import json
+    import os
+
+    replies = ["click('13')", "get_screenshot()", "click('12')"]
+    runs = {}
+    for frac in ("0", "1"):
+        monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(tmp_path / frac))
+        monkeypatch.setenv("TINY_EYES_V2_TRAJ_SCREENSHOTS", frac)
+        runs[frac] = _run(loop_mod, monkeypatch, replies)
+        rec = json.loads((tmp_path / frac / f"traj_{os.getpid()}.jsonl").read_text())
+        runs[frac] += (rec,)
+    (off, _, env_off, rec_off), (on, _, _, rec_on) = runs["0"], runs["1"]
+    assert rec_off["screenshots"] == [] and len(env_off.screenshots) == 1  # only the policy's own request
+    assert [s["turn"] for s in rec_on["screenshots"]] == [0, 1]  # reset + after the executed click('13')
+    assert Image.open(io.BytesIO(base64.b64decode(rec_on["screenshots"][0]["webp_b64"]))).format == "WEBP"
+    assert on.prompt_ids == off.prompt_ids and on.response_ids == off.response_ids
+    assert on.response_mask == off.response_mask and len(on.multi_modal_data["images"]) == 1
+    for k in ("screenshot_requests", "screenshots_delivered"):
+        assert on.extra_fields[k] == off.extra_fields[k] == 1
