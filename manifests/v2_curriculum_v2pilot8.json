@@ -77,6 +77,7 @@
    "weight": 0.056246,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.74"
   },
   {
@@ -108,6 +109,7 @@
    "weight": 0.076334,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -199,6 +201,7 @@
    "weight": 0.05725,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.75"
   },
   {
@@ -230,6 +233,7 @@
    "weight": 0.053434,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.70"
   },
   {
@@ -276,6 +280,7 @@
    "weight": 0.0458,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.60"
   },
   {
@@ -292,6 +297,7 @@
    "weight": 0.042938,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.56"
   },
   {
@@ -308,6 +314,7 @@
    "weight": 0.007633,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.00"
   },
   {
@@ -399,6 +406,7 @@
    "weight": 0.059371,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.78"
   },
   {
@@ -430,6 +438,7 @@
    "weight": 0.030533,
    "status": "train",
    "reason": "2 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.40"
   },
   {
@@ -461,6 +470,7 @@
    "weight": 0.070462,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.045455,
    "rollout_signal": "mixed 0.92"
   },
   {
@@ -477,6 +487,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -493,6 +504,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -509,6 +521,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -525,6 +538,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -541,6 +555,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "unseen"
   },
   {
@@ -557,6 +572,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -573,6 +589,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -589,6 +606,7 @@
    "weight": 0.021536,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00 perfect"
   },
   {
@@ -605,6 +623,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -621,6 +640,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -637,6 +657,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "unseen"
   },
   {
@@ -653,6 +674,7 @@
    "weight": 0.008076,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.75"
   },
   {
@@ -669,6 +691,7 @@
    "weight": 0.007179,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.67"
   },
   {
@@ -685,6 +708,7 @@
    "weight": 0.007179,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.67"
   },
   {
@@ -701,6 +725,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -717,6 +742,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -733,6 +759,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -749,6 +776,7 @@
    "weight": 0.021536,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00 perfect"
   },
   {
@@ -765,6 +793,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -781,6 +810,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -797,6 +827,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -813,6 +844,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.50"
   },
   {
@@ -829,6 +861,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -860,6 +893,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "unseen"
   },
   {
@@ -876,6 +910,7 @@
    "weight": 0.008076,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.75"
   },
   {
@@ -892,6 +927,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "unseen"
   },
   {
@@ -908,6 +944,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -939,6 +976,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -955,6 +993,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -971,6 +1010,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "unseen"
   },
   {
@@ -987,6 +1027,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1003,6 +1044,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1019,6 +1061,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1035,6 +1078,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1051,6 +1095,7 @@
    "weight": 0.021536,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00 perfect"
   },
   {
@@ -1067,6 +1112,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.50"
   },
   {
@@ -1083,6 +1129,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1099,6 +1146,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1115,6 +1163,7 @@
    "weight": 0.001077,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.00"
   },
   {
@@ -1131,6 +1180,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 0.50"
   },
   {
@@ -1147,6 +1197,7 @@
    "weight": 0.021536,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00 perfect"
   },
   {
@@ -1178,6 +1229,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1194,6 +1246,7 @@
    "weight": 0.021536,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00 perfect"
   },
   {
@@ -1210,6 +1263,7 @@
    "weight": 0.005384,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "unseen"
   },
   {
@@ -1241,6 +1295,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1257,6 +1312,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1273,6 +1329,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   },
   {
@@ -1289,6 +1346,7 @@
    "weight": 0.010768,
    "status": "train",
    "reason": "1 mixed group(s)",
+   "base_weight": 0.010417,
    "rollout_signal": "mixed 1.00"
   }
  ],

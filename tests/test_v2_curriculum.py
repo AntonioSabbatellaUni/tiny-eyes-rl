@@ -198,3 +198,5 @@ def test_reweight_from_training_rollouts_keeps_mix_and_floors_constant_tasks():
     assert out["w1"]["rollout_signal"] == "mixed 1.00 perfect" and out["w2"]["rollout_signal"] == "unseen"
     assert abs(out["w1"]["weight"] - 0.4) < 1e-6 and abs(out["w2"]["weight"] - 0.1) < 1e-6  # 1*2 : 0.5
     assert out["d"]["weight"] == 0.0 and m["tasks"][0]["weight"] == 0.25  # input untouched
+    again = {t["task"]: t for t in cur.reweight(cur.reweight(m, rows), rows)["tasks"]}
+    assert all(abs(again[k]["weight"] - out[k]["weight"]) < 1e-6 for k in out)  # passes do not compound

@@ -198,7 +198,8 @@ def reweight(manifest: Mapping, rows: Iterable[Mapping], *, unseen: float = 0.5,
     Groups are (source, global step, seed) per task with split == "train" (`_src` names the run). A seen task's weight is scaled by its share of mixed
     groups (the ones GRPO learns from), at least `floor` so it can re-enter; a WebShop goal with a perfect
     purchase (reward >= 0.999) gets x`perfect` on top; an unseen task gets x`unseen`. Each env is then
-    renormalised to its share, so the mix holds."""
+    renormalised to its share, so the mix holds. Scaling starts from `base_weight` (the weight before the
+    first reweight, stored on output), so repeated passes do not compound."""
     groups: dict[str, dict] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         if r.get("split") == "train":
@@ -207,6 +208,7 @@ def reweight(manifest: Mapping, rows: Iterable[Mapping], *, unseen: float = 0.5,
     for t in out["tasks"]:
         if t["status"] != "train":
             continue
+        t["weight"] = t.setdefault("base_weight", t["weight"])
         gs = list(groups.get(t["task"], {}).values())
         if not gs:
             t["weight"], t["rollout_signal"] = t["weight"] * unseen, "unseen"
@@ -218,6 +220,6 @@ def reweight(manifest: Mapping, rows: Iterable[Mapping], *, unseen: float = 0.5,
     for env, share in out["achieved_mix"].items():
         train = [t for t in out["tasks"] if t["env"] == env and t["status"] == "train"]
         total = sum(t["weight"] for t in train)
-        for t in train:
+        for t in train if total else []:
             t["weight"] = round(share * t["weight"] / total, 6)
     return out

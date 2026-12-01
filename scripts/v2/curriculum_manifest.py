@@ -46,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.reweight:
         base = json.loads(Path(args.reweight).read_text())
         rows = [{**r, "_src": str(Path(f).parent)} for f in args.trajectories for r in cur.load_episodes(Path(f))]
+        if not rows:
+            raise SystemExit("--reweight needs non-empty --trajectories")
         manifest = cur.reweight(base, rows)
         manifest.update(name=f"v2_curriculum_{args.run}", run=args.run, created=args.created,
                         reweighted_from=base["name"])
