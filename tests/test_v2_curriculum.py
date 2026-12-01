@@ -188,10 +188,12 @@ def test_reweight_from_training_rollouts_keeps_mix_and_floors_constant_tasks():
         {"env": "miniwob", "task": "d", "status": "dropped_no_variance", "weight": 0.0}]}
     rows = [{"task": "a", "seed": 1, "split": "train", "reward": r} for r in (0, 1)]
     rows += [{"task": "b", "seed": 1, "split": "train", "reward": 0}] * 2
+    rows += [{"task": "b", "seed": 1, "split": "train", "reward": 1, "min_global_steps": 3}] * 2  # other step: own group
+    rows += [{"task": "b", "seed": 1, "split": "train", "reward": 1, "_src": "run2"}] * 2  # other run: own group
     rows += [{"task": "w1", "seed": 1, "split": "train", "reward": r} for r in (0.2, 1.0)]
     rows += [{"task": "b", "seed": 2, "split": "validation", "reward": r} for r in (0, 1)]  # ignored
     out = {t["task"]: t for t in cur.reweight(m, rows)["tasks"]}
-    assert out["a"]["rollout_signal"] == "mixed 1.00" and out["b"]["rollout_signal"] == "mixed 0.00"
+    assert out["a"]["rollout_signal"] == "mixed 1.00" and out["b"]["rollout_signal"] == "mixed 0.00"  # 3 constant groups, none merged
     assert abs(out["a"]["weight"] - 0.5 * 1 / 1.1) < 1e-6 and abs(out["b"]["weight"] - 0.5 * 0.1 / 1.1) < 1e-6  # 1 : floor
     assert out["w1"]["rollout_signal"] == "mixed 1.00 perfect" and out["w2"]["rollout_signal"] == "unseen"
     assert abs(out["w1"]["weight"] - 0.4) < 1e-6 and abs(out["w2"]["weight"] - 0.1) < 1e-6  # 1*2 : 0.5

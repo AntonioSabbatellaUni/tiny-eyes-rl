@@ -195,14 +195,14 @@ def reweight(manifest: Mapping, rows: Iterable[Mapping], *, unseen: float = 0.5,
              floor: float = 0.1) -> dict:
     """Reweight a manifest's train tasks from training rollouts (task, seed, split, env_type, reward).
 
-    Groups are (task, seed) with split == "train". A seen task's weight is scaled by its share of mixed
+    Groups are (source, global step, seed) per task with split == "train" (`_src` names the run). A seen task's weight is scaled by its share of mixed
     groups (the ones GRPO learns from), at least `floor` so it can re-enter; a WebShop goal with a perfect
     purchase (reward >= 0.999) gets x`perfect` on top; an unseen task gets x`unseen`. Each env is then
     renormalised to its share, so the mix holds."""
     groups: dict[str, dict] = defaultdict(lambda: defaultdict(list))
     for r in rows:
         if r.get("split") == "train":
-            groups[r["task"]][r["seed"]].append(float(r.get("reward", 0) or 0))
+            groups[r["task"]][(r.get("_src"), r.get("min_global_steps"), r["seed"])].append(float(r.get("reward", 0) or 0))
     out = json.loads(json.dumps(manifest))
     for t in out["tasks"]:
         if t["status"] != "train":

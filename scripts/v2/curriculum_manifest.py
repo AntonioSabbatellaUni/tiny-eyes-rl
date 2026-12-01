@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.reweight:
         base = json.loads(Path(args.reweight).read_text())
-        rows = [r for f in args.trajectories for r in cur.load_episodes(Path(f))]
+        rows = [{**r, "_src": str(Path(f).parent)} for f in args.trajectories for r in cur.load_episodes(Path(f))]
         manifest = cur.reweight(base, rows)
         manifest.update(name=f"v2_curriculum_{args.run}", run=args.run, created=args.created,
                         reweighted_from=base["name"])
