@@ -29,9 +29,14 @@ _OBSERVATION = re.compile(
 )
 _ACTION = re.compile(
     r"(?:click|dblclick|clear|focus|hover)\('([A-Za-z0-9_-]+)'\)"
-    r"|fill\('([A-Za-z0-9_-]+)',\s*'[^'\n]*'\)"
     r"|press\('([A-Za-z0-9_-]+)',\s*'[^'\n]+'\)"
     r"|select_option\('([A-Za-z0-9_-]+)',\s*'[^'\n]+'\)"
+)
+
+# fill text: 'women\'s', "women's", or a bare 'women's'. A bare apostrophe may not open or close
+# a call (no "('" or "')", "',", "';"), so fill('1', 'a'); click('2') still fails to match.
+_FILL = re.compile(
+    r"fill\('([A-Za-z0-9_-]+)',\s*(?:'((?:[^'\\\n]|\\'|(?<!\()'(?![,);]))*)'|\"([^\"\\\n]*)\")\)"
 )
 
 
@@ -67,10 +72,16 @@ def parse_reply(reply: str, tree: str) -> str | None:
         if observation["tool"] == "find_text":
             return candidate
         return candidate if observation["bid"] in tree_bids(tree) else None
-    match = _ACTION.fullmatch(candidate)
-    if not match:
-        return None
-    bid = next((group for group in match.groups() if group), None)
+    fill = _FILL.fullmatch(candidate)
+    if fill:  # re-emit as valid Python: the bare form 'women's' is not
+        bid, single, double = fill.groups()
+        text = double if double is not None else single.replace("\\'", "'")
+        candidate = f"fill('{bid}', {text!r})"
+    else:
+        match = _ACTION.fullmatch(candidate)
+        if not match:
+            return None
+        bid = next((group for group in match.groups() if group), None)
     return candidate if bid in tree_bids(tree) else None
 
 
