@@ -38,7 +38,7 @@ case "$cmd" in
     box_ssh=(-o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15
              -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$SSH_KEY" -p "$SSH_PORT")
     cmd_ssh=(ssh -f -N "${box_ssh[@]}" -o ExitOnForwardFailure=yes
-             -o ServerAliveInterval=5 -o TCPKeepAlive=yes -o ServerAliveCountMax=3
+             -o ServerAliveInterval=5 -o TCPKeepAlive=yes -o ServerAliveCountMax=6
              -R "127.0.0.1:${ENV_PORT}:127.0.0.1:${ENV_PORT}"
              -L "127.0.0.1:${VLLM_FWD}:127.0.0.1:${VLLM_BOX}"
              "root@${HOST}")

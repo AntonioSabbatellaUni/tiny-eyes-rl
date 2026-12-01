@@ -229,7 +229,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         request_id = uuid4().hex
         t_start = time.time()
         env = await open_env()
-        # Logging only: seconds waiting on env requests and on generation, total and per action turn.
+        # Logging only: seconds waiting on env requests and on generation. turn_times has one [gen, env]
+        # entry per env action request (locally rejected replies fold into the next one), so it can be
+        # shorter than num_turns; screenshots and the final stop count only in env_s.
         timing = {"env": 0.0, "gen": 0.0, "turn_env": 0.0, "turn_gen": 0.0}
         turn_times: list[list[float]] = []
 

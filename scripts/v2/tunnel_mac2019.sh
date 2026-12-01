@@ -45,13 +45,13 @@ case "$cmd" in
       echo "tunnel already up"
     else
       ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=5 -o TCPKeepAlive=yes \
-        -o ServerAliveCountMax=3 -L "$ENV_PORT:127.0.0.1:$ENV_PORT" \
+        -o ServerAliveCountMax=6 -L "$ENV_PORT:127.0.0.1:$ENV_PORT" \
         -L "$WEB_PORT:127.0.0.1:$WEB_REMOTE" "$MAC"
       echo "tunnel up: 127.0.0.1:$ENV_PORT -> $MAC tey-env-server, 127.0.0.1:$WEB_PORT -> $MAC tey-webshop-server:$WEB_REMOTE"
     fi
     if ! pgrep -f "$SYNTH_MARK" >/dev/null 2>&1; then
       ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=5 -o TCPKeepAlive=yes \
-        -o ServerAliveCountMax=3 -L "$SYNTH_PORT:127.0.0.1:$SYNTH_REMOTE" "$MAC"
+        -o ServerAliveCountMax=6 -L "$SYNTH_PORT:127.0.0.1:$SYNTH_REMOTE" "$MAC"
       echo "synthetic tunnel up: 127.0.0.1:$SYNTH_PORT -> $MAC tey-webshop-synth:$SYNTH_REMOTE"
     fi
     health

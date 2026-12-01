@@ -643,6 +643,21 @@ def test_loop_runs_end_to_end_against_the_real_env_pool(loop_mod, monkeypatch):
     assert browser.slots == {}  # the lease was released at the end of the episode
 
 
+def test_start_jitter_sleeps_once_before_the_first_attempt(loop_mod, monkeypatch):
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr(loop_mod, "_sleep", fake_sleep)
+    monkeypatch.setattr(loop_mod, "START_JITTER_S", 0.0)
+    _run(loop_mod, monkeypatch, ["click('12')"])
+    assert slept == []  # 0 = off
+    monkeypatch.setattr(loop_mod, "START_JITTER_S", 8.0)
+    _run(loop_mod, monkeypatch, ["click('12')"])
+    assert len(slept) == 1 and 0 <= slept[0] <= 8.0
+
+
 def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
     import json
     import os
