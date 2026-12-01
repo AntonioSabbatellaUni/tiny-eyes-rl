@@ -1,5 +1,8 @@
+import ast
+
 from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, SYSTEM, parse_reply,
                                  select_action, user_message)
+from tiny_eyes.v2_rollouts import webshop_request
 
 
 TREE = "RootWebArea\n\t[12] button 'Submit'\n\t[13] textbox ''"
@@ -28,6 +31,19 @@ def test_parse_one_native_action_and_special_tools():
     assert parse_reply("fill('13', 'Ada')", TREE) == "fill('13', 'Ada')"
     assert parse_reply("get_screenshot()", TREE) == "get_screenshot()"
     assert parse_reply("done()", TREE) == "done()"
+
+
+def test_fill_text_with_apostrophe_is_normalised_to_valid_python():
+    els = {"13": {"role": "searchbox", "target": "/search"}}
+    for reply in ("fill('13', 'women's sweaters')", "fill('13', \"women's sweaters\")",
+                  "fill('13', 'women\\'s sweaters')"):
+        action = parse_reply(reply, TREE)
+        assert action == 'fill(\'13\', "women\'s sweaters")'
+        assert ast.literal_eval(action[action.index(",") + 1:-1].strip()) == "women's sweaters"
+        assert webshop_request(action, els)["search"] == "women's sweaters"
+    assert webshop_request('fill(\'13\', "\\x")', els) is None  # bad escape: refused, no crash
+    for reply in ("fill('13', 'a'); click('12')", "fill('13','a') click('12')"):
+        assert parse_reply(reply, TREE) is None
 
 
 def test_reject_stale_unknown_malformed_and_multiaction_replies():

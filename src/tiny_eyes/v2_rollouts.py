@@ -19,7 +19,7 @@ import urllib.parse
 import html
 from html.parser import HTMLParser
 
-_CALL = re.compile(r"(\w+)\('([^']*)'(?:,\s*'([^']*)')?\)")
+_CALL = re.compile(r"(\w+)\('([^']*)'(?:,\s*('(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"))?\)")
 # The quoted answer, with or without parentheses: send_msg_to_user('6') and send_msg_to_user "6"
 # (the 0.8B model writes the second form; the answer text is taken as written, no other change).
 _FINAL = re.compile(r"\s*send_msg_to_user\s*\(?\s*(['\"])(.*)\1\s*\)?\s*")
@@ -149,7 +149,10 @@ def webshop_request(action: str, elements: dict[str, dict]) -> dict | None:
     m = _CALL.fullmatch(action.strip())
     if not m:
         return None
-    verb, bid, arg = m.group(1), m.group(2), m.group(3)
+    try:  # quoted text may hold an escape Python rejects (fill('1', "\\x")): not an action
+        verb, bid, arg = m.group(1), m.group(2), m.group(3) and ast.literal_eval(m.group(3))
+    except (ValueError, SyntaxError):
+        return None
     el = elements.get(bid)
     if el is None:
         return None
