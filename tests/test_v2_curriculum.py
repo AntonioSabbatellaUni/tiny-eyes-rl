@@ -177,3 +177,22 @@ def test_max_success_never_drops_webshop_goals():
     m = build_manifest(screen(eps), run="t", created="2026-11-28", trainable=("miniwob", "webshop"), max_success=0.9)
     row = next(t for t in m["tasks"] if t["env"] == "webshop")
     assert row["status"] == "train"  # bought 8/8 but graded rewards differ: still GRPO signal
+
+
+def test_reweight_from_training_rollouts_keeps_mix_and_floors_constant_tasks():
+    m = {"achieved_mix": {"miniwob": 0.5, "webshop": 0.5, "webarena": 0.0}, "tasks": [
+        {"env": "miniwob", "task": "a", "status": "train", "weight": 0.25},
+        {"env": "miniwob", "task": "b", "status": "train", "weight": 0.25},
+        {"env": "webshop", "task": "w1", "status": "train", "weight": 0.25},
+        {"env": "webshop", "task": "w2", "status": "train", "weight": 0.25},
+        {"env": "miniwob", "task": "d", "status": "dropped_no_variance", "weight": 0.0}]}
+    rows = [{"task": "a", "seed": 1, "split": "train", "reward": r} for r in (0, 1)]
+    rows += [{"task": "b", "seed": 1, "split": "train", "reward": 0}] * 2
+    rows += [{"task": "w1", "seed": 1, "split": "train", "reward": r} for r in (0.2, 1.0)]
+    rows += [{"task": "b", "seed": 2, "split": "validation", "reward": r} for r in (0, 1)]  # ignored
+    out = {t["task"]: t for t in cur.reweight(m, rows)["tasks"]}
+    assert out["a"]["rollout_signal"] == "mixed 1.00" and out["b"]["rollout_signal"] == "mixed 0.00"
+    assert abs(out["a"]["weight"] - 0.5 * 1 / 1.1) < 1e-6 and abs(out["b"]["weight"] - 0.5 * 0.1 / 1.1) < 1e-6  # 1 : floor
+    assert out["w1"]["rollout_signal"] == "mixed 1.00 perfect" and out["w2"]["rollout_signal"] == "unseen"
+    assert abs(out["w1"]["weight"] - 0.4) < 1e-6 and abs(out["w2"]["weight"] - 0.1) < 1e-6  # 1*2 : 0.5
+    assert out["d"]["weight"] == 0.0 and m["tasks"][0]["weight"] == 0.25  # input untouched
