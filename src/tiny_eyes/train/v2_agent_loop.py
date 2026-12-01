@@ -494,6 +494,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                           float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions
                           + float(os.getenv("TINY_EYES_V2_EMPTY_PENALTY", "0")) * (empty_replies > 0)
                           ) if split == "train" else 0.0
+            # TINY_EYES_V2_PERFECT_BONUS (default 0): train-only bonus for a perfect WebShop purchase
+            # (native >= 0.999), so groups with one exact-options buy get a stronger signal.
+            if split == "train" and env_type == "webshop" and native_reward >= 0.999:
+                penalty -= float(os.getenv("TINY_EYES_V2_PERFECT_BONUS", "0"))
             reward = native_reward - penalty
             n = len(st.response_mask)
             if n > self.response_length:  # cannot happen: overflow is reverted in _merge_context

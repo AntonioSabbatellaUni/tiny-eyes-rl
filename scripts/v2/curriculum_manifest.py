@@ -7,6 +7,9 @@
       --candidates manifests/v2_miniwob_tasks.proposed.json \
       --out manifests/v2_curriculum_RUN.json --report results/v2/RUN/screen/curriculum.md
 
+Or reweight an existing manifest from training rollouts (weight scaled by the share of mixed groups):
+  python scripts/v2/curriculum_manifest.py --run RUN --reweight OLD.json --trajectories EP.jsonl ... --out NEW.json
+
 Writes the manifest (read by scripts/v2/make_dataset.py --curriculum) and a markdown report. Missing
 inputs are allowed: their environment is reported as unscreened, never assumed to be trainable.
 """
@@ -37,7 +40,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--min-mixed", type=int, default=1)
     ap.add_argument("--max-success", type=float, default=1.0, help="drop tasks with screen success >= X")
     ap.add_argument("--mix", default="", help="target mixture, e.g. miniwob=0.5,webshop=0.35,webarena=0.15")
+    ap.add_argument("--reweight", help="existing manifest to reweight from --trajectories (skips screening)")
+    ap.add_argument("--trajectories", nargs="*", default=[], help="training trajectory jsonl files")
     args = ap.parse_args(argv)
+    if args.reweight:
+        base = json.loads(Path(args.reweight).read_text())
+        rows = [{**r, "_src": str(Path(f).parent)} for f in args.trajectories for r in cur.load_episodes(Path(f))]
+        if not rows:
+            raise SystemExit("--reweight needs non-empty --trajectories")
+        manifest = cur.reweight(base, rows)
+        manifest.update(name=f"v2_curriculum_{args.run}", run=args.run, created=args.created,
+                        reweighted_from=base["name"])
+        Path(args.out).write_text(json.dumps(manifest, indent=1) + "\n")
+        print(f"wrote {args.out}: {len(rows)} rollouts")
+        return 0
 
     episodes: dict[str, list[dict]] = {}
     if args.miniwob:

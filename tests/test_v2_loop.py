@@ -200,7 +200,7 @@ class ScriptedEnv:
 
 
 def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
-         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128, split="train"):
+         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128, split="train", env_type=None):
     env = ScriptedEnv()
 
     async def fake_open_env(**kwargs):
@@ -213,14 +213,16 @@ def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
                                         screenshot_policy=policy, task="browsergym/miniwob.click-button")
     server = ScriptedServer(replies)
     loop.server_manager = server
-    return _drive(loop, split), server, env
+    return _drive(loop, split, env_type), server, env
 
 
-def _drive(loop, split="train"):
+def _drive(loop, split="train", env_type=None):
     import asyncio
 
-    return asyncio.run(loop.run({}, extra_info={"task": "browsergym/miniwob.click-button",
-                                                "seed": 42, "split": split}))
+    extra = {"task": "browsergym/miniwob.click-button", "seed": 42, "split": split}
+    if env_type:
+        extra["env_type"] = env_type
+    return asyncio.run(loop.run({}, extra_info=extra))
 
 
 def _trained(out):
@@ -375,6 +377,18 @@ def test_empty_reply_penalty_is_charged_once_per_train_episode(loop_mod, monkeyp
     assert abs(out.reward_score - 0.8) < 1e-9  # 4 * 0.05 + 0.05 = 0.25, capped at 0.2
     out, _, _ = _run(loop_mod, monkeypatch, [""] + ["click('12')"], split="validation")
     assert out.reward_score == 1.0
+
+
+def test_perfect_webshop_bonus_shapes_train_reward_only(loop_mod, monkeypatch):
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('12')"], env_type="webshop")
+    assert out.reward_score == 1.0  # default 0: unchanged
+    monkeypatch.setenv("TINY_EYES_V2_PERFECT_BONUS", "0.5")
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('12')"], env_type="webshop")
+    assert out.extra_fields["native_reward"] == 1.0 and abs(out.reward_score - 1.5) < 1e-9
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('12')"])
+    assert out.reward_score == 1.0  # miniwob: no bonus
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('12')"], env_type="webshop", split="validation")
+    assert out.reward_score == 1.0  # eval never shaped
 
 
 def test_empty_streak_stops_the_episode_like_a_turn_limit(loop_mod, monkeypatch):

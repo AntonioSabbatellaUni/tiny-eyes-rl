@@ -189,3 +189,37 @@ def miniwob_candidates(manifest: Mapping) -> list[str]:
     names += [e.get("task_id") or f"browsergym/miniwob.{e['family']}"
               for e in manifest.get("pending_v3_rescreen", [])]
     return sorted({n for n in names if n not in test})
+
+
+def reweight(manifest: Mapping, rows: Iterable[Mapping], *, unseen: float = 0.5, perfect: float = 2.0,
+             floor: float = 0.1) -> dict:
+    """Reweight a manifest's train tasks from training rollouts (task, seed, split, env_type, reward).
+
+    Groups are (source, global step, seed) per task with split == "train" (`_src` names the run). A seen task's weight is scaled by its share of mixed
+    groups (the ones GRPO learns from), at least `floor` so it can re-enter; a WebShop goal with a perfect
+    purchase (reward >= 0.999) gets x`perfect` on top; an unseen task gets x`unseen`. Each env is then
+    renormalised to its share, so the mix holds. Scaling starts from `base_weight` (the weight before the
+    first reweight, stored on output), so repeated passes do not compound."""
+    groups: dict[str, dict] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if r.get("split") == "train":
+            groups[r["task"]][(r.get("_src"), r.get("min_global_steps"), r["seed"])].append(float(r.get("reward", 0) or 0))
+    out = json.loads(json.dumps(manifest))
+    for t in out["tasks"]:
+        if t["status"] != "train":
+            continue
+        t["weight"] = t.setdefault("base_weight", t["weight"])
+        gs = list(groups.get(t["task"], {}).values())
+        if not gs:
+            t["weight"], t["rollout_signal"] = t["weight"] * unseen, "unseen"
+            continue
+        mixed = sum(len(set(g)) > 1 for g in gs) / len(gs)
+        best = t["env"] == "webshop" and any(r >= 0.999 for g in gs for r in g)
+        t["weight"] = t["weight"] * max(floor, mixed) * (perfect if best else 1.0)
+        t["rollout_signal"] = f"mixed {mixed:.2f}" + (" perfect" if best else "")
+    for env, share in out["achieved_mix"].items():
+        train = [t for t in out["tasks"] if t["env"] == env and t["status"] == "train"]
+        total = sum(t["weight"] for t in train)
+        for t in train if total else []:
+            t["weight"] = round(share * t["weight"] / total, 6)
+    return out
