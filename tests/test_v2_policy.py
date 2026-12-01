@@ -41,6 +41,7 @@ def test_fill_text_with_apostrophe_is_normalised_to_valid_python():
         assert action == 'fill(\'13\', "women\'s sweaters")'
         assert ast.literal_eval(action[action.index(",") + 1:-1].strip()) == "women's sweaters"
         assert webshop_request(action, els)["search"] == "women's sweaters"
+    assert webshop_request('fill(\'13\', "\\x")', els) is None  # bad escape: refused, no crash
     for reply in ("fill('13', 'a'); click('12')", "fill('13','a') click('12')"):
         assert parse_reply(reply, TREE) is None
 
