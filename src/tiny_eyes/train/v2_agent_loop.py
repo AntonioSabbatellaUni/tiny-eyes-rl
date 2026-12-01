@@ -28,6 +28,7 @@ import logging
 import os
 import random
 import time
+import zlib
 from dataclasses import dataclass, field
 from uuid import uuid4
 
@@ -68,6 +69,20 @@ def _decode_png(shot: dict, what: str):
         raise EnvError(f"{what} unavailable: {shot.get('error', 'no image in the reply')}")
     raw = base64.b64decode(shot["png"], validate=True)
     return Image.open(io.BytesIO(raw)).convert("RGB")
+
+
+async def _log_screenshot(env, shots: list[dict], turn: int) -> None:
+    """Logging only: a small WebP of the page into the trajectory record, never into the model context."""
+    try:
+        image = _decode_png((await env.request({"kind": "screenshot"}))[0], "log screenshot")
+        image.thumbnail((640, 640))
+        buf = io.BytesIO()
+        image.save(buf, "WEBP", quality=50)
+        shots.append({"turn": turn, "webp_b64": base64.b64encode(buf.getvalue()).decode()})
+    except (_TransportError, EnvInfraError):
+        raise  # a lost pool or lease goes to run()'s retry/restart, not silently on
+    except Exception as err:  # noqa: BLE001  a missing image must never fail the episode
+        logger.warning("log screenshot skipped: %s", err)
 
 
 def _user_content(obs: dict, image=None, error: str | None = None):
@@ -216,6 +231,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         thinking_tokens = 0
         forced_closes = 0
         decisions = 0
+        # Deterministic per task/seed (all GRPO rollouts of a prompt are sampled together).
+        log_shots = env_type != "webshop" and zlib.crc32(f"{task}:{seed}".encode()) / 2**32 < float(
+            os.getenv("TINY_EYES_V2_TRAJ_SCREENSHOTS", "0"))
+        traj_screenshots: list[dict] = []
         actions: list[dict] = []
         extra: dict = {}
         try:
@@ -227,6 +246,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 first_image = _decode_png(shot_msgs[0], "initial screenshot")
                 screenshot_requests += 1
                 screenshots_delivered += 1
+            if log_shots:
+                await _log_screenshot(env, traj_screenshots, 0)
             st = _Traj(prompt_ids=[], messages=[
                 {"role": "system", "content": _environment_prompt(policy, env_type)},
                 {"role": "user", "content": _user_content(obs, first_image)},
@@ -401,6 +422,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     st.messages.append({"role": "tool", "content": "Action executed."})
                 obs = _observation(msgs)
                 tool_context.clear()
+                if log_shots:
+                    await _log_screenshot(env, traj_screenshots, turn + 1)
                 st.messages.append({"role": "user", "content": _user_prompt(
                     obs, "unsafe_or_invalid" if action_error else None)})
                 if not await self._merge_context(st, previous):
@@ -448,6 +471,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
                 "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, "empty_replies": empty_replies, **thinking,
+                "screenshots": traj_screenshots,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
                 prompt_ids=prompt_out,
