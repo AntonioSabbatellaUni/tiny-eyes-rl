@@ -1,6 +1,7 @@
 """Deterministic AXTree compressor (tiny_eyes.v2_obs): budget, stages, bids, retrieval, history."""
 from __future__ import annotations
 
+import copy
 import re
 
 import pytest
@@ -220,16 +221,21 @@ def test_flatten_tree_keeps_clickable_generic_bid():
         n = {"nodeId": i, "role": {"value": role}, "name": {"value": name}, "childIds": list(kids)}
         return n | ({"browsergym_id": bid} if bid else {})
 
-    axtree = {"nodes": [node("1", "RootWebArea", "", "1", ["2", "4"]),
+    axtree = {"nodes": [node("1", "RootWebArea", "", "1", ["2", "4", "5"]),
                         node("2", "generic", "", "12", ["3"]),
                         node("3", "StaticText", "sollicitudin."),
-                        node("4", "link", "Home", "13")]}
-    props = {b: {"visibility": 1.0, "bbox": None, "clickable": True, "set_of_marks": True}
-             for b in ("1", "12", "13")}
+                        node("4", "link", "Home", "13"),
+                        node("5", "generic", "", "14", ["6"]),  # not clickable: stays dropped
+                        node("6", "StaticText", "plain")]}
+    props = {b: {"visibility": 1.0, "bbox": None, "clickable": b != "14", "set_of_marks": True}
+             for b in ("1", "12", "13", "14")}
+    before = copy.deepcopy(axtree)
     tree = flatten_tree(axtree, props)
+    assert axtree == before  # input untouched
     assert tree == ("[1] RootWebArea ''\n\t[12] generic, clickable=True\n"
-                    "\t\tStaticText 'sollicitudin.'\n\t[13] link 'Home'")
+                    "\t\tStaticText 'sollicitudin.'\n\t[13] link 'Home'\n\tStaticText 'plain'")
     from browsergym.utils.obs import flatten_axtree_to_str
     assert "[12]" not in flatten_axtree_to_str(axtree)  # the bug: BrowserGym drops it
+    assert flatten_tree(axtree, None) == flatten_axtree_to_str(axtree)
     assert {"12", "13"} <= set(bids_of(tree))
     assert compress_observation(tree, props).text.count("[12]") == 1
