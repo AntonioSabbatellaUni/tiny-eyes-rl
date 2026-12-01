@@ -79,6 +79,8 @@ async def _log_screenshot(env, shots: list[dict], turn: int) -> None:
         buf = io.BytesIO()
         image.save(buf, "WEBP", quality=50)
         shots.append({"turn": turn, "webp_b64": base64.b64encode(buf.getvalue()).decode()})
+    except (_TransportError, EnvInfraError):
+        raise  # a lost pool or lease goes to run()'s retry/restart, not silently on
     except Exception as err:  # noqa: BLE001  a missing image must never fail the episode
         logger.warning("log screenshot skipped: %s", err)
 

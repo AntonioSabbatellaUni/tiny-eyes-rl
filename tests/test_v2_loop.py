@@ -679,3 +679,15 @@ def test_sampled_trajectory_screenshots_are_logging_only(loop_mod, monkeypatch, 
     assert on.response_mask == off.response_mask and len(on.multi_modal_data["images"]) == 1
     for k in ("screenshot_requests", "screenshots_delivered"):
         assert on.extra_fields[k] == off.extra_fields[k] == 1
+    real_decode = loop_mod._decode_png  # a broken log screenshot is skipped, never fails the episode
+
+    def flaky(shot, what):
+        if what == "log screenshot":
+            raise ValueError("bad png")
+        return real_decode(shot, what)
+
+    monkeypatch.setattr(loop_mod, "_decode_png", flaky)
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(tmp_path / "flaky"))
+    out, _, _ = _run(loop_mod, monkeypatch, replies)
+    rec = json.loads((tmp_path / "flaky" / f"traj_{os.getpid()}.jsonl").read_text())
+    assert rec["screenshots"] == [] and out.reward_score == on.reward_score
