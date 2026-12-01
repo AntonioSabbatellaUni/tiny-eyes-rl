@@ -39,13 +39,13 @@ from tiny_eyes.v2_demo.episode import EpisodeConfig, run_free_url  # noqa: E402
 from tiny_eyes.v2_demo.generate import HFGenerator, _hf_message  # noqa: E402
 from tiny_eyes.v2_policy import PROMPT_VERSION  # noqa: E402
 
-OBS_VERSION = "v2_demo BrowserGym flatten_axtree (uncompressed; v2_obs.py not in use)"
+OBS_VERSION = "v2_demo v2_obs.flatten_tree (BrowserGym flatten + clickable generics) + compress_observation"
 # Every file that decides what the model sees or how an episode runs. The working tree is shared
 # with other agents, so the run records a hash of these files and a copy of them.
 PIPELINE_FILES = ["src/tiny_eyes/v2_demo/episode.py", "src/tiny_eyes/v2_demo/browser.py",
                   "src/tiny_eyes/v2_demo/generate.py", "src/tiny_eyes/v2_demo/trajectory.py",
                   "src/tiny_eyes/v2_policy.py", "src/tiny_eyes/v2_prompt_variants.py",
-                  "src/tiny_eyes/v2_rollouts.py", "src/tiny_eyes/v2_daytoday.py",
+                  "src/tiny_eyes/v2_rollouts.py", "src/tiny_eyes/v2_daytoday.py", "src/tiny_eyes/v2_obs.py",
                   "scripts/v2/daytoday_bench.py", "manifests/v2_daytoday_tasks.json"]
 
 

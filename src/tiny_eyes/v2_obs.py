@@ -468,14 +468,30 @@ def _drop_group(line: Line, focused: str | None, interactive: frozenset,
     return _GROUP_STRUCT_OR_OFF_TEXT
 
 
+def flatten_tree(axtree: dict, props: dict | None) -> str:
+    """BrowserGym's flatten_axtree_to_str, but clickable `generic` nodes (span/div links, rows,
+    +/- controls) keep their line and BID. BrowserGym drops attribute-less generics before it
+    looks at with_clickable, so we tag those nodes with a `clickable` AX property on a copy;
+    they print as `[bid] generic, clickable=True`. Every other line is unchanged."""
+    from browsergym.utils.obs import flatten_axtree_to_str
+
+    nodes = []
+    for node in axtree["nodes"]:
+        bid = node.get("browsergym_id")
+        if (node.get("role", {}).get("value") == "generic" and bid is not None
+                and (props or {}).get(bid, {}).get("clickable")):
+            node = {**node, "properties": [*node.get("properties", []),
+                                           {"name": "clickable", "value": {"value": True}}]}
+        nodes.append(node)
+    return flatten_axtree_to_str({**axtree, "nodes": nodes})
+
+
 def compress_browsergym_obs(obs: dict, *, budget: int | None = None,
                             count_tokens: Callable[[str], int] | None = None,
                             counter_label: str | None = None) -> Compressed:
     """Convenience for a BrowserGym observation dict (axtree_object, extra_element_properties,
-    focused_element_bid). Flattens with BrowserGym's own function, exactly like the standard output."""
-    from browsergym.utils.obs import flatten_axtree_to_str
-
-    tree = flatten_axtree_to_str(obs["axtree_object"])
+    focused_element_bid). Flattens with flatten_tree (BrowserGym's standard output + clickable generics)."""
+    tree = flatten_tree(obs["axtree_object"], obs.get("extra_element_properties"))
     return compress_observation(tree, obs.get("extra_element_properties"),
                                 obs.get("focused_element_bid"), budget=budget,
                                 count_tokens=count_tokens, counter_label=counter_label)
