@@ -164,10 +164,10 @@ def vllm_env(**extra) -> dict:
                 **extra)
 
 
-def wait_for_models():
+def wait_for_models(ports=PORTS.values()):
     import time
     import urllib.request
-    for port in PORTS.values():
+    for port in ports:
         for _ in range(600):
             try:
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
@@ -187,11 +187,15 @@ if MODE == "model":
     def models():
         import threading
         util = f"{0.85 / len(SPECS):.2f}"
-        for (name, path), port in zip(SPECS.items(), PORTS.values()):
-            subprocess.Popen(["bash", "/root/box_vllm.sh", "serve",
-                              str(with_preprocessor(Path(VOL, path))), name, util],
-                             env=vllm_env(VLLM_HOST="127.0.0.1", PORT=str(port)))
-        threading.Thread(target=route, args=(PORTS, wait_for_models), daemon=True).start()
+
+        def start_models():  # one at a time: vLLM's startup memory check fails if they overlap
+            for (name, path), port in zip(SPECS.items(), PORTS.values()):
+                subprocess.Popen(["bash", "/root/box_vllm.sh", "serve",
+                                  str(with_preprocessor(Path(VOL, path))), name, util],
+                                 env=vllm_env(VLLM_HOST="127.0.0.1", PORT=str(port)))
+                wait_for_models([port])
+
+        threading.Thread(target=route, args=(PORTS, start_models), daemon=True).start()
 elif MODE == "vllm":
     hf_token = ""
     if modal.is_local():
