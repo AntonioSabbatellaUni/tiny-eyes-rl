@@ -41,6 +41,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <option data-url="https://httpbin.org/forms/post" data-goal="order a large pizza with mushroom topping for Ada, then submit the order">httpbin pizza form</option>
 <option data-url="https://quotes.toscrape.com/" data-goal="open the page of the author Albert Einstein">Quotes to Scrape</option>
 <option data-url="https://news.ycombinator.com/" data-goal="open the comments of the first story">Hacker News</option>
+<option data-url="https://it.wikipedia.org/wiki/Pagina_principale" data-goal="search for Alessandro Manzoni and open his page">Wikipedia IT: Manzoni (large pages)</option>
 <option data-url="https://en.wikipedia.org/wiki/Main_Page" data-goal="search for Alan Turing and open his page">Wikipedia (large pages, slow)</option>
 </select></label>
 <label>URL<input name="url" type="url" value="https://it.wikipedia.org/wiki/Pagina_principale" required></label>
@@ -151,7 +152,7 @@ modalstop.onclick=async()=>{
   if(!starting&&!confirm('Stop the Modal app? Running model calls fail; Start brings it back.'))return;
   modalstop.disabled=true;notice.textContent=starting?'Deploying the Modal app…':'Stopping the Modal app…';
   try{const d=await (await fetch(starting?'/api/modal-start':'/api/modal-stop',{method:'POST'})).json();
-    notice.textContent=d.ok?(starting?'Modal app ready: the GPU starts on the first model call (~20 s).':'Modal app stopped: GPU billing has ended.'):'Modal request failed: '+(d.output||d.error)}
+    notice.textContent=d.ok?(starting?'Modal app ready: the GPU starts on the first model call (~7 min to start the models; it stops after 10 idle minutes).':'Modal app stopped: GPU billing has ended.'):'Modal request failed: '+(d.output||d.error)}
   catch(e){notice.textContent='Modal request failed: '+e}
   modalstop.disabled=false;pollGpu();
 };

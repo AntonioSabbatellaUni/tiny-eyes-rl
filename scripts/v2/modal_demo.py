@@ -34,9 +34,9 @@ Warm up the endpoint before running clients with short model-discovery timeouts:
 Export TINY_EYES_MODEL_TOKEN from the token file below.
 
 A deployed app keeps fixed URLs and costs nothing while idle: a container starts on the first
-request (~20 s) and stops after SCALEDOWN idle seconds. `modal app stop -y tiny-eyes-v2-demo`
+request (MODE=model: ~7 min while the vLLM servers start) and stops after SCALEDOWN idle seconds. `modal app stop -y tiny-eyes-v2-demo`
 (or the page button) ends it now; deploy again to bring it back. Env (read at deploy): MODE,
-DEMO_MODELS ("NAME=runs-relative-path,..."), GPU (A10G for model; T4 for all), SCALEDOWN (60). The model endpoints need the bearer token from
+DEMO_MODELS ("NAME=runs-relative-path,..."), GPU (A10G for model; T4 for all), SCALEDOWN (600 for model, else 60). The model endpoints need the bearer token from
 ~/.config/tiny-eyes/model_server_token (same one as the local server). The MODE=all page has no
 auth: anyone with the URL can start episodes while it runs.
 """
@@ -53,7 +53,7 @@ MODELS = os.environ.get(
     "Base=v2-smoke/hf,v2pilot3-Step-10=weights/hf_v2pilot3_step10",
 )
 GPU = os.environ.get("GPU", {"vllm": "L4", "model": "A10G"}.get(MODE, "T4"))
-SCALEDOWN = int(os.environ.get("SCALEDOWN", "60"))
+SCALEDOWN = int(os.environ.get("SCALEDOWN", "600" if MODE == "model" else "60"))  # demo: 10 idle min
 VLLM_MAX_LEN = os.environ.get("PILOT_VLLM_MAX_LEN", "16384")  # read at deploy time; box_vllm.sh MAX_LEN
 SPECS = dict(item.split("=", 1) for item in MODELS.split(",") if item)
 SETTINGS = {"MODE": MODE, "DEMO_MODELS": MODELS, "GPU": GPU, "SCALEDOWN": str(SCALEDOWN),
