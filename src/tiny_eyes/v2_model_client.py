@@ -134,7 +134,8 @@ class ModelClient:
 
     def _is_vllm(self) -> bool:
         if self._vllm is None:
-            data = self._request("GET", "/v1/models", timeout=10)["data"]
+            # full timeout: the first call may wait for a cold start (e.g. a Modal container)
+            data = self._request("GET", "/v1/models")["data"]
             self._vllm = any(m.get("owned_by") == "vllm" for m in data)
         return self._vllm
 

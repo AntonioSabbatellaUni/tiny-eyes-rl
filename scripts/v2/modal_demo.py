@@ -121,6 +121,8 @@ def route(port_of: dict, upstream_ready):
                     self.reply(r.status, r.read(), r.headers.get("Content-Type"))
             except urllib.error.HTTPError as e:
                 self.reply(e.code, e.read(), e.headers.get("Content-Type"))
+            except urllib.error.URLError as e:  # backend down: answer instead of dropping
+                self.reply(502, json.dumps({"error": str(e.reason)}).encode(), "application/json")
 
         def reply(self, code, data, ctype):
             self.send_response(code)
@@ -164,7 +166,7 @@ def vllm_env(**extra) -> dict:
                 **extra)
 
 
-def wait_for_models(ports=PORTS.values()):
+def wait_for_models(ports=PORTS.values(), proc=None):
     import time
     import urllib.request
     for port in ports:
@@ -173,7 +175,11 @@ def wait_for_models(ports=PORTS.values()):
                 urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2)
                 break
             except OSError:
+                if proc is not None and proc.poll() is not None:
+                    raise RuntimeError(f"model server on :{port} exited with {proc.returncode}")
                 time.sleep(1)
+        else:
+            raise RuntimeError(f"model server on :{port} not healthy after 600 tries")
 
 
 if MODE == "model":
@@ -183,17 +189,22 @@ if MODE == "model":
     @app.function(image=image, gpu=GPU, volumes={VOL: runs, HF_CACHE: hf_cache}, secrets=secrets,
                   scaledown_window=SCALEDOWN, max_containers=1, timeout=3600)
     @modal.concurrent(max_inputs=64)
-    @modal.web_server(8100, startup_timeout=600)
+    @modal.web_server(8100, startup_timeout=1200)  # vLLM servers start one after another
     def models():
         import threading
         util = f"{0.85 / len(SPECS):.2f}"
 
         def start_models():  # one at a time: vLLM's startup memory check fails if they overlap
-            for (name, path), port in zip(SPECS.items(), PORTS.values()):
-                subprocess.Popen(["bash", "/root/box_vllm.sh", "serve",
-                                  str(with_preprocessor(Path(VOL, path))), name, util],
-                                 env=vllm_env(VLLM_HOST="127.0.0.1", PORT=str(port)))
-                wait_for_models([port])
+            try:
+                for (name, path), port in zip(SPECS.items(), PORTS.values()):
+                    proc = subprocess.Popen(["bash", "/root/box_vllm.sh", "serve",
+                                             str(with_preprocessor(Path(VOL, path))), name, util],
+                                            env=vllm_env(VLLM_HOST="127.0.0.1", PORT=str(port)))
+                    wait_for_models([port], proc)
+            except Exception:
+                import traceback
+                traceback.print_exc()
+                os._exit(1)  # fail the container now instead of at Modal's startup timeout
 
         threading.Thread(target=route, args=(PORTS, start_models), daemon=True).start()
 elif MODE == "vllm":
