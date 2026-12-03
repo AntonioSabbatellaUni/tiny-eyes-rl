@@ -14,6 +14,7 @@ def call(name, **params):
 
 
 def test_each_tool_call_converts_to_the_text_action():
+    assert tool_call_to_action(call("click", bid="[12]")) == "click('12')"  # bid copied with brackets
     for name in ("click", "dblclick", "clear", "focus", "hover"):
         assert tool_call_to_action(call(name, bid="12")) == f"{name}('12')"
     assert tool_call_to_action(call("press", bid="13", key="Enter")) == "press('13', 'Enter')"

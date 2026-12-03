@@ -28,7 +28,9 @@ accessibility tree and choose one next action. If the task is finished, reply ex
 # them with the Qwen3.5 chat template) and converts the model's <tool_call> back to the action
 # string, so validation, env, scoring and logs are unchanged. Default "text" is byte-identical.
 TOOLS_MODE = os.environ.get("TINY_EYES_ACTION_FORMAT", "text") == "tools"
-_BID = {"bid": {"type": "string", "description": "BID from the current accessibility tree"}}
+_BID = {"bid": {"type": "string", "description": (
+    "BID of a node in the current accessibility tree: the number inside the square brackets at "
+    "the start of its line, without the brackets (12 for a line starting with [12])")}}
 
 
 def _tool(name: str, description: str, **extra: dict) -> dict:
@@ -80,7 +82,7 @@ def tool_call_to_action(reply: str) -> str | None:
     name, args = match.group(1), dict(_PARAM.findall(match.group(2)))
     if name in {"done", "get_screenshot"}:
         return f"{name}()"
-    bid = args.get("bid", "")
+    bid = args.get("bid", "").strip().strip("[]'\"").strip()  # [12] or '12' -> 12; the tree check stays
     if name == "fill":
         return f"fill('{bid}', {args['text']!r})" if "text" in args else None
     second = {"press": "key", "select_option": "value"}.get(name)
