@@ -26,8 +26,9 @@ from typing import Any
 from tiny_eyes.v2_policy import CHAT_STOP_TOKENS, TOOLS, TOOLS_MODE
 
 TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
-# action segment after the thought; a native XML tool call is longer (see TOOLS_MODE)
-ACTION_TOKENS = int(os.environ.get("PILOT_ACTION_TOKENS", "128" if TOOLS_MODE else "48"))
+# action segment after the thought. A native XML tool call is longer (a fill is ~60 tokens), so
+# tools mode gets at least 128 even when configs/v2/pilot.env sets 48.
+ACTION_TOKENS = max(int(os.environ.get("PILOT_ACTION_TOKENS", "48")), 128 if TOOLS_MODE else 0)
 THINKING_ENV = "PILOT_ENABLE_THINKING"
 
 

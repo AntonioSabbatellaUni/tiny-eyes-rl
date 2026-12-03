@@ -51,6 +51,6 @@ def test_tools_mode_prompt_select_action_and_budget():
             "print(p.PROMPT_VERSION, c.ACTION_TOKENS, 'Allowed' in p.SYSTEM, 'Call exactly one tool' in p.SYSTEM, "
             f"p.select_action({call('fill', bid='13', text=chr(39))!r}, {TREE!r}))")
     env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
-    env.pop("PILOT_ACTION_TOKENS", None)
+    env["PILOT_ACTION_TOKENS"] = "48"  # pilot.env value: tools mode still gets its 128 floor
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "browsergym-bid-v4-tools 128 False True " + repr(("fill('13', \"'\")", []))
