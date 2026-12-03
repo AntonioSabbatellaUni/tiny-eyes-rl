@@ -23,10 +23,11 @@ from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 
-from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
+from tiny_eyes.v2_policy import CHAT_STOP_TOKENS, TOOLS, TOOLS_MODE
 
 TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
-ACTION_TOKENS = int(os.environ.get("PILOT_ACTION_TOKENS", "48"))  # action segment after the thought
+# action segment after the thought; a native XML tool call is longer (see TOOLS_MODE)
+ACTION_TOKENS = int(os.environ.get("PILOT_ACTION_TOKENS", "128" if TOOLS_MODE else "48"))
 THINKING_ENV = "PILOT_ENABLE_THINKING"
 
 
@@ -188,6 +189,10 @@ class ModelClient:
         stop = body.pop("stop", None)
         body.pop("enable_thinking")
         body.update(chat_template_kwargs={"enable_thinking": True}, skip_special_tokens=False)
+        if TOOLS_MODE:  # rendered by the template; "none" keeps the raw <tool_call> in content
+            system = str(body["messages"][0].get("content", ""))
+            body.update(tool_choice="none", tools=[  # no screenshot tool when the prompt offers none
+                t for t in TOOLS if t["function"]["name"] != "get_screenshot" or "get_screenshot" in system])
         think = self._request("POST", "/v1/chat/completions",
                               {**body, "stop": ["</think>"], "include_stop_str_in_output": True})
         text = think["choices"][0]["message"]["content"] or ""
