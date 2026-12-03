@@ -168,3 +168,26 @@ def test_vllm_thinking_drops_an_eos_inside_the_thought(monkeypatch):
     text = ModelClient("http://box", model="m").chat([{"role": "user", "content": "go"}],
                                                      enable_thinking=True).choices[0].text
     assert split_thinking(text, True) == ("hmm", "click('3')")
+
+
+def test_demo_openai_generator_budget_forces_thinking_on_vllm(monkeypatch):
+    """The Modal demo serves checkpoints with vLLM: thinking must not end mid-thought."""
+    seen = []
+    replies = iter([
+        {"choices": [{"message": {"content": "look"}, "finish_reason": "length"}],
+         "usage": {"prompt_tokens": 9, "completion_tokens": 64}},
+        {"choices": [{"message": {"content": "click('3')"}, "finish_reason": "stop"}],
+         "usage": {"prompt_tokens": 80, "completion_tokens": 4}}])
+
+    def fake(self, method, path, body=None, timeout=None):
+        seen.append((self.base_url, self.api_key, body and body["model"]))
+        return {"data": [{"id": "Base", "owned_by": "vllm"}]} if path == "/v1/models" else next(replies)
+
+    monkeypatch.setattr(ModelClient, "_request", fake)
+    generator = OpenAIGenerator("https://x.modal.run/base/v1", "Base", enable_thinking=True,
+                                api_key=TOKEN)
+    text = generator.generate([{"role": "user", "content": "go"}], max_new_tokens=64, seed=1)
+    assert text.endswith("</think>\n\nclick('3')")
+    assert generator.last_forced_close and generator.last_thinking_tokens == 64
+    assert {s[:2] for s in seen} == {("https://x.modal.run/base", TOKEN)}
+    assert [s[2] for s in seen if s[2]] == ["Base", "Base"]
