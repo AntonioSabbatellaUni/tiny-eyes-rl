@@ -31,6 +31,18 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <h1>Tiny Eyes v2 <span style="font-weight:400">/ BrowserGym free-URL agent</span></h1>
 <p class="lead">Accessibility tree and BrowserGym bids; the model sees one screenshot with the first observation, and more only after it asks for one with <code>get_screenshot()</code>.</p>
 <form id="controls">
+<label>Site<select id="preset"><option value="">Custom URL</option>
+<option data-url="https://books.toscrape.com/" data-goal="open the Poetry category and open the cheapest book">Books to Scrape (shop)</option>
+<option data-url="https://www.saucedemo.com/" data-goal="log in as standard_user with password secret_sauce and add the backpack to the cart">Sauce Demo (login + cart)</option>
+<option data-url="https://practicesoftwaretesting.com/" data-goal="search for hammer and add the first result to the cart">Practice Software Testing (shop)</option>
+<option data-url="https://webscraper.io/test-sites/e-commerce/static" data-goal="open Computers, then Laptops, and open the first laptop">Web Scraper test shop</option>
+<option data-url="https://the-internet.herokuapp.com/" data-goal="open Checkboxes and check checkbox 1">The Internet (mini tasks)</option>
+<option data-url="https://demo.playwright.dev/todomvc/" data-goal="add the todo 'buy milk' and mark it as completed">TodoMVC (small, fast)</option>
+<option data-url="https://httpbin.org/forms/post" data-goal="order a large pizza with mushroom topping for Ada, then submit the order">httpbin pizza form</option>
+<option data-url="https://quotes.toscrape.com/" data-goal="open the page of the author Albert Einstein">Quotes to Scrape</option>
+<option data-url="https://news.ycombinator.com/" data-goal="open the comments of the first story">Hacker News</option>
+<option data-url="https://en.wikipedia.org/wiki/Main_Page" data-goal="search for Alan Turing and open his page">Wikipedia (large pages, slow)</option>
+</select></label>
 <label>URL<input name="url" type="url" value="https://it.wikipedia.org/wiki/Pagina_principale" required></label>
 <label>Goal<input name="goal" value="search for Alessandro Manzoni and open his page" required></label>
 <label>Model<select name="model" id="model"></select></label>
@@ -81,6 +93,7 @@ return function update(d){
   }
 }
 }
+document.getElementById('preset').onchange=e=>{const o=e.target.selectedOptions[0];if(o.dataset.url){form.elements.url.value=o.dataset.url;form.elements.goal.value=o.dataset.goal}};
 function details(title,text){const d=node('details');d.append(node('summary',title),node('pre',text));return d}
 form.onsubmit=e=>{
   e.preventDefault();
