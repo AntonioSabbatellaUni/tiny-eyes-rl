@@ -200,8 +200,8 @@ class ScriptedEnv:
 
 
 def _run(loop_mod, monkeypatch, replies, policy="optional", max_screenshots=4,
-         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128, split="train", env_type=None):
-    env = ScriptedEnv()
+         response_length=4096, max_turns=8, enable_thinking=False, max_new_tokens=128, split="train", env_type=None, env=None):
+    env = env or ScriptedEnv()
 
     async def fake_open_env(**kwargs):
         return env
@@ -688,6 +688,7 @@ def test_trajectory_jsonl_has_episode_fields(loop_mod, monkeypatch, tmp_path):
     for k in ("thinking_tokens", "thinking_tokens_per_decision", "forced_close_share"):
         assert rec[k] == out.extra_fields[k]
     assert "click('12')" in rec["text"]
+    assert rec["final_page"] is None  # ScriptedEnv keeps no post-action page
     assert "min_global_steps" in rec and "max_global_steps" in rec  # per-step post-mortems
     assert rec["t_end"] >= rec["t_start"] > 0 and rec["env_s"] >= 0 and rec["gen_s"] >= 0
     assert len(rec["turn_times"]) == 1 and all(g >= 0 and e >= 0 for g, e in rec["turn_times"])  # click(99) is rejected locally
@@ -731,3 +732,19 @@ def test_sampled_trajectory_screenshots_are_logging_only(loop_mod, monkeypatch, 
     out, _, _ = _run(loop_mod, monkeypatch, replies)
     rec = json.loads((tmp_path / "flaky" / f"traj_{os.getpid()}.jsonl").read_text())
     assert rec["screenshots"] == [] and out.reward_score == on.reward_score
+
+
+def test_trajectory_logs_the_page_after_the_ending_action(loop_mod, monkeypatch, tmp_path):
+    import json
+    import os
+
+    class PageEnv(ScriptedEnv):  # like RemoteEnv: .obs holds the page after the last action
+        async def request(self, payload):
+            if payload.get("action") == "click('12')":
+                self.obs = {"url": "https://x/done", "axtree": "[1] heading 'Thanks'"}
+            return await super().request(payload)
+
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(tmp_path))
+    _run(loop_mod, monkeypatch, ["click('12')"], env=PageEnv())
+    rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
+    assert rec["final_page"] == {"url": "https://x/done", "tree": "[1] heading 'Thanks'"}
