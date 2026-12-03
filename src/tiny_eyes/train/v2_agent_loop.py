@@ -252,6 +252,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         env.reset, env.request = _timed_env(env.reset), _timed_env(env.request)
         st: _Traj | None = None
         result: dict | None = None
+        final_page: dict | None = None
         reward = 0.0
         invalid_actions = 0
         empty_replies = 0  # no action text at all (also counted in invalid_actions)
@@ -452,6 +453,12 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if final.get("type") == "result":
                     result = final
                     reward = float(final.get("reward", 0.0))
+                    # The page after the episode-ending action (RemoteEnv keeps it; the model never
+                    # sees it): logged so successful episodes can later teach done() on that page.
+                    page = getattr(env, "obs", None)
+                    if isinstance(page, dict):
+                        final_page = {"url": page.get("url", ""),
+                                      "tree": page.get("axtree", page.get("tree", ""))}
                     break
                 action_error = any(m.get("type") == "action_error" for m in msgs)
                 if action_error:
@@ -514,7 +521,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
                 "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, "empty_replies": empty_replies, **thinking,
-                "screenshots": traj_screenshots,
+                "screenshots": traj_screenshots, "final_page": final_page,
                 "t_start": t_start, "t_end": time.time(), "env_s": round(timing["env"], 2),
                 "gen_s": round(timing["gen"], 2), "turn_times": turn_times,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
