@@ -47,13 +47,26 @@ TOOLS = [
     _tool("done", "The task is finished."),
     _tool("get_screenshot", "Request a real screenshot of the page."),
 ]
+
+
+def tools_wording(text: str) -> str:
+    """The text prompt's wording for native tools: same rules, calls instead of action strings."""
+    for pattern, repl in (
+            (r"The ID 97 in the example call\s+click\('97'\) is illustrative: use", "Use"),
+            (r"replying\s+exactly\s+get_screenshot\(\)", "calling get_screenshot"),
+            (r"([Rr])eply\s+with\s+exactly\s+ONE\s+native\s+BrowserGym\s+BID\s+action",
+             lambda m: ("C" if m.group(1) == "R" else "c") + "all exactly ONE of the provided tools"),
+            (r"Allowed action forms:.*?Never combine actions\.", "Never combine actions."),
+            (r"reply exactly done\(\)\.", "call done.")):
+        text, n = re.subn(pattern, repl, text, flags=re.S)
+    if re.search(r"reply|done\(\)|get_screenshot\(\)|click\(", text):
+        raise RuntimeError("tools prompt still asks for action strings; update tools_wording")
+    return text
+
+
 if TOOLS_MODE:
     PROMPT_VERSION += "-tools"
-    SYSTEM = SYSTEM.replace("""Allowed action forms: click('BID'),
-dblclick('BID'), fill('BID', 'text'), clear('BID'), focus('BID'), hover('BID'),
-press('BID', 'Enter'), select_option('BID', 'value'). Never""", "Call exactly one tool. Never").replace(
-        "reply exactly done().", "call done.")
-    assert "Allowed action forms" not in SYSTEM
+    SYSTEM = tools_wording(SYSTEM)
 
 _TOOL_CALL = re.compile(r"<tool_call>\s*<function=([\w-]+)>(.*?)</function>", re.S)
 _PARAM = re.compile(r"<parameter=(\w+)>\n?(.*?)\n?</parameter>", re.S)

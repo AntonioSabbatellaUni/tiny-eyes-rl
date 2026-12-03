@@ -165,6 +165,8 @@ class ModelClient:
             body["stop"] = list(stop)
         if thinking and self._is_vllm():
             return self._chat_vllm_thinking(body)
+        if TOOLS_MODE:  # only the vLLM thinking path sends the tool schemas
+            raise RuntimeError("TINY_EYES_ACTION_FORMAT=tools needs thinking on and a vLLM server")
         data = self._request("POST", "/v1/chat/completions", body)
         # vLLM (OpenAI schema) has no per-choice generated_tokens: with one choice, usage is exact
         completion_fallback = int((data.get("usage") or {}).get("completion_tokens", 0)) \
