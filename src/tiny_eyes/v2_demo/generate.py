@@ -19,6 +19,7 @@ import os
 import urllib.request
 from typing import Any
 
+from tiny_eyes.v2_model_client import ModelClient, RemoteGenerator
 from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
 
 ACTION_TOKENS = 48
@@ -147,8 +148,20 @@ class OpenAIGenerator:
         # The v2 model server (local or Modal) needs its bearer token; read it from the env.
         self.api_key = api_key or os.environ.get("TINY_EYES_MODEL_TOKEN")
         self.timeout = timeout
+        self.remote: RemoteGenerator | None = None
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
+        if self.enable_thinking:
+            # Thought budget = max_new_tokens, then </think> and a short action: the v2 model server
+            # does it itself, plain vLLM needs ModelClient's two-call budget forcing.
+            if self.remote is None:
+                self.remote = RemoteGenerator(
+                    ModelClient(self.base_url, model=self.model, api_key=self.api_key,
+                                timeout=self.timeout), enable_thinking=True)
+            text = self.remote.generate(messages, max_new_tokens=max_new_tokens, seed=seed)
+            self.last_thinking_tokens = self.remote.last_thinking_tokens
+            self.last_forced_close = self.remote.last_forced_close
+            return text
         body = {
             "model": self.model,
             "messages": [_openai_message(m) for m in messages],
