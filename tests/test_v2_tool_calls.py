@@ -71,6 +71,10 @@ m._request, m._vllm = fake, True
 m.chat([{"role": "system", "content": system_prompt("none")}, {"role": "user", "content": "g"}],
        enable_thinking=True)
 print([(b["tool_choice"], len(b["tools"])) for b in bodies])
+m.tool_names, bodies[:] = {"click", "fill", "done"}, []
+m.chat([{"role": "system", "content": system_prompt("on_demand")}, {"role": "user", "content": "g"}],
+       enable_thinking=True)
+print(sorted(t["function"]["name"] for t in bodies[0]["tools"]))
 m._vllm = False
 try:
     m.chat([{"role": "user", "content": "g"}], enable_thinking=True)
@@ -85,7 +89,8 @@ def test_tools_mode_sends_tools_on_both_vllm_calls_and_refuses_other_paths():
                          text=True, check=True).stdout.splitlines()
     # AXTree-only prompt offers no screenshot: 9 tools on the think and on the continue call
     assert out[0] == "[('none', 9), ('none', 9)]"
-    assert out[1].startswith("guard: TINY_EYES_ACTION_FORMAT=tools needs thinking on")
+    assert out[1] == "['click', 'done', 'fill']"  # WebShop: only the actions it supports
+    assert out[2].startswith("guard: TINY_EYES_ACTION_FORMAT=tools needs thinking on")
 
 
 def test_tools_prompts_never_ask_for_action_strings():

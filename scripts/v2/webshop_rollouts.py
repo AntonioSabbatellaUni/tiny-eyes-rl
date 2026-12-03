@@ -180,6 +180,7 @@ def main() -> None:
         from tiny_eyes.v2_model_client import ModelClient, RemoteSampler, api_key_from_env
 
         client = ModelClient(args.model_url, model=args.model_name, api_key=api_key_from_env())
+        client.tool_names = {"click", "fill", "done"}  # tools mode: the actions WebShop supports
         local = threading.local()  # the sampler keeps per-call stats (last_thinking_tokens)
 
         def get_sampler():
