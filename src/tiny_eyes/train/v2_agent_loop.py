@@ -453,10 +453,11 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if final.get("type") == "result":
                     result = final
                     reward = float(final.get("reward", 0.0))
-                    # The page after the episode-ending action (RemoteEnv keeps it; the model never
-                    # sees it): logged so successful episodes can later teach done() on that page.
+                    # The page after a rewarded episode-ending action (RemoteEnv keeps it; the model
+                    # never sees it), so successful episodes can later teach done() on that page.
+                    # None otherwise: done()/stop endings, zero reward, local transport.
                     page = getattr(env, "obs", None)
-                    if isinstance(page, dict):
+                    if reward > 0 and isinstance(page, dict):
                         final_page = {"url": page.get("url", ""),
                                       "tree": page.get("axtree", page.get("tree", ""))}
                     break
