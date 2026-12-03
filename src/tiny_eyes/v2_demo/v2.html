@@ -21,6 +21,8 @@ button{cursor:pointer;font-weight:650}button[type=submit]{background:var(--accen
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;margin:6px 0}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 img{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:8px}
+#log img{cursor:zoom-in}
+#zoom{padding:0;border:0;background:transparent;max-width:96vw;max-height:96vh}#zoom::backdrop{background:rgba(0,0,0,.75)}#zoom img{display:block;max-width:96vw;max-height:96vh;margin:0;cursor:zoom-out;opacity:1}
 #log.compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .pane{min-width:0;overflow-wrap:anywhere}
 .outcome{font-weight:700;margin-top:6px}
@@ -41,6 +43,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <option data-url="https://httpbin.org/forms/post" data-goal="order a large pizza with mushroom topping for Ada, then submit the order">httpbin pizza form</option>
 <option data-url="https://quotes.toscrape.com/" data-goal="open the page of the author Albert Einstein">Quotes to Scrape</option>
 <option data-url="https://news.ycombinator.com/" data-goal="open the comments of the first story">Hacker News</option>
+<option data-url="https://it.wikipedia.org/wiki/Pagina_principale" data-goal="search for Alessandro Manzoni and open his page">Wikipedia IT: Manzoni (large pages)</option>
 <option data-url="https://en.wikipedia.org/wiki/Main_Page" data-goal="search for Alan Turing and open his page">Wikipedia (large pages, slow)</option>
 </select></label>
 <label>URL<input name="url" type="url" value="https://it.wikipedia.org/wiki/Pagina_principale" required></label>
@@ -55,6 +58,7 @@ footer{color:var(--muted);font-size:12px;margin:18px 0}
 <div id="notice" role="status" aria-live="polite">Ready.</div>
 <details id="modallogs" hidden><summary>Modal logs (last 40 lines, live)</summary><pre id="modallines">…</pre></details>
 <section id="log"></section>
+<dialog id="zoom" aria-label="Screenshot, enlarged"><img alt=""></dialog>
 <footer>Stop takes effect before the next action or model call; a call already running finishes first. Trajectories (JSONL + requested screenshots) are saved under the server's trajectory directory.</footer>
 </main>
 <script>
@@ -94,6 +98,9 @@ return function update(d){
 }
 }
 document.getElementById('preset').onchange=e=>{const o=e.target.selectedOptions[0];if(o.dataset.url){form.elements.url.value=o.dataset.url;form.elements.goal.value=o.dataset.goal}};
+const zoom=document.getElementById('zoom');
+log.addEventListener('click',e=>{if(e.target.tagName!=='IMG')return;const z=zoom.querySelector('img');z.src=e.target.src;z.alt=e.target.alt;zoom.showModal()});
+zoom.onclick=()=>zoom.close();  // click anywhere (or Esc) closes
 function details(title,text){const d=node('details');d.append(node('summary',title),node('pre',text));return d}
 form.onsubmit=e=>{
   e.preventDefault();
@@ -151,7 +158,7 @@ modalstop.onclick=async()=>{
   if(!starting&&!confirm('Stop the Modal app? Running model calls fail; Start brings it back.'))return;
   modalstop.disabled=true;notice.textContent=starting?'Deploying the Modal app…':'Stopping the Modal app…';
   try{const d=await (await fetch(starting?'/api/modal-start':'/api/modal-stop',{method:'POST'})).json();
-    notice.textContent=d.ok?(starting?'Modal app ready: the GPU starts on the first model call (~20 s).':'Modal app stopped: GPU billing has ended.'):'Modal request failed: '+(d.output||d.error)}
+    notice.textContent=d.ok?(starting?'Modal app ready: the GPU starts on the first model call (~7 min to start the models; it stops after 10 idle minutes).':'Modal app stopped: GPU billing has ended.'):'Modal request failed: '+(d.output||d.error)}
   catch(e){notice.textContent='Modal request failed: '+e}
   modalstop.disabled=false;pollGpu();
 };

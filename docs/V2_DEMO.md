@@ -40,7 +40,7 @@ endpoint. Endpoint calls send `TINY_EYES_MODEL_TOKEN` as the bearer token when i
 `modal_demo_up.sh` deploys the endpoints, finds their URLs, starts the page and opens it;
 Ctrl-C stops the page and the Modal app. The manual steps are in `scripts/v2/modal_demo.py`. Upload the
 checkpoints once with `modal run scripts/v2/modal_demo.py::upload`. Idle containers stop after
-5 minutes; when any model is on Modal the page shows **Stop Modal GPUs**, which stops the app
+10 minutes (the first call after that waits ~7 min for vLLM to start); when any model is on Modal the page shows **Stop Modal GPUs**, which stops the app
 at once (`modal app stop -y tiny-eyes-v2-demo`). Deploy again to bring it back.
 With thinking on, the endpoint client budget-forces vLLM itself (think up to the token budget,
 close `</think>`, then up to 48 action tokens), as the benchmark client does.
