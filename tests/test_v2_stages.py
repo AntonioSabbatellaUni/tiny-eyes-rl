@@ -276,3 +276,101 @@ def test_offload_ab_dry_run_adds_a_second_smoke_without_optimizer_offload(tmp_pa
     assert "smoke-nooffload-t-stage --disable-optimizer-offload --token-budget-validated" in out
     # pilot.env turns offload off: the real training job gets the two flags the box script requires
     assert "run_grpo_pilot_box.sh mm t-stage --disable-optimizer-offload --token-budget-validated" in out
+
+
+def test_budget_guard_retries_a_rejected_stop_until_vast_reports_stopped(tmp_path):
+    guard = SCRIPTS.parent / "vast" / "budget_guard.sh"
+    home = tmp_path / "home"
+    (home / ".config/vastai").mkdir(parents=True)
+    (home / ".config/vastai/vast_api_key").write_text("FAKEKEY-do-not-print\n")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    puts = tmp_path / "puts"
+    # curl stub: 1st PUT rejected, later PUTs accepted; listing says running until a PUT was accepted
+    (stubs / "curl").write_text(f'''#!/bin/sh
+n=$(cat "{puts}" 2>/dev/null || echo 0)
+case " $* " in
+  *" PUT "*) n=$((n + 1)); echo $n > "{puts}"
+     [ $n -ge 2 ] && echo '{{"success": true}}' || echo '{{"success": false, "msg": "nope"}}' ;;
+  *) [ $n -ge 2 ] && st=stopped || st=running
+     echo '{{"instances": [{{"id": 7, "actual_status": "'$st'", "dph_total": 1.0}}]}}' ;;
+esac
+''')
+    (stubs / "curl").chmod(0o755)
+    env = {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}", "STOP_EVERY": "0", "STOP_SETTLE": "0",
+           "PILOT_MAX_USD": "4", "HARD_STOP_HOURS": "8",
+           "BUDGET_START_EPOCH": str(int(__import__("time").time()) - 9 * 3600)}
+    out = subprocess.run(["bash", str(guard), "7"], env=env, capture_output=True, text=True,
+                         check=True, timeout=30).stdout
+    assert "not confirmed" in out and out.rstrip().endswith("7 stopped"), out
+    assert puts.read_text().strip() == "2"
+    assert "FAKEKEY" not in out
+
+
+def test_budget_guard_stops_exactly_at_the_cap():
+    guard = SCRIPTS.parent / "vast" / "budget_guard.sh"
+    env = {**os.environ, "BUDGET_GUARD_TEST": "1", "PILOT_MAX_USD": "1", "HARD_STOP_HOURS": "8",
+           "BUDGET_TEST_DPH": "1", "BUDGET_START_EPOCH": str(int(__import__("time").time()) - 3600)}
+    out = subprocess.run(["bash", str(guard), "1"], env=env, capture_output=True, text=True, check=True).stdout
+    assert "spend 1.00 >= 1" in out
+
+
+def test_launcher_cap_check_uses_the_unrounded_estimate():
+    # $0.502 rounds to 0.50 for display, but must still fail a $0.50 cap
+    text = (SCRIPTS / "vast_pilot.sh").read_text()
+    check = next(line for line in text.splitlines() if "exceeds PILOT_MAX_USD" in line)
+    assert "h * r > c" in check and "EST_USD" not in check.split("&& die")[0]
+    rc = subprocess.run(["awk", "-v", "h=1.004", "-v", "r=0.5", "-v", "c=0.50", "BEGIN{exit !(h * r > c)}"]).returncode
+    assert rc == 0
+
+
+def _vast_stub(tmp_path, listings):
+    """curl stub: every PUT accepted; listing reads return `listings` in order (last one repeats).
+    Each entry is a status, '' (empty reply), 'garbage' (not JSON) or 'missing' (not in the list)."""
+    home = tmp_path / "home"
+    (home / ".config/vastai").mkdir(parents=True)
+    (home / ".config/vastai/vast_api_key").write_text("FAKEKEY-do-not-print\n")
+    seq = tmp_path / "listings"
+    seq.write_text("\n".join(listings) + "\n")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "curl").write_text(f'''#!/bin/sh
+case " $* " in *" PUT "*) echo '{{"success": true}}'; exit 0 ;; esac
+st=$(head -1 "{seq}"); [ $(wc -l < "{seq}") -gt 1 ] && sed -i.bak 1d "{seq}"
+case "$st" in
+  "") ;; garbage) echo '<html>502</html>' ;;
+  missing) echo '{{"instances": []}}' ;;
+  *) echo '{{"instances": [{{"id": 7, "actual_status": "'$st'", "dph_total": 1.0, "public_ipaddr": "x"}}]}}' ;;
+esac
+''')
+    (stubs / "curl").chmod(0o755)
+    return {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}",
+            "STOP_EVERY": "0", "STOP_SETTLE": "0"}
+
+
+def test_budget_guard_never_takes_a_failed_read_for_a_stop(tmp_path):
+    # after the stop: empty reply, HTML error, still running, then stopped -> exits only at "stopped"
+    env = {**_vast_stub(tmp_path, ["running", "", "garbage", "running", "stopped"]),
+           "PILOT_MAX_USD": "4", "HARD_STOP_HOURS": "8",
+           "BUDGET_START_EPOCH": str(int(__import__("time").time()) - 9 * 3600)}
+    out = subprocess.run(["bash", str(SCRIPTS.parent / "vast" / "budget_guard.sh"), "7"], env=env,
+                         capture_output=True, text=True, check=True, timeout=30).stdout
+    assert out.count("not confirmed") == 3 and out.rstrip().endswith("7 stopped"), out
+
+
+def test_budget_guard_keeps_guarding_a_loading_instance():
+    env = {**os.environ, "BUDGET_GUARD_TEST": "1", "BUDGET_TEST_STATUS": "loading", "PILOT_MAX_USD": "4",
+           "HARD_STOP_HOURS": "8", "BUDGET_START_EPOCH": str(int(__import__("time").time()))}
+    out = subprocess.run(["bash", str(SCRIPTS.parent / "vast" / "budget_guard.sh"), "1"], env=env,
+                         capture_output=True, text=True, check=True).stdout
+    assert "exits" not in out and "0.00 USD" in out, out  # still guarding, spend counted
+
+
+def test_idle_watchdog_hard_stop_waits_for_a_real_stop_and_missing_three_times(tmp_path):
+    env = {**_vast_stub(tmp_path, ["running", "garbage", "missing", "missing", "running", "missing",
+                                   "missing", "missing"]), "HARD_STOP_HOURS": "0", "EVERY": "0"}
+    out = subprocess.run(["bash", str(SCRIPTS.parent / "vast" / "idle_watchdog.sh"), "7"], env=env,
+                         capture_output=True, text=True, check=True, timeout=30).stdout
+    # garbage, missing, missing, running (resets), missing, missing, missing (3rd in a row) -> stopped
+    assert out.count("not confirmed") == 6 and out.rstrip().endswith("7 stopped"), out
+    assert "FAKEKEY" not in out
