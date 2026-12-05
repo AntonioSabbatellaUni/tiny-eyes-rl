@@ -120,7 +120,7 @@ scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2pilot-mm-1 --env-u
 
 **Sizes** (estimates from archived §6.2 and §8.7, not measured on HF):
 
-| Copy | Size | 20-update pilot, saves at 10 and 20 |
+| Copy | Size | 20-update pilot, two steps (10 and 20, the evaluated ones; the box saves every 5) |
 |---|---|---|
 | HF export (`hf_<run>_stepN`) | ≈ 1.7 GB | ≈ 3.4 GB |
 | Native (`native_<run>_stepN`, weights + AdamW) | ≈ 11 GB | ≈ 22 GB, only with `PILOT_HF_NATIVE=1` |
