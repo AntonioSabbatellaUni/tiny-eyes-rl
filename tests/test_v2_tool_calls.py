@@ -158,7 +158,7 @@ def test_tools_mode_contract_tool_lists_and_prompts():
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
     acts = "'click', 'dblclick', 'fill', 'clear', 'focus', 'hover', 'press', 'select_option', 'done', "
     assert out.stdout.splitlines() == [
-        "webshop none ['click', 'fill', 'done'] False False",
-        "webshop on_demand ['click', 'fill', 'done'] False False",
+        "webshop none ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
+        "webshop on_demand ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         f"miniwob none [{acts}'read_element', 'find_text'] False True",
         f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot'] False True"]
