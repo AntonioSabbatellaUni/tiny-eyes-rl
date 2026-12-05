@@ -43,7 +43,7 @@ def test_exactly_one_complete_call_with_schema_params_and_malformed_calls_are_re
     assert tool_call_to_action(call("fill", bid="13")) is None
     assert tool_call_to_action(call("press", bid="13")) is None
     assert parse_reply(tool_call_to_action(call("click", bid="99")), TREE) is None
-    assert parse_reply(tool_call_to_action(call("click", bid="12'); x('")), TREE) is None
+    assert tool_call_to_action(call("click", bid="12'); x('")) is None
 
 
 def test_default_mode_is_unchanged():
