@@ -1,6 +1,7 @@
 """Frozen BrowserGym v2 prompt and one-action BID reply validation."""
 from __future__ import annotations
 
+import os
 import re
 
 # v3 = the v2 prompt text with a first-valid-call parser policy: a multi-line reply runs its
@@ -22,6 +23,72 @@ dblclick('BID'), fill('BID', 'text'), clear('BID'), focus('BID'), hover('BID'),
 press('BID', 'Enter'), select_option('BID', 'value'). Never combine actions. Do not use
 coordinates, JavaScript, navigation, or any other code. After each action, inspect the new
 accessibility tree and choose one next action. If the task is finished, reply exactly done()."""
+
+# A/B eval option: TINY_EYES_ACTION_FORMAT=tools sends the actions as native tools (vLLM renders
+# them with the Qwen3.5 chat template) and converts the model's <tool_call> back to the action
+# string, so validation, env, scoring and logs are unchanged. Default "text" is byte-identical.
+TOOLS_MODE = os.environ.get("TINY_EYES_ACTION_FORMAT", "text") == "tools"
+_BID = {"bid": {"type": "string", "description": (
+    "BID of a node in the current accessibility tree: the number inside the square brackets at "
+    "the start of its line, without the brackets (12 for a line starting with [12])")}}
+
+
+def _tool(name: str, description: str, **extra: dict) -> dict:
+    props = {**({} if name in {"done", "get_screenshot"} else _BID), **extra}
+    return {"type": "function", "function": {"name": name, "description": description, "parameters": {
+        "type": "object", "properties": props, "required": list(props)}}}
+
+
+TOOLS = [
+    _tool("click", "Click an element."), _tool("dblclick", "Double-click an element."),
+    _tool("fill", "Fill a text field.", text={"type": "string"}),
+    _tool("clear", "Clear a text field."), _tool("focus", "Focus an element."),
+    _tool("hover", "Hover over an element."),
+    _tool("press", "Press a key on an element.", key={"type": "string", "description": "e.g. Enter"}),
+    _tool("select_option", "Select an option.", value={"type": "string"}),
+    _tool("done", "The task is finished."),
+    _tool("get_screenshot", "Request a real screenshot of the page."),
+]
+
+
+def tools_wording(text: str) -> str:
+    """The text prompt's wording for native tools: same rules, calls instead of action strings."""
+    for pattern, repl in (
+            (r"The ID 97 in the example call\s+click\('97'\) is illustrative: use", "Use"),
+            (r"replying\s+exactly\s+get_screenshot\(\)", "calling get_screenshot"),
+            (r"([Rr])eply\s+with\s+exactly\s+ONE\s+native\s+BrowserGym\s+BID\s+action",
+             lambda m: ("C" if m.group(1) == "R" else "c") + "all exactly ONE of the provided tools"),
+            (r"Allowed action forms:.*?Never combine actions\.", "Never combine actions."),
+            (r"reply exactly done\(\)\.", "call done.")):
+        text, n = re.subn(pattern, repl, text, flags=re.S)
+    if re.search(r"reply|done\(\)|get_screenshot\(\)|click\(", text):
+        raise RuntimeError("tools prompt still asks for action strings; update tools_wording")
+    return text
+
+
+if TOOLS_MODE:
+    PROMPT_VERSION += "-tools"
+    SYSTEM = tools_wording(SYSTEM)
+
+_TOOL_CALL = re.compile(r"<tool_call>\s*<function=([\w-]+)>(.*?)</function>", re.S)
+_PARAM = re.compile(r"<parameter=(\w+)>\n?(.*?)\n?</parameter>", re.S)
+
+
+def tool_call_to_action(reply: str) -> str | None:
+    """First native Qwen3.5 <tool_call> in `reply` as the text action string, or None."""
+    match = _TOOL_CALL.search(reply)
+    if not match:
+        return None
+    name, args = match.group(1), dict(_PARAM.findall(match.group(2)))
+    if name in {"done", "get_screenshot"}:
+        return f"{name}()"
+    bid = args.get("bid", "").strip().strip("[]'\"").strip()  # [12] or '12' -> 12; the tree check stays
+    if name == "fill":
+        return f"fill('{bid}', {args['text']!r})" if "text" in args else None
+    second = {"press": "key", "select_option": "value"}.get(name)
+    if second:
+        return f"{name}('{bid}', '{args[second]}')" if second in args else None
+    return f"{name}('{bid}')"
 
 _OBSERVATION = re.compile(
     r"read_element\('([A-Za-z0-9_-]+)'(?:,\s*(\d+)\s*,\s*(\d+))?\)"
@@ -114,7 +181,12 @@ def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
 
     Single-line multiaction (``click('12'); click('13')``) is still rejected by parse_reply.
     Returns (None, all_lines) when no line is a permitted call on a current BID.
+    In tools mode the reply's first native tool call is converted and validated the same way.
     """
+    if TOOLS_MODE:
+        action = tool_call_to_action(reply)
+        action = parse_reply(action, tree) if action else None
+        return action, [] if action else [line.strip() for line in reply.splitlines() if line.strip()]
     lines = [line.strip() for line in reply.splitlines() if line.strip()]
     for index, line in enumerate(lines):
         action = parse_reply(line, tree)

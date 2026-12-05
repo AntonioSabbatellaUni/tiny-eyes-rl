@@ -11,7 +11,7 @@ not provide:
 """
 from __future__ import annotations
 
-from tiny_eyes.v2_policy import SYSTEM
+from tiny_eyes.v2_policy import SYSTEM, TOOLS_MODE, tools_wording
 
 _SCREENSHOT_SENTENCE = (
     "You may request a real screenshot by replying exactly get_screenshot() when visual inspection\n"
@@ -24,6 +24,9 @@ _INITIAL_SENTENCE = (
     "with exactly ONE native BrowserGym BID action and nothing else:"
 )
 
+if TOOLS_MODE:  # SYSTEM already has the tools wording; the sentences must match it
+    _SCREENSHOT_SENTENCE, _AXTREE_SENTENCE, _INITIAL_SENTENCE = map(
+        tools_wording, (_SCREENSHOT_SENTENCE, _AXTREE_SENTENCE, _INITIAL_SENTENCE))
 SYSTEM_AXTREE = SYSTEM.replace(_SCREENSHOT_SENTENCE, _AXTREE_SENTENCE)
 SYSTEM_INITIAL = SYSTEM.replace(_SCREENSHOT_SENTENCE, _INITIAL_SENTENCE)
 # the frozen prompt changed: fail loudly instead of leaking or dropping the tool
