@@ -30,9 +30,14 @@ def test_fill_with_quotes_round_trips_through_the_existing_parser():
         assert eval(action.removeprefix("fill"))[1] == text  # noqa: S307 - literal tuple
 
 
-def test_first_call_wins_and_malformed_calls_are_rejected():
-    reply = "thinking aloud\n" + call("click", bid="12") + call("click", bid="13")
-    assert tool_call_to_action(reply) == "click('12')"
+def test_exactly_one_complete_call_with_schema_params_and_malformed_calls_are_rejected():
+    assert tool_call_to_action("thinking aloud\n" + call("click", bid="12")) == "click('12')"
+    assert tool_call_to_action(call("click", bid="12") + call("click", bid="13")) is None
+    assert tool_call_to_action(call("click", bid="12").removesuffix("</tool_call>")) is None
+    assert tool_call_to_action(call("click", bid="12", text="x")) is None  # not in click's schema
+    assert tool_call_to_action(call("done", bid="12")) is None
+    assert tool_call_to_action(call("navigate", bid="12")) is None
+    assert tool_call_to_action(call("click", bid="12").replace("</parameter>", "")) is None
     assert tool_call_to_action("click('12')") is None
     assert tool_call_to_action("<tool_call>\n<function=click>\n<parameter=bid>\n12") is None
     assert tool_call_to_action(call("fill", bid="13")) is None
@@ -100,3 +105,60 @@ def test_tools_prompts_never_ask_for_action_strings():
     env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "True False"
+
+
+def test_values_round_trip_or_are_refused():
+    for text in ("Women's", "a\"b'c", "x')", "it's"):
+        action = tool_call_to_action(call("fill", bid="13", text=text))
+        assert parse_reply(action, TREE) == action and eval(action.removeprefix("fill"))[1] == text  # noqa: S307
+    for text in ("a\\b", "line1\nline2"):  # backslash and newline cannot round-trip: refused
+        assert tool_call_to_action(call("fill", bid="13", text=text)) is None
+    for name, key in (("press", "key"), ("select_option", "value")):
+        action = tool_call_to_action(call(name, bid="14", **{key: 'Size "M"'}))
+        assert parse_reply(action, TREE) == action and eval(action.removeprefix(name))[1] == 'Size "M"'  # noqa: S307
+        for bad in ("Women's", "a\\b", "a\nb"):
+            assert tool_call_to_action(call(name, bid="14", **{key: bad})) is None
+
+
+def test_observation_tools_convert():
+    assert tool_call_to_action(call("read_element", bid="[12]")) == "read_element('12')"
+    assert tool_call_to_action(call("read_element", bid="12", offset="5")) == "read_element('12', 5, 500)"
+    assert tool_call_to_action(call("read_element", bid="12", offset="0", limit="200")) == "read_element('12', 0, 200)"
+    assert tool_call_to_action(call("read_element", bid="12", limit="-1")) is None
+    assert tool_call_to_action(call("find_text", query="Women's")) == "find_text(\"Women's\")"
+    assert tool_call_to_action(call("find_text", query="size")) == "find_text('size')"
+    assert tool_call_to_action(call("find_text", query="a'b\"c")) is None
+    for q in ("Women's", "size"):
+        action = tool_call_to_action(call("find_text", query=q))
+        assert parse_reply(action, TREE) == action and policy.parse_observation_call(action)["query"] == q
+    action = tool_call_to_action(call("read_element", bid="12", offset="5"))
+    assert parse_reply(action, TREE) == action
+
+
+# sha256[:16] of _environment_prompt(policy, env) before the tool contract (main 91346b4)
+_TEXT_PROMPTS = {("webshop", p): "5c1a91d82276abeb" for p in ("none", "on_demand", "initial+on_demand")} | {
+    ("miniwob", "none"): "6e593611710d10b1", ("miniwob", "on_demand"): "906ba66f3d1e9dc8",
+    ("miniwob", "initial+on_demand"): "34df0b84d544d544"}
+
+
+def test_text_mode_contract_is_byte_identical_and_offers_no_tools():
+    import hashlib
+
+    from tiny_eyes.v2_prompt_variants import tool_contract
+    for (env, pol), digest in _TEXT_PROMPTS.items():
+        prompt, tools = tool_contract(env, pol)
+        assert hashlib.sha256(prompt.encode()).hexdigest()[:16] == digest and tools == []
+
+
+def test_tools_mode_contract_tool_lists_and_prompts():
+    code = ("from tiny_eyes.v2_prompt_variants import tool_contract as t; "
+            "[print(e, p, [x['function']['name'] for x in t(e, p)[1]], 'reply' in t(e, p)[0], "
+            "'read_element' in t(e, p)[0]) for e in ('webshop', 'miniwob') for p in ('none', 'on_demand')]")
+    env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    acts = "'click', 'dblclick', 'fill', 'clear', 'focus', 'hover', 'press', 'select_option', 'done', "
+    assert out.stdout.splitlines() == [
+        "webshop none ['click', 'fill', 'done'] False False",
+        "webshop on_demand ['click', 'fill', 'done'] False False",
+        f"miniwob none [{acts}'read_element', 'find_text'] False True",
+        f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot'] False True"]

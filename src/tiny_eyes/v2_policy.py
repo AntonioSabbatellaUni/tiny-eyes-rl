@@ -49,6 +49,16 @@ TOOLS = [
     _tool("done", "The task is finished."),
     _tool("get_screenshot", "Request a real screenshot of the page."),
 ]
+# observation-only tools (see parse_observation_call); offset and limit are optional
+OBSERVATION_TOOLS = [
+    {"type": "function", "function": {"name": "read_element", "description": (
+        "Return an element's text without changing the page; offset and limit return a later part."),
+        "parameters": {"type": "object", "properties": {
+            **_BID, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["bid"]}}},
+    {"type": "function", "function": {"name": "find_text", "description": (
+        "Return matching text snippets with their BIDs without changing the page."),
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
+]
 
 
 def tools_wording(text: str) -> str:
@@ -70,24 +80,54 @@ if TOOLS_MODE:
     PROMPT_VERSION += "-tools"
     SYSTEM = tools_wording(SYSTEM)
 
-_TOOL_CALL = re.compile(r"<tool_call>\s*<function=([\w-]+)>(.*?)</function>", re.S)
+_TOOL_CALL = re.compile(r"<tool_call>\s*<function=([\w-]+)>(.*?)</function>\s*</tool_call>", re.S)
 _PARAM = re.compile(r"<parameter=(\w+)>\n?(.*?)\n?</parameter>", re.S)
+_SCHEMAS = {t["function"]["name"]: t["function"]["parameters"] for t in TOOLS + OBSERVATION_TOOLS}
 
 
 def tool_call_to_action(reply: str) -> str | None:
-    """First native Qwen3.5 <tool_call> in `reply` as the text action string, or None."""
-    match = _TOOL_CALL.search(reply)
-    if not match:
+    """The reply's one complete native Qwen3.5 <tool_call> as the text action string, or None.
+
+    None for: no call, an unclosed call, 2+ calls, an unknown tool, a parameter the tool's schema
+    does not allow (or a repeated or missing required one), and values the text parsers cannot
+    carry: fill text with a backslash or newline; press/select_option values with an apostrophe,
+    backslash or newline; find_text queries with both quote kinds, a newline or over 200 chars;
+    non-integer read_element offset/limit.
+    """
+    if reply.count("<tool_call>") != 1 or reply.count("</tool_call>") != 1:
         return None
-    name, args = match.group(1), dict(_PARAM.findall(match.group(2)))
+    match = _TOOL_CALL.search(reply)
+    schema = _SCHEMAS.get(match.group(1)) if match else None
+    if schema is None:
+        return None
+    name, pairs = match.group(1), _PARAM.findall(match.group(2))
+    args = dict(pairs)
+    if (len(args) != len(pairs) or not set(args) <= set(schema["properties"])
+            or not set(schema["required"]) <= set(args)
+            or _PARAM.sub("", match.group(2)).strip()):  # stray text or a broken parameter tag
+        return None
     if name in {"done", "get_screenshot"}:
         return f"{name}()"
-    bid = args.get("bid", "").strip().strip("[]'\"").strip()  # [12] or '12' -> 12; the tree check stays
+    if name == "find_text":
+        query = args["query"]
+        quote = "'" if "'" not in query else '"' if '"' not in query else None
+        ok = quote and 0 < len(query) <= 200 and "\n" not in query
+        return f"find_text({quote}{query}{quote})" if ok else None
+    bid = args["bid"].strip().strip("[]'\"").strip()  # [12] or '12' -> 12; the tree check stays
+    if name == "read_element":
+        numbers = [args[k].strip() for k in ("offset", "limit") if k in args]
+        if not all(n.isdigit() for n in numbers):
+            return None
+        if not numbers:
+            return f"read_element('{bid}')"
+        return f"read_element('{bid}', {int(args.get('offset', 0))}, {int(args.get('limit', 500))})"
     if name == "fill":
-        return f"fill('{bid}', {args['text']!r})" if "text" in args else None
+        text = args["text"]
+        return None if "\\" in text or "\n" in text else f"fill('{bid}', {text!r})"
     second = {"press": "key", "select_option": "value"}.get(name)
     if second:
-        return f"{name}('{bid}', '{args[second]}')" if second in args else None
+        value = args[second]
+        return None if not value or set(value) & set("'\\\n") else f"{name}('{bid}', '{value}')"
     return f"{name}('{bid}')"
 
 _OBSERVATION = re.compile(

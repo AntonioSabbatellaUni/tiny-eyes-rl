@@ -11,7 +11,7 @@ not provide:
 """
 from __future__ import annotations
 
-from tiny_eyes.v2_policy import SYSTEM, TOOLS_MODE, tools_wording
+from tiny_eyes.v2_policy import OBSERVATION_TOOLS, SYSTEM, TOOLS, TOOLS_MODE, tools_wording
 
 _SCREENSHOT_SENTENCE = (
     "You may request a real screenshot by replying exactly get_screenshot() when visual inspection\n"
@@ -43,3 +43,38 @@ def system_prompt(policy: str) -> str:
     if policy == "on_demand":
         return SYSTEM
     raise ValueError(f"unknown screenshot policy: {policy}")
+
+
+_OBSERVATION_TEXT = ("\nTwo observation tools do not change the page and are replied alone: "
+                     "read_element('BID') returns element text; read_element('BID', offset, limit) "
+                     "returns a later part; find_text('query') returns matching snippets with BIDs. "
+                     "Use them when the tree says content was omitted.")
+_OBSERVATION_TOOLS_TEXT = ("\nTwo observation tools do not change the page and are called alone: "
+                           "read_element returns element text (offset and limit return a later part); "
+                           "find_text returns matching snippets with BIDs. "
+                           "Use them when the tree says content was omitted.")
+_WEBSHOP_TOOLS = ("click", "fill", "done")
+
+
+def tool_contract(env_type: str, policy: str) -> tuple[str, list[dict]]:
+    """(system prompt, ordered tool schemas) for one env, shared by training and eval.
+
+    Text mode returns the training prompt unchanged and no tools. Tools mode: WebShop offers
+    click, fill, done; other envs every action tool, read_element, find_text, and get_screenshot
+    only when the screenshot policy offers it.
+    """
+    prompt = system_prompt("none" if env_type == "webshop" else policy)
+    if TOOLS_MODE:
+        if env_type == "webshop":
+            return prompt, [t for t in TOOLS if t["function"]["name"] in _WEBSHOP_TOOLS]
+        tools = [t for t in TOOLS if t["function"]["name"] != "get_screenshot"] + OBSERVATION_TOOLS
+        return prompt + _OBSERVATION_TOOLS_TEXT, tools + [t for t in TOOLS if policy != "none"
+                                                          and t["function"]["name"] == "get_screenshot"]
+    prompt += _OBSERVATION_TEXT
+    if env_type == "webshop":
+        prompt = prompt.replace("native BrowserGym BID action", "native BID action")
+        start = prompt.index("Allowed action forms:")
+        end = prompt.index("Never combine actions.", start) + len("Never combine actions.")
+        prompt = (prompt[:start] + "Allowed action forms: click('BID'), fill('BID', 'text'). "
+                  "Never combine actions." + prompt[end:])
+    return prompt, []
