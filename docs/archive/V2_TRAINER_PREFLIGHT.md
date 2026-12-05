@@ -65,7 +65,7 @@ From the Mac, preview the smoke stage for an approved, already-rented Vast insta
 scripts/v2/vast_pilot.sh --instance INSTANCE_ID --variant mm --stages smoke --dry-run
 ```
 
-See the [pilot runbook](V2_PILOT_RUNBOOK.md) for execution and follow-up checks.
+See the [pilot runbook](../V2_PILOT_RUNBOOK.md) for execution and follow-up checks.
 Verify varied native rewards within a group, sampled-token masks, finite gradients,
 an optimizer update, and checkpoint output. Inspect trajectory provenance for an
 image-bearing rollout before claiming a multimodal update.
