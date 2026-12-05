@@ -39,7 +39,7 @@ from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
 from tiny_eyes.v2_policy import (ALLOWED_FORMS, WEBSHOP_FORMS, parse_observation_call, parse_reply, reject_reason,
                                  user_message)
-from tiny_eyes.v2_prompt_variants import system_prompt
+from tiny_eyes.v2_prompt_variants import tool_contract
 
 logger = logging.getLogger(__name__)
 _sleep = asyncio.sleep  # patched in tests
@@ -568,18 +568,7 @@ def _parse_safe_reply(reply: str, tree: str) -> str | None:
 
 
 def _environment_prompt(policy: str, env_type: str) -> str:
-    prompt = system_prompt("none" if env_type == "webshop" else policy)
-    prompt += ("\nTwo observation tools do not change the page and are replied alone: "
-               "read_element('BID') returns element text; read_element('BID', offset, limit) "
-               "returns a later part; find_text('query') returns matching snippets with BIDs. "
-               "Use them when the tree says content was omitted.")
-    if env_type == "webshop":
-        prompt = prompt.replace("native BrowserGym BID action", "native BID action")
-        start = prompt.index("Allowed action forms:")
-        end = prompt.index("Never combine actions.", start) + len("Never combine actions.")
-        prompt = (prompt[:start] + "Allowed action forms: click('BID'), fill('BID', 'text'). "
-                  "Never combine actions." + prompt[end:])
-    return prompt
+    return tool_contract(env_type, policy)[0]
 
 
 def _user_prompt(obs: dict, error: str | None = None) -> str:

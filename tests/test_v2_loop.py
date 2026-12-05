@@ -490,13 +490,14 @@ def test_transport_and_infra_retries_have_separate_budgets_and_fresh_leases(loop
 
 def test_policy_gets_the_variant_system_prompt(loop_mod, monkeypatch):
     seen = []
-    real = loop_mod.system_prompt
+    import tiny_eyes.v2_prompt_variants as variants
+    real = variants.system_prompt
 
     def spy(policy):
         seen.append(policy)
         return real(policy)
 
-    monkeypatch.setattr(loop_mod, "system_prompt", spy)
+    monkeypatch.setattr(variants, "system_prompt", spy)
     _run(loop_mod, monkeypatch, ["click('12')"], policy="off", max_screenshots=0)
     _run(loop_mod, monkeypatch, ["click('12')"], policy="optional")
     _run(loop_mod, monkeypatch, ["click('12')"], policy="initial+on_demand")
