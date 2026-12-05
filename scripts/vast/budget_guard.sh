@@ -48,7 +48,10 @@ sys.exit(0 if json.load(sys.stdin).get("success") is True else 1)'
 # stop, then keep retrying until vast reports the instance is no longer running (a rejected or
 # lost PUT must not leave a paid GPU up)
 stop_confirmed() {
-  until stop_instance 2>/dev/null && { [ "$TEST" = 1 ] || [ "$(fields 2>/dev/null | cut -d' ' -f1)" != running ]; }; do
+  # done as soon as vast no longer reports it running (also when a PUT is refused because it
+  # already stopped); otherwise (re)send the stop
+  until { [ "$TEST" = 1 ] && stop_instance; } || { stop_instance 2>/dev/null; sleep 5
+          [ "$(fields 2>/dev/null | cut -d' ' -f1)" != running ]; }; do
     echo "$(date +%T) budget guard: stop of $ID not confirmed, retrying in ${STOP_EVERY}s"
     sleep "$STOP_EVERY"
   done

@@ -27,11 +27,10 @@ for i in json.load(sys.stdin).get("instances", []):
 
 # stop, then retry every STOP_EVERY s until vast reports the instance is no longer running
 stop_confirmed() {
+  # done once vast no longer reports it running (also when the PUT is refused because it already stopped)
   until api -X PUT -H "Content-Type: application/json" -d '{"state":"stopped"}' \
-          "https://console.vast.ai/api/v0/instances/$ID/" | python3 -c '
-import json, sys
-sys.exit(0 if json.load(sys.stdin).get("success") is True else 1)' 2>/dev/null \
-        && [ "$(info 2>/dev/null | cut -d' ' -f1)" != running ]; do
+          "https://console.vast.ai/api/v0/instances/$ID/" >/dev/null 2>&1; sleep 5
+        [ "$(info 2>/dev/null | cut -d' ' -f1)" != running ]; do
     echo "$(date +%T) stop of $ID not confirmed, retrying in ${STOP_EVERY:-30}s"; sleep "${STOP_EVERY:-30}"
   done
   echo "$(date +%T) $ID stopped"
