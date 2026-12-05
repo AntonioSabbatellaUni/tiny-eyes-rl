@@ -28,11 +28,20 @@ def _kind(action: str | None) -> str:
     return "other" if a else "unparseable"
 
 
+def _key(r: dict) -> tuple:
+    if "task_id" in r:  # WebShop
+        return r["task_id"], r.get("sample")
+    return r.get("task"), r.get("seed"), r.get("group_index")
+
+
 def _suite(rows: list[dict], expected: int | None) -> dict:
-    expected = len(rows) if expected is None else expected
-    infra = sum(bool(r.get("infra_error")) for r in rows)
-    return {"expected": expected, "scored": len(rows) - infra, "infra_errors": infra,
-            "missing": max(0, expected - len(rows))}
+    """Counts unique episodes (MiniWoB task+seed+group, WebShop task_id+sample), so a duplicated row
+    cannot stand in for a missing one."""
+    keys = {_key(r) for r in rows}
+    scored = {_key(r) for r in rows if not r.get("infra_error")}
+    expected = len(keys) if expected is None else expected
+    return {"expected": expected, "scored": len(scored), "infra_errors": len(keys - scored),
+            "missing": max(0, expected - len(keys)), "duplicates": len(rows) - len(keys)}
 
 
 def summarize(miniwob: list[dict], webshop: list[dict], label: str = "",
@@ -74,7 +83,8 @@ def summarize(miniwob: list[dict], webshop: list[dict], label: str = "",
         "share_unparseable": share("unparseable"), "share_rejected": share("rejected"),
         "mean_thinking_tokens": round(sum(thinking) / len(thinking), 1) if thinking else None,
         **suites,
-        "complete": all(v["scored"] == v["expected"] and not v["missing"] for v in suites.values()),
+        "complete": all(v["scored"] == v["expected"] and not v["missing"] and not v["duplicates"]
+                         for v in suites.values()),
     }
 
 

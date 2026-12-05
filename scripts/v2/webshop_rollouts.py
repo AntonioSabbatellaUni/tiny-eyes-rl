@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import html
+from http.client import HTTPException
 import json
 import os
 import random
@@ -42,6 +43,16 @@ from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
 MAX_CONSECUTIVE_ERRORS = 8  # as miniwob_screen.py
 INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # covers a ~60 s tunnel drop
+
+
+def is_infra(exc: Exception) -> bool:
+    """Env/model transport failure or server 5xx (retry, then infra_error); anything else is the agent's."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code >= 500
+    status = getattr(exc, "status", None)  # tiny_eyes.v2_model_client.ModelServerError
+    if type(exc).__name__ == "ModelServerError" and isinstance(status, int):
+        return status >= 500
+    return isinstance(exc, (OSError, HTTPException))
 HISTORY_EXCHANGES = 3  # text mode: keep the last N (observation, reply, result) turns in the prompt
 # tools mode: the training contract (prompt + click/fill/done/read_element/find_text); text: frozen
 SYSTEM_PROMPT, TOOLS = tool_contract("webshop", "none") if TOOLS_MODE else (SYSTEM, None)
@@ -249,7 +260,7 @@ def main() -> None:
     with out.open("w") as f:
         def one(job):
             index, sample = job
-            # an exception (env/model server or tunnel down) restarts the episode from scratch (new
+            # an infra exception (env/model server or tunnel down, 5xx; see is_infra) restarts the episode from scratch (new
             # session, same goal+seed) with backoff until INFRA_WAIT_S, then it is recorded as an infra error
             first_fail, delay = None, 2.0
             while True:
@@ -259,6 +270,12 @@ def main() -> None:
                                      enable_thinking=enable_thinking)
                     break
                 except Exception as exc:  # noqa: BLE001
+                    if not is_infra(exc):  # an agent/parser bug is a scored failure, never hidden
+                        print(json.dumps({"idx": index, "s": sample, "error": repr(exc)[:200]}), flush=True)
+                        ep = {"env": "webshop-small", "task_id": index, "split": args.split, "sample": sample,
+                              "reward": 0.0, "terminal_reason": "error", "decisions": [], "invalid": 0,
+                              "error": f"{type(exc).__name__}: {exc}"[:200]}
+                        break
                     now = time.monotonic()
                     first_fail = first_fail or now
                     left = INFRA_WAIT_S - (now - first_fail)
@@ -276,9 +293,11 @@ def main() -> None:
                             raise SystemExit(f"{failures[0]} consecutive episode errors; last: {exc!r}")
                     return
             with lock:
-                failures[0] = 0
+                failures[0] = failures[0] + 1 if "error" in ep else 0
                 f.write(json.dumps(ep, ensure_ascii=False) + "\n")
                 f.flush()
+                if failures[0] >= MAX_CONSECUTIVE_ERRORS:
+                    raise SystemExit(f"{failures[0]} consecutive episode errors; last: {ep['error']}")
                 print(json.dumps({"idx": index, "s": sample, "reward": ep["reward"],
                                   "why": ep["terminal_reason"], "dec": len(ep["decisions"]),
                                   "invalid": ep["invalid"]}), flush=True)

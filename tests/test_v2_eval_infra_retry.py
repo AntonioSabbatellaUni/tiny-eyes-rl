@@ -63,13 +63,15 @@ ws.instruction_of = lambda page: "a red shirt"
 ws.render_webshop = lambda page, url: ("[5] button 'Buy Now'", {{"5": None}})
 ws.webshop_request = lambda action, elements: clicked.append(action) or {{"method": "GET", "target": "/x", "search": None}}
 ws.reward_of = lambda page: 1.0 if page == "bought" else None
+{extra}
 ws.main()
 """
 
 
-def _run(tmp_path, template, script, outage):
+def _run(tmp_path, template, script, outage, extra=""):
     out = tmp_path / "out.jsonl"
-    code = template.format(tests=str(ROOT / "tests"), script=str(ROOT / script), out=str(out), outage=outage)
+    code = template.format(tests=str(ROOT / "tests"), script=str(ROOT / script), out=str(out), outage=outage,
+                           extra=extra)
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "TINY_EYES_ACTION_FORMAT": "text",
            "TINY_EYES_EVAL_INFRA_WAIT_S": "90"}
     proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=ROOT)
@@ -88,7 +90,7 @@ def test_miniwob_long_outage_is_an_infra_error_not_a_failure(tmp_path):
     (row,) = _run(tmp_path, _MINIWOB, "scripts/v2/miniwob_screen.py", outage=1000)
     assert row["infra_error"] is True
     s = summarize([row], [], expected=(1, 0))
-    assert s["miniwob"] == {"expected": 1, "scored": 0, "infra_errors": 1, "missing": 0}
+    assert s["miniwob"] == {"expected": 1, "scored": 0, "infra_errors": 1, "missing": 0, "duplicates": 0}
     assert s["miniwob_episodes"] == 0 and s["complete"] is False
 
 
@@ -101,7 +103,7 @@ def test_webshop_exception_is_recorded_as_infra_error_not_dropped(tmp_path):
     (row,) = _run(tmp_path, _WEBSHOP, "scripts/v2/webshop_rollouts.py", outage=1000)
     assert row["task_id"] == 3 and "tunnel down" in row["infra_error"]
     s = summarize([], [row], expected=(0, 1))
-    assert s["webshop"] == {"expected": 1, "scored": 0, "infra_errors": 1, "missing": 0}
+    assert s["webshop"] == {"expected": 1, "scored": 0, "infra_errors": 1, "missing": 0, "duplicates": 0}
     assert s["webshop_mean_reward"] is None and s["complete"] is False
 
 
@@ -125,3 +127,32 @@ def test_launcher_does_not_mark_an_incomplete_eval_done(tmp_path):
     assert not done(None)
     assert not done(summarize([], [], expected=(13, 13)))
     assert done(summarize([{"result": {"reward": 1}}], [{"reward": 1.0}], expected=(1, 1)))
+
+
+def test_webshop_agent_exception_is_a_scored_failure_not_retried(tmp_path):
+    extra = ("calls = []\n"
+             "def bad(page):\n    calls.append(1)\n    raise ValueError('parser bug')\n"
+             "ws.instruction_of = bad\n"
+             "import atexit; atexit.register(lambda: open({out!r} + '.calls', 'w').write(str(len(calls))))")
+    (row,) = _run(tmp_path, _WEBSHOP, "scripts/v2/webshop_rollouts.py", outage=0,
+                  extra=extra.replace("{out!r}", repr(str(tmp_path / "out.jsonl"))))
+    assert (tmp_path / "out.jsonl.calls").read_text() == "1"  # not retried
+    assert row["error"] == "ValueError: parser bug" and row["reward"] == 0.0 and "infra_error" not in row
+    s = summarize([], [row], expected=(0, 1))
+    assert s["webshop_episodes"] == 1 and s["webshop_mean_reward"] == 0.0 and s["complete"] is True
+
+
+def test_webshop_model_5xx_is_retried_4xx_is_not(tmp_path):
+    for status, infra in ((502, True), (400, False)):
+        extra = ("from tiny_eyes.v2_model_client import ModelServerError\n"
+                 f"def sampler(messages, seed):\n    raise ModelServerError({status}, 'x')\n"
+                 "mc.RemoteSampler = lambda *a, **k: sampler")
+        (row,) = _run(tmp_path, _WEBSHOP, "scripts/v2/webshop_rollouts.py", outage=0, extra=extra)
+        assert ("infra_error" in row) is infra and ("error" in row) is (not infra)
+
+
+def test_duplicate_row_cannot_hide_a_missing_episode():
+    a = {"task": "t", "seed": 1, "group_index": 0, "result": {"reward": 1}}
+    s = summarize([a, dict(a)], [], expected=(2, 0))
+    assert s["miniwob"] == {"expected": 2, "scored": 1, "infra_errors": 0, "missing": 1, "duplicates": 1}
+    assert s["complete"] is False
