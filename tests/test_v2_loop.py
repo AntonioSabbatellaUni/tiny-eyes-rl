@@ -775,9 +775,11 @@ class StepLimitEnv(ScriptedEnv):
 
 def test_action_error_at_the_step_limit_counts_and_stays_truncated(loop_mod, monkeypatch):
     monkeypatch.setenv("PILOT_MASK_TRUNCATED", "1")
-    out, _, _ = _run(loop_mod, monkeypatch, ["click('13')"], env=StepLimitEnv())
+    env = StepLimitEnv()
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('13')"], env=env)
     assert out.extra_fields["invalid_actions"] == 1
     assert not any(out.response_mask)  # truncated: masked like a turn-limit stop
+    assert not any(p.get("kind") == "stop" for p in env.payloads)  # the env's result is kept, no extra stop
 
 
 @pytest.fixture

@@ -487,9 +487,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if not await self._merge_context(st, previous):
                     break
 
-            truncated = result is None or step_limit
+            truncated = result is None
             if truncated:  # budget, overflow or turn limit: a native stop, no more actions
                 result = (await env.request({"kind": "stop"}))[-1]
+            truncated = truncated or step_limit  # the env's own step limit: keep its result, mask as truncated
             if result.get("type") != "result":
                 raise EnvError(f"expected a terminal result, got {result.get('type')}")
             if result.get("error"):
