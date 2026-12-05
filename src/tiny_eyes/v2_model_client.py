@@ -96,7 +96,7 @@ class ModelClient:
         self.base_url = base_url.rstrip("/")
         if self.base_url.endswith("/v1"):
             self.base_url = self.base_url[: -len("/v1")]
-        self.tool_names: set[str] | None = None  # tools mode: offer only these (env-supported) tools
+        self.tools: list[dict] | None = None  # tools mode: send exactly these (tool_contract's list)
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
@@ -195,9 +195,9 @@ class ModelClient:
         body.update(chat_template_kwargs={"enable_thinking": True}, skip_special_tokens=False)
         if TOOLS_MODE:  # rendered by the template; "none" keeps the raw <tool_call> in content
             system = str(body["messages"][0].get("content", ""))
-            body.update(tool_choice="none", tools=[  # no screenshot tool when the prompt offers none
-                t for t in TOOLS if (t["function"]["name"] != "get_screenshot" or "get_screenshot" in system)
-                and (self.tool_names is None or t["function"]["name"] in self.tool_names)])
+            body.update(tool_choice="none", tools=self.tools if self.tools is not None else [
+                t for t in TOOLS  # no screenshot tool when the prompt offers none
+                if t["function"]["name"] != "get_screenshot" or "get_screenshot" in system])
         think = self._request("POST", "/v1/chat/completions",
                               {**body, "stop": ["</think>"], "include_stop_str_in_output": True})
         text = think["choices"][0]["message"]["content"] or ""
