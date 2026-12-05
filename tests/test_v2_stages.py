@@ -297,7 +297,7 @@ case " $* " in
 esac
 ''')
     (stubs / "curl").chmod(0o755)
-    env = {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}", "STOP_EVERY": "0",
+    env = {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}", "STOP_EVERY": "0", "STOP_SETTLE": "0",
            "PILOT_MAX_USD": "4", "HARD_STOP_HOURS": "8",
            "BUDGET_START_EPOCH": str(int(__import__("time").time()) - 9 * 3600)}
     out = subprocess.run(["bash", str(guard), "7"], env=env, capture_output=True, text=True,
@@ -322,3 +322,55 @@ def test_launcher_cap_check_uses_the_unrounded_estimate():
     assert "h * r > c" in check and "EST_USD" not in check.split("&& die")[0]
     rc = subprocess.run(["awk", "-v", "h=1.004", "-v", "r=0.5", "-v", "c=0.50", "BEGIN{exit !(h * r > c)}"]).returncode
     assert rc == 0
+
+
+def _vast_stub(tmp_path, listings):
+    """curl stub: every PUT accepted; listing reads return `listings` in order (last one repeats).
+    Each entry is a status, '' (empty reply), 'garbage' (not JSON) or 'missing' (not in the list)."""
+    home = tmp_path / "home"
+    (home / ".config/vastai").mkdir(parents=True)
+    (home / ".config/vastai/vast_api_key").write_text("FAKEKEY-do-not-print\n")
+    seq = tmp_path / "listings"
+    seq.write_text("\n".join(listings) + "\n")
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    (stubs / "curl").write_text(f'''#!/bin/sh
+case " $* " in *" PUT "*) echo '{{"success": true}}'; exit 0 ;; esac
+st=$(head -1 "{seq}"); [ $(wc -l < "{seq}") -gt 1 ] && sed -i.bak 1d "{seq}"
+case "$st" in
+  "") ;; garbage) echo '<html>502</html>' ;;
+  missing) echo '{{"instances": []}}' ;;
+  *) echo '{{"instances": [{{"id": 7, "actual_status": "'$st'", "dph_total": 1.0, "public_ipaddr": "x"}}]}}' ;;
+esac
+''')
+    (stubs / "curl").chmod(0o755)
+    return {**os.environ, "HOME": str(home), "PATH": f"{stubs}:{os.environ['PATH']}",
+            "STOP_EVERY": "0", "STOP_SETTLE": "0"}
+
+
+def test_budget_guard_never_takes_a_failed_read_for_a_stop(tmp_path):
+    # after the stop: empty reply, HTML error, still running, then stopped -> exits only at "stopped"
+    env = {**_vast_stub(tmp_path, ["running", "", "garbage", "running", "stopped"]),
+           "PILOT_MAX_USD": "4", "HARD_STOP_HOURS": "8",
+           "BUDGET_START_EPOCH": str(int(__import__("time").time()) - 9 * 3600)}
+    out = subprocess.run(["bash", str(SCRIPTS.parent / "vast" / "budget_guard.sh"), "7"], env=env,
+                         capture_output=True, text=True, check=True, timeout=30).stdout
+    assert out.count("not confirmed") == 3 and out.rstrip().endswith("7 stopped"), out
+
+
+def test_budget_guard_keeps_guarding_a_loading_instance():
+    env = {**os.environ, "BUDGET_GUARD_TEST": "1", "BUDGET_TEST_STATUS": "loading", "PILOT_MAX_USD": "4",
+           "HARD_STOP_HOURS": "8", "BUDGET_START_EPOCH": str(int(__import__("time").time()))}
+    out = subprocess.run(["bash", str(SCRIPTS.parent / "vast" / "budget_guard.sh"), "1"], env=env,
+                         capture_output=True, text=True, check=True).stdout
+    assert "exits" not in out and "0.00 USD" in out, out  # still guarding, spend counted
+
+
+def test_idle_watchdog_hard_stop_waits_for_a_real_stop_and_missing_three_times(tmp_path):
+    env = {**_vast_stub(tmp_path, ["running", "garbage", "missing", "missing", "running", "missing",
+                                   "missing", "missing"]), "HARD_STOP_HOURS": "0", "EVERY": "0"}
+    out = subprocess.run(["bash", str(SCRIPTS.parent / "vast" / "idle_watchdog.sh"), "7"], env=env,
+                         capture_output=True, text=True, check=True, timeout=30).stdout
+    # garbage, missing, missing, running (resets), missing, missing, missing (3rd in a row) -> stopped
+    assert out.count("not confirmed") == 6 and out.rstrip().endswith("7 stopped"), out
+    assert "FAKEKEY" not in out

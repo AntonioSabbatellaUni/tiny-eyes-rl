@@ -45,13 +45,21 @@ import json, sys
 sys.exit(0 if json.load(sys.stdin).get("success") is True else 1)'
 }
 
-# stop, then keep retrying until vast reports the instance is no longer running (a rejected or
-# lost PUT must not leave a paid GPU up)
+# vast states that mean "not billing GPU time"; anything else (running, loading, created, an empty or
+# garbled read) keeps the guard on. 'missing' counts only after 3 reads in a row (a partial listing).
+off() { case "$1" in exited|stopped|offline) return 0 ;; esac; return 1; }
+missing=0
+gone_now() {  # <status>: 0 when the instance is confirmed not running
+  if [ "$1" = missing ]; then missing=$((missing + 1)); [ "$missing" -ge 3 ]; return; fi
+  missing=0; off "$1"
+}
+
+# stop, then keep (re)sending it until vast reports a not-running state (a rejected or lost PUT
+# must not leave a paid GPU up; a PUT refused because the box already stopped also ends here)
 stop_confirmed() {
-  # done as soon as vast no longer reports it running (also when a PUT is refused because it
-  # already stopped); otherwise (re)send the stop
-  until { [ "$TEST" = 1 ] && stop_instance; } || { stop_instance 2>/dev/null; sleep 5
-          [ "$(fields 2>/dev/null | cut -d' ' -f1)" != running ]; }; do
+  if [ "$TEST" = 1 ]; then stop_instance; return; fi
+  missing=0
+  until stop_instance 2>/dev/null; sleep "${STOP_SETTLE:-5}"; gone_now "$(fields 2>/dev/null | cut -d' ' -f1)"; do
     echo "$(date +%T) budget guard: stop of $ID not confirmed, retrying in ${STOP_EVERY}s"
     sleep "$STOP_EVERY"
   done
@@ -63,7 +71,7 @@ decide() {
   awk -v s="$1" -v st="$2" -v r="$3" -v cap="$MAX_USD" -v hmax="$MAX_HOURS" 'BEGIN {
     h = s / 3600; spend = h * r;
     if (st == "" && h < hmax) { print "retry"; exit }  # empty API reply: not a state
-    if (st != "running" && st != "") { print "gone " st; exit }
+    if (st ~ /^(exited|stopped|offline|missing)$/) { print "gone " st; exit }  # loading etc.: keep guarding
     if (h >= hmax) { printf "stop hours %.2f >= %s\n", h, hmax; exit }
     if (r > 0 && spend >= cap) { printf "stop spend %.2f >= %s (rate %s/h)\n", spend, cap, r; exit }
     printf "continue %.2f USD %.2f h\n", spend, h
@@ -75,7 +83,8 @@ while true; do
   verdict=$(decide $(( $(date +%s) - START )) "$status" "$dph")
   case "$verdict" in
     stop*) echo "$(date +%T) budget guard: ${verdict#stop }"; stop_confirmed; exit 0 ;;
-    gone*) echo "$(date +%T) instance $ID is ${verdict#gone }: budget guard exits"; exit 0 ;;
+    gone*) if gone_now "${verdict#gone }"; then echo "$(date +%T) instance $ID is ${verdict#gone }: budget guard exits"; exit 0; fi
+           echo "$(date +%T) budget guard: instance $ID ${verdict#gone } (read $missing/3), retrying" ;;
     retry) echo "$(date +%T) budget guard: status read failed, retrying" ;;
     *) echo "$(date +%T) budget guard: ${verdict#continue }" ;;
   esac
