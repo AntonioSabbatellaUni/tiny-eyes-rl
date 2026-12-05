@@ -839,6 +839,7 @@ def test_tools_mode_episode(tools_mod, monkeypatch, env_type, tmp_path):
     text = FakeTokenizer().decode(out.prompt_ids + out.response_ids, skip_special_tokens=False)
     assert text.startswith("# Tools click ") and "get_screenshot" not in text.split("<system>")[0]
     assert _call("click", bid="12") in text  # raw call kept in history
+    assert "<tool_call> of a provided tool" in text and "allowed forms: click(" not in text  # tools-mode reject text
     assert text.count("<user>") == 1  # only the first observation; later: feedback + observation = one tool turn
     assert text.count("<tool>") == 3 and "Action executed." not in text
     assert server.calls[1]["max_tokens"] >= 128  # tools floor over the 48 default

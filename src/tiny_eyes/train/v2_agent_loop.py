@@ -272,6 +272,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         empty_replies = 0  # no action text at all (also counted in invalid_actions)
         empty_streak = 0
         forms = WEBSHOP_FORMS if env_type == "webshop" else ALLOWED_FORMS  # for reject_reason
+        if TOOLS_MODE:  # never point a tools-mode policy back to the text forms
+            forms = "exactly one complete <tool_call> of a provided tool"
         screenshot_requests = 0
         screenshots_delivered = 0
         thinking_tokens = 0
