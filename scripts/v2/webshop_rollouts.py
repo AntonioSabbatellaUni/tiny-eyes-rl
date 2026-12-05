@@ -42,7 +42,8 @@ from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
 MAX_CONSECUTIVE_ERRORS = 8  # as miniwob_screen.py
-INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # covers a ~60 s tunnel drop
+INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # per outage: covers a ~60 s tunnel drop
+MAX_ATTEMPTS = 20  # hard cap per episode (each outage gets INFRA_WAIT_S, so bound the number of outages)
 
 
 def is_infra(exc: Exception) -> bool:
@@ -83,7 +84,7 @@ def reward_of(page):
 
 
 def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split="unassigned",
-                enable_thinking=False):
+                enable_thinking=False, started=None):
     sid = f"fixed_{uuid4().hex}_{index}"
     t0 = time.time()
     page, url, _ = http("GET", f"{base}/{sid}")
@@ -116,6 +117,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
             result = None
             messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
         reply, gen_tokens, prompt_tokens = sampler(messages, sample_seed + d)
+        if started is not None:
+            started.append(True)  # env and model both answered: a later outage gets a fresh retry budget
         thought_tokens = int(getattr(sampler, "last_thinking_tokens", 0))
         forced_close = bool(getattr(sampler, "last_forced_close", False))
         episode["thinking_token_counts"].append(thought_tokens)
@@ -263,11 +266,12 @@ def main() -> None:
             # an infra exception (env/model server or tunnel down, 5xx; see is_infra) restarts the episode from scratch (new
             # session, same goal+seed) with backoff until INFRA_WAIT_S, then it is recorded as an infra error
             first_fail, delay = None, 2.0
-            while True:
+            for attempt in range(MAX_ATTEMPTS):
+                started = []
                 try:
                     ep = run_episode(args.base, index, sample, index * 100000 + sample * 997,
                                      get_sampler(), args.max_decisions, args.split,
-                                     enable_thinking=enable_thinking)
+                                     enable_thinking=enable_thinking, started=started)
                     break
                 except Exception as exc:  # noqa: BLE001
                     if not is_infra(exc):  # an agent/parser bug is a scored failure, never hidden
@@ -277,10 +281,11 @@ def main() -> None:
                               "error": f"{type(exc).__name__}: {exc}"[:200]}
                         break
                     now = time.monotonic()
+                    first_fail = None if started else first_fail  # budget per outage, not per episode
                     first_fail = first_fail or now
                     left = INFRA_WAIT_S - (now - first_fail)
                     print(json.dumps({"idx": index, "s": sample, "error": repr(exc)[:200]}), flush=True)
-                    if left > 0:
+                    if left > 0 and attempt < MAX_ATTEMPTS - 1:
                         time.sleep(min(delay * random.uniform(0.75, 1.25), left))
                         delay = min(delay * 2, 30.0)
                         continue

@@ -3,7 +3,7 @@
   python -m tiny_eyes.v2_mini_eval <miniwob.jsonl> <webshop.jsonl> [--label L] [--expected MW,WS]  -> JSON on stdout
 Per suite: expected, scored, infra_errors (env/tunnel failure after the client's retries), missing (never written).
 Infra errors and missing episodes are left out of the score denominators; complete is true only if every expected
-episode was scored.
+episode was scored (null without --expected: unknown).
 share_unparseable: no valid action for the current page (unparseable or unsafe reply, or a BID not in the tree:
   MiniWoB kind "invalid", WebShop error "unsafe_or_invalid"); share_rejected: a valid-looking action the env refused.
 Greedy runs are not bit-reproducible on vLLM (batch composition changes the math): on 2026-11-28 two runs of
@@ -83,8 +83,8 @@ def summarize(miniwob: list[dict], webshop: list[dict], label: str = "",
         "share_unparseable": share("unparseable"), "share_rejected": share("rejected"),
         "mean_thinking_tokens": round(sum(thinking) / len(thinking), 1) if thinking else None,
         **suites,
-        "complete": all(v["scored"] == v["expected"] and not v["missing"] and not v["duplicates"]
-                         for v in suites.values()),
+        "complete": None if None in expected else all(
+            v["scored"] == v["expected"] and not v["missing"] and not v["duplicates"] for v in suites.values()),
     }
 
 

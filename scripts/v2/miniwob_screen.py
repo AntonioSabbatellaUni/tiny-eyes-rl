@@ -42,7 +42,8 @@ TASK_SPLITS = {entry["task_id"]: split for split in ("train", "validation", "tes
                for entry in _manifest.get(split, [])}
 
 
-INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # covers a ~60 s tunnel drop
+INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # per outage: covers a ~60 s tunnel drop
+MAX_ATTEMPTS = 20  # hard cap per episode (each outage gets INFRA_WAIT_S, so bound the number of outages)
 
 
 def _user_content(user: str, image=None) -> list[dict]:
@@ -553,14 +554,16 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             # infra failure (tunnel/lease): restart the episode from scratch (new lease, same task+seed)
             # with backoff until INFRA_WAIT_S has passed, then record it as an infra error (not a failure)
             first_fail, delay = None, 2.0
-            while True:
+            for attempt in range(MAX_ATTEMPTS):
                 episode = run_one(worker, *job)
                 if not (env_url and worker.transport_failed):
                     break
                 now = time.monotonic()
+                if "screenshot_policy" in episode:  # got past reset: budget per outage, not per episode
+                    first_fail = None
                 first_fail = first_fail or now
                 left = INFRA_WAIT_S - (now - first_fail)
-                if left <= 0:
+                if left <= 0 or attempt == MAX_ATTEMPTS - 1:
                     episode["infra_error"] = True
                     break
                 time.sleep(min(delay * random.uniform(0.75, 1.25), left))

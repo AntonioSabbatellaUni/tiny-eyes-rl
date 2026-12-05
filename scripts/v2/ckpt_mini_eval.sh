@@ -28,7 +28,13 @@ trap 'say "deadline ${DEADLINE}s or signal: stopping"; exit 124' TERM INT
 
 # the launcher heals the tunnel; here a down env-server only skips this step
 st=$(scripts/v2/tunnel_mac2019.sh status 2>&1) || true
-grep -Eq '^env-server.*"ok": true' <<< "$st" || { say "env-server tunnel down: skipped"; exit 2; }
+# a skip (nothing deployed) gives back the launcher's try (vast_pilot.sh .tries), at most 10 times per step
+if ! grep -Eq '^env-server.*"ok": true' <<< "$st"; then
+  skips=$(( $(cat "$OUT/.skips" 2>/dev/null || echo 0) + 1 )); echo $skips > "$OUT/.skips"
+  t=$(cat "$OUT/.tries" 2>/dev/null || echo 0)
+  [ $skips -le 10 ] && [ "$t" -gt 0 ] && echo $((t - 1)) > "$OUT/.tries"
+  say "env-server tunnel down: skipped ($skips)"; exit 2
+fi
 
 say "deploy ($APP)"
 APP_NAME=$APP MODE=vllm GPU=${GPU:-A10G} PILOT_INIT_MODEL="$REF" modal deploy scripts/v2/modal_demo.py > "$OUT/deploy.log" 2>&1 \

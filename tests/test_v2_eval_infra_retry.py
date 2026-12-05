@@ -30,11 +30,17 @@ from tiny_eyes.train.v2_env import _TransportError
 spec = importlib.util.spec_from_file_location("screen", {script!r})
 screen = importlib.util.module_from_spec(spec); spec.loader.exec_module(screen)
 screen._http_generator = lambda *a, **k: ((lambda messages, seed=None: ("click('12')", 1, 0, False)), "stub")
+state = {{"until": None}}  # second=True: up after the first outage, then drop mid-episode for 70 s
 class FlakyEnv(screen.RemoteEnv):
     async def open(self):
-        if down():
+        if down() or (state["until"] and time.monotonic() < state["until"]):
             raise _TransportError("tunnel down")
         return await super().open()
+    async def request(self, req):
+        if {second} and state["until"] is None:
+            state["until"] = time.monotonic() + 70
+            raise _TransportError("tunnel down again")
+        return await super().request(req)
 screen.RemoteEnv = FlakyEnv
 with pool_server(token="t") as (url, _b, _p):
     import os; os.environ["TINY_EYES_V2_ENV_TOKEN"] = "t"
@@ -53,10 +59,15 @@ import tiny_eyes.v2_model_client as mc
 mc.api_key_from_env = lambda: None
 mc.ModelClient = lambda *a, **k: type("C", (), {{}})()
 mc.RemoteSampler = lambda *a, **k: (lambda messages, seed: ("click('5')", 1, 1))
-clicked = []
+clicked, state = [], {{"until": None}}
 def http(method, url, data=None):
-    if down():
+    if down() or (state["until"] and time.monotonic() < state["until"]):
         raise OSError("tunnel down")
+    if {second} and state["until"] is None and method == "GET" and url != "http://ws/x":
+        if "got" in state:  # second call: the episode is past its start
+            state["until"] = time.monotonic() + 70
+            raise OSError("tunnel down again")
+        state["got"] = 1
     return ("bought" if clicked else "page", url, None)
 ws.http = http
 ws.instruction_of = lambda page: "a red shirt"
@@ -68,10 +79,10 @@ ws.main()
 """
 
 
-def _run(tmp_path, template, script, outage, extra=""):
+def _run(tmp_path, template, script, outage, extra="", second=False):
     out = tmp_path / "out.jsonl"
     code = template.format(tests=str(ROOT / "tests"), script=str(ROOT / script), out=str(out), outage=outage,
-                           extra=extra)
+                           extra=extra, second=second)
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "TINY_EYES_ACTION_FORMAT": "text",
            "TINY_EYES_EVAL_INFRA_WAIT_S": "90"}
     proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=ROOT)
@@ -156,3 +167,29 @@ def test_duplicate_row_cannot_hide_a_missing_episode():
     s = summarize([a, dict(a)], [], expected=(2, 0))
     assert s["miniwob"] == {"expected": 2, "scored": 1, "infra_errors": 0, "missing": 1, "duplicates": 1}
     assert s["complete"] is False
+
+
+def test_retry_budget_is_per_outage_not_per_episode(tmp_path):
+    # 40 s outage, then the episode starts and drops again for 70 s: 110 s in total but each outage < 90 s
+    (row,) = _run(tmp_path, _MINIWOB, "scripts/v2/miniwob_screen.py", outage=40, second=True)
+    assert not row.get("infra_error") and row["result"]["reward"] == 1.0
+    (row,) = _run(tmp_path, _WEBSHOP, "scripts/v2/webshop_rollouts.py", outage=40, second=True)
+    assert row["reward"] == 1.0 and "infra_error" not in row
+
+
+def test_tunnel_down_skip_does_not_burn_a_launcher_try(tmp_path):
+    import shutil
+    (tmp_path / "scripts/v2").mkdir(parents=True)
+    (tmp_path / "configs/v2").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/v2/ckpt_mini_eval.sh", tmp_path / "scripts/v2/")
+    shutil.copy(ROOT / "configs/v2/pilot.env", tmp_path / "configs/v2/")
+    fake = tmp_path / "scripts/v2/tunnel_mac2019.sh"
+    fake.write_text('#!/bin/sh\necho \'env-server {"ok": false}\'\n'); fake.chmod(0o755)
+    d = tmp_path / "step10"; d.mkdir()
+    for i in range(12):  # the launcher's step: .tries += 1, then run the wrapper
+        (d / ".tries").write_text(str(int((d / ".tries").read_text() if (d / ".tries").exists() else 0) + 1))
+        rc = subprocess.run(["bash", str(tmp_path / "scripts/v2/ckpt_mini_eval.sh"), "r@step10", str(d)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,  # the deadline sleeper keeps pipes open
+                            env={**os.environ, "MINI_EVAL_DEADLINE_S": "1"}).returncode
+        assert rc == 2
+        assert (d / ".tries").read_text().strip() == ("0" if i < 10 else str(i - 9))  # refund, at most 10x
