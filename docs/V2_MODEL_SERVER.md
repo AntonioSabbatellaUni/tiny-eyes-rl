@@ -155,17 +155,16 @@ Each takes an OpenAI-compatible base URL (`http://host:8100/v1`), the token from
 | `scripts/v2/webarena_rollouts.py` | `--model-url`, `--model-name` | The runner uses M5-specific browser and site paths. |
 | `scripts/v2/daytoday_bench.py` | `--model-url` | greedy decoding (temperature 0). Skips the MPS slot wait. |
 
-## Run a MiniWoB screen on the Mac through the tunnel
+## Run a MiniWoB screen against the Mac env pool
 
 ```sh
 scripts/v2/model_server_up.sh                      # on the M5, the server must be up
-scripts/v2/miniwob_screen_mac2019.sh sync          # code, manifest and token file to the Mac
-scripts/v2/miniwob_screen_mac2019.sh run click-button-remote \
-    --tasks browsergym/miniwob.click-button --seeds 42 --group-size 2
+scripts/v2/tunnel_mac2019.sh up                    # env pool on M5 127.0.0.1:19201
+TINY_EYES_V2_ENV_TOKEN=$(cat ~/.config/tiny-eyes/env_pool_token) python scripts/v2/miniwob_screen.py \
+    --env-url http://127.0.0.1:19201 --model-url http://127.0.0.1:8100/v1 \
+    --tasks browsergym/miniwob.click-button --seeds 42 --group-size 2 \
+    --output results/v2/click-button-remote.jsonl
 ```
-
-The container is `tey-model-screen-<NAME>`, created with `--rm` and removed by name if left over. It
-gets `--cpus 2 --memory 3g`. Results come back to `results/v2/<NAME>.jsonl`.
 
 ## Verification
 
@@ -201,14 +200,14 @@ Greedy replies identical: **6/7**.
 
 **MiniWoB screen through the tunnel, from the 2019 Mac.** One family (click-button), seed 42, two samples,
 policy = the M5 MLX server (`--model-url http://host.internal:8100/v1`, `--worker process`), browser in
-`tey-model-screen-mlx-click-button-s42` on the Mac: `results/v2/mlx-click-button-s42.jsonl`.
+`tey-model-screen-mlx-click-button-s42` on the Mac: `results/v2/mlx-click-button-s42.jsonl` (not committed).
 Both episodes: reward 1.0, terminated, one action `click('12')`, `generator: model_server`,
 `served_model: v2-smoke/hf`.
 
-**Control, same server, browser in the M5's docker worker:** `results/v2/mlx-click-button-s42-m5docker.jsonl`,
+**Control, same server, browser in the M5's docker worker:** `results/v2/mlx-click-button-s42-m5docker.jsonl` (not committed),
 reward 1.0 on both samples. So the browser location (Mac container vs M5 docker) does not change the reward here.
 
-**Compared with the older local result** (`results/v2/miniwob_screen_local_click-button.jsonl`, reward 0.0 on
+**Compared with the older local result** (`results/v2/miniwob_screen_local_click-button.jsonl` (not committed), reward 0.0 on
 seed 42, two samples, prompt `browsergym-bid-v3`): not a like-for-like comparison. The stored run used an
 older prompt version and worker, and it ended on `done()` after `click('12')` without termination. The current
 code terminates on the click in both remote and M5-docker runs. Stated plainly: the reward changed, and the
