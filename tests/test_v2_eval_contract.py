@@ -120,3 +120,42 @@ def test_webshop_text_mode_prompt_unchanged():
     out = _webshop(["click('5')"], tools_mode=False)
     assert out["system"] == out["want"] and out["tools"] is None
     assert out["roles"] == ["system", "user"] and out["kinds"] == ["click"]
+
+
+_HIDDEN = """
+import importlib.util, json, types
+from tiny_eyes.v2_policy import BID_ERROR
+spec = importlib.util.spec_from_file_location("ws", {script!r})
+ws = importlib.util.module_from_spec(spec); spec.loader.exec_module(ws)
+clicked = []
+ws.http = lambda method, url, data=None: ("bought" if clicked else "page", url, None)
+ws.instruction_of = lambda page: "a red shirt"
+ws.render_webshop = lambda page, url: ("[5] searchbox\\n[7] button 'Buy Now'", {{"5": None, "7": None}})
+index = types.SimpleNamespace(run_tool=lambda call: "[7] button 'Buy Now'")
+ws.compress_observation = lambda tree: types.SimpleNamespace(text="[5] searchbox", index=index)
+ws.webshop_request = lambda action, elements: clicked.append(action) or {{"method": "GET", "target": "/x", "search": None}}
+ws.reward_of = lambda page: 1.0 if page == "bought" else None
+replies, seen = {replies!r}, []
+def sampler(messages, seed):
+    seen.append(messages)
+    return replies.pop(0), 1, 1
+ep = ws.run_episode("http://ws", 0, 0, 0, sampler, 5)
+print(json.dumps({{"tool_turn": seen[-1][-1]["content"], "bid_error": BID_ERROR, "clicked": clicked,
+                  "kinds": [d["kind"] for d in ep["decisions"]], "reward": ep["reward"]}}))
+"""
+
+
+def test_webshop_tools_mode_keeps_find_text_results_after_a_rejection_and_uses_training_feedback():
+    find = "<tool_call>\n<function=find_text>\n<parameter=query>\nBuy\n</parameter>\n</function>\n</tool_call>"
+    code = _HIDDEN.format(script=str(ROOT / "scripts/v2/webshop_rollouts.py"),
+                          replies=[find, "<tool_call>\n<function=click>", CLICK.format(7)])
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "TINY_EYES_ACTION_FORMAT": "tools"}
+    proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=ROOT)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["kinds"] == ["observation_tool", "invalid", "click"] and out["clicked"] == ["click('7')"]
+    assert out["reward"] == 1.0  # [7] came only from find_text and survived the rejection
+    # training's tools-mode feedback: BID_ERROR, then the observation with reject_reason's error line
+    assert out["tool_turn"].startswith(out["bid_error"] + "\n\n")
+    assert "not one permitted call; allowed forms: exactly one complete <tool_call> of a provided tool" \
+        in out["tool_turn"]

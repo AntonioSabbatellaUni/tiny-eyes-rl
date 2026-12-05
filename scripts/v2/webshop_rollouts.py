@@ -31,8 +31,9 @@ TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tiny_eyes.v2_obs import compress_observation  # noqa: E402
-from tiny_eyes.v2_policy import (PROMPT_VERSION, SYSTEM, TOOLS_MODE, parse_observation_call,  # noqa: E402
-                                 select_action, user_message)
+from tiny_eyes.v2_policy import (BID_ERROR, PROMPT_VERSION, SCREENSHOT_OFF_ERROR, SYSTEM,  # noqa: E402
+                                 TOOLS_MODE, parse_observation_call, select_action,
+                                 tool_reject_reason, user_message)
 from tiny_eyes.v2_prompt_variants import tool_contract  # noqa: E402
 from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
 from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
@@ -89,7 +90,7 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
         tree, elements = render_webshop(page, url)
         if TOOLS_MODE:  # as the training pool: compressed tree, observation tools on the full one
             compressed = compress_observation(tree)
-            tree, index = compressed.text, compressed.index
+            tree, obs_index = compressed.text, compressed.index
         user = user_message(goal, tree, url.replace(sid, "fixed_session"), error)
         if not TOOLS_MODE:
             messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history,
@@ -117,11 +118,10 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
         if call is not None:  # read_element / find_text: no page change, result alone (as training)
             item["kind"] = "observation_tool"
             episode["decisions"].append(item)
-            tool_context.append(index.run_tool(call))
+            tool_context.append(obs_index.run_tool(call))
             history.extend([{"role": "assistant", "content": reply},
                             {"role": "tool", "content": tool_context[-1]}])
             continue
-        tool_context = []
         if action == "done()":
             item["kind"] = "done"
             episode["decisions"].append(item)
@@ -147,11 +147,19 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
                 except urllib.error.HTTPError as exc:  # a link the server does not serve: rejected
                     item["kind"], result = "invalid", f"action_error: HTTP {exc.code}"
         episode["decisions"].append(item)
-        if item["kind"] == "invalid":
+        error = result if item["kind"] == "invalid" else None
+        if TOOLS_MODE:  # the training loop's feedback; tool results last until the env answers
+            if action is None:
+                result, error = BID_ERROR, tool_reject_reason(action_reply, "\n".join([tree, *tool_context]))
+            elif action == "get_screenshot()":
+                result = error = SCREENSHOT_OFF_ERROR
+            else:
+                tool_context = []
+                if error is not None:
+                    result, error = BID_ERROR, "unsafe_or_invalid"
+        if error is not None:
             episode["invalid"] += 1
-            item["error"] = error = result
-        else:
-            error = None
+            item["error"] = error
         if TOOLS_MODE:  # result goes out with the next observation; history length: see training
             history.append({"role": "assistant", "content": reply})
         else:

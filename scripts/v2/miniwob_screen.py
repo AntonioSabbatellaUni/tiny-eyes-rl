@@ -28,8 +28,9 @@ sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
 from tiny_eyes.train.v2_env import RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
-from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE, parse_observation_call,
-                                 parse_reply, select_action, user_message)
+from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE,
+                                 parse_observation_call, parse_reply, select_action,
+                                 tool_reject_reason, user_message)
 from tiny_eyes.v2_prompt_variants import system_prompt, tool_contract
 
 # Split membership comes from the manifest so every reserved test family is refused,
@@ -505,18 +506,21 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 break
             if TOOLS_MODE:
                 history.append({"role": "assistant", "content": reply})
-                feedback = ("Rejected invalid/stale BID action." if response["type"] == "action_error"
-                            else "Action executed.")
+                feedback = BID_ERROR if response["type"] == "action_error" else "Action executed."
             if response["type"] == "action_error":
                 item["rejected"] = True  # the parser or the env refused it (stale/invalid BID)
                 if not TOOLS_MODE:
                     history.extend([{"role": "user", "content": content},
                                     {"role": "assistant", "content": reply},
-                                    {"role": "tool", "content": "Rejected invalid/stale BID action."}])
+                                    {"role": "tool", "content": BID_ERROR}])
                 last_error = response["error"]
                 if parsed_action is not None:  # the worker re-sends the unchanged observation
                     obs = json.loads(worker.stdout.readline())
-                tool_context = []
+                    tool_context = []  # as training: cleared whenever the env answers
+                elif TOOLS_MODE:  # as training: the reason, and the tool results stay
+                    last_error = tool_reject_reason(action_reply, "\n".join([obs["tree"], *tool_context]))
+                else:
+                    tool_context = []
             else:
                 if not TOOLS_MODE:
                     history.extend([{"role": "user", "content": content},

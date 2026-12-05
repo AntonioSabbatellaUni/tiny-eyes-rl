@@ -37,7 +37,9 @@ from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutp
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
-from tiny_eyes.v2_policy import (ALLOWED_FORMS, PROMPT_VERSION, TOOLS_MODE, WEBSHOP_FORMS, parse_observation_call,
+from tiny_eyes.v2_policy import (ALLOWED_FORMS, BID_ERROR, PROMPT_VERSION, SCREENSHOT_OFF_ERROR, TOOL_FORMS,
+                                 TOOLS_MODE, WEBSHOP_FORMS,
+                                 parse_observation_call,
                                  parse_reply, reject_reason, tool_call_to_action, user_message)
 from tiny_eyes.v2_prompt_variants import tool_contract
 
@@ -53,9 +55,7 @@ ENV_TRANSPORT_WAIT_S = float(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_WAIT_S",
 START_JITTER_S = float(os.environ.get("TINY_EYES_V2_START_JITTER_S", "0"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
-SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
 SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose a native action"
-BID_ERROR = "Rejected invalid/stale BID action."
 POLICY_ALIASES = {"none": "none", "off": "none", "on_demand": "on_demand",
                   "optional": "on_demand", "required": "on_demand",
                   "initial+on_demand": "initial+on_demand"}
@@ -273,7 +273,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         empty_streak = 0
         forms = WEBSHOP_FORMS if env_type == "webshop" else ALLOWED_FORMS  # for reject_reason
         if TOOLS_MODE:  # never point a tools-mode policy back to the text forms
-            forms = "exactly one complete <tool_call> of a provided tool"
+            forms = TOOL_FORMS
         screenshot_requests = 0
         screenshots_delivered = 0
         thinking_tokens = 0

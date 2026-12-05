@@ -199,6 +199,9 @@ ALLOWED_FORMS = ("click('BID'), dblclick('BID'), fill('BID', 'text'), clear('BID
 
 
 WEBSHOP_FORMS = "click('BID'), fill('BID', 'text')"
+TOOL_FORMS = "exactly one complete <tool_call> of a provided tool"  # tools mode: never the text forms
+BID_ERROR = "Rejected invalid/stale BID action."  # tool-turn text for any rejected action
+SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
 
 
 def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
@@ -216,6 +219,12 @@ def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
     bids = sorted(tree_bids(tree), key=lambda b: (len(b), b))
     label = "valid BIDs" if len(bids) <= 12 else "some valid BIDs"
     return f"BID '{bid}' is not in the current tree; {label}: [{', '.join(bids[:12])}]"
+
+
+def tool_reject_reason(reply: str, tree: str) -> str:
+    """Tools mode: reject_reason of the reply as the training loop computes it."""
+    action = tool_call_to_action(reply.strip()) or ("<invalid tool call>" if reply.strip() else "")
+    return reject_reason(action, tree, TOOL_FORMS)
 
 
 def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
