@@ -162,3 +162,8 @@ def test_tools_mode_contract_tool_lists_and_prompts():
         "webshop on_demand ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         f"miniwob none [{acts}'read_element', 'find_text'] False True",
         f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot'] False True"]
+
+
+def test_converter_rejects_unicode_digits_and_unsafe_bids():
+    assert tool_call_to_action(call("read_element", bid="12", offset="²")) is None
+    assert tool_call_to_action(call("click", bid="1'); click('2")) is None

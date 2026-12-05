@@ -114,9 +114,11 @@ def tool_call_to_action(reply: str) -> str | None:
         ok = quote and 0 < len(query) <= 200 and "\n" not in query
         return f"find_text({quote}{query}{quote})" if ok else None
     bid = args["bid"].strip().strip("[]'\"").strip()  # [12] or '12' -> 12; the tree check stays
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", bid):  # never let a bid carry quotes or a second call
+        return None
     if name == "read_element":
         numbers = [args[k].strip() for k in ("offset", "limit") if k in args]
-        if not all(n.isdigit() for n in numbers):
+        if not all(re.fullmatch(r"[0-9]+", n) for n in numbers):  # ASCII only: int('²') raises
             return None
         if not numbers:
             return f"read_element('{bid}')"
