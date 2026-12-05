@@ -92,14 +92,17 @@ class _AgentLoopBase:
         self.tokenizer = FakeTokenizer()
         self.server_manager = None
 
-    async def ct_build_initial_tokens(self, messages, *, images=None):
+    async def ct_build_initial_tokens(self, messages, *, images=None, tools=None):
         embedded = [part["image"] for message in messages
                     if isinstance(message["content"], list) for part in message["content"]
                     if part["type"] == "image"]
         assert embedded == (images or []), "Initial image must reach veRL's tokenizer"
         ids: list[int] = []
+        if tools:  # the Qwen3.5 template's tools block
+            ids += self.tokenizer.encode("# Tools " + " ".join(t["function"]["name"] for t in tools))
         for message in messages:
             ids += _render(self.tokenizer, message)
+        self.rendered_tools = tools
         return ids
 
     async def ct_merge_assistant_token(self, prompt_ids, gen_ids, response_mask,
@@ -111,7 +114,8 @@ class _AgentLoopBase:
         return merged, mask, response_logprobs + (assistant_logprobs or [0.0] * len(gen_ids))
 
     async def ct_merge_context_msg(self, previous, messages, prompt_ids, response_mask,
-                                   response_logprobs):
+                                   response_logprobs, tools=None):
+        self.merged_tools = tools
         delta: list[int] = []
         for message in messages[len(previous):]:
             delta += _render(self.tokenizer, message)
@@ -749,3 +753,115 @@ def test_trajectory_logs_the_page_after_the_ending_action(loop_mod, monkeypatch,
     _run(loop_mod, monkeypatch, ["click('12')"], env=PageEnv())
     rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
     assert rec["final_page"] == {"url": "https://x/done", "tree": "[1] heading 'Thanks'"}
+
+
+def test_action_only_reply_with_stripped_terminator_never_overflows(loop_mod, monkeypatch):
+    # The first prompt is context (not in the response): 6 tokens leave room for click('99') +
+    # <|im_end|> only if the sample keeps one slot for the terminator the backend strips.
+    out, server, _ = _run(loop_mod, monkeypatch, [("click('99')", False)] * 3,
+                          response_length=12, max_new_tokens=64)
+    assert len(out.response_mask) <= 12
+    assert server.calls[0]["max_tokens"] == 11
+
+
+class StepLimitEnv(ScriptedEnv):
+    async def request(self, payload):
+        if payload.get("kind") == "action" and payload["action"] == "click('13')":
+            self.payloads.append(payload)
+            return [{"type": "action_error", "error": "unsafe_or_invalid"},
+                    {"type": "result", "reward": 0.0, "terminated": False, "truncated": True}]
+        return await super().request(payload)
+
+
+def test_action_error_at_the_step_limit_counts_and_stays_truncated(loop_mod, monkeypatch):
+    monkeypatch.setenv("PILOT_MASK_TRUNCATED", "1")
+    env = StepLimitEnv()
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('13')"], env=env)
+    assert out.extra_fields["invalid_actions"] == 1
+    assert not any(out.response_mask)  # truncated: masked like a turn-limit stop
+    assert not any(p.get("kind") == "stop" for p in env.payloads)  # the env's result is kept, no extra stop
+
+
+@pytest.fixture
+def tools_mod(monkeypatch):
+    """The loop with TINY_EYES_ACTION_FORMAT=tools (import-time flag: reload, restore after)."""
+    import importlib
+
+    import tiny_eyes.v2_policy as policy
+    import tiny_eyes.v2_prompt_variants as variants
+
+    monkeypatch.setenv("TINY_EYES_ACTION_FORMAT", "tools")
+    importlib.reload(policy)
+    importlib.reload(variants)
+    base = types.ModuleType("verl.experimental.agent_loop.agent_loop")
+    base.AgentLoopBase = _AgentLoopBase
+    base.AgentLoopOutput = lambda **kwargs: SimpleNamespace(**kwargs)
+    base.register = lambda name: (lambda cls: cls)
+    for name in ("verl", "verl.experimental", "verl.experimental.agent_loop"):
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    monkeypatch.setitem(sys.modules, "verl.experimental.agent_loop.agent_loop", base)
+    spec = importlib.util.spec_from_file_location("v2_agent_loop_tools", LOOP_PATH)
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "v2_agent_loop_tools", module)
+    spec.loader.exec_module(module)
+    yield module
+    monkeypatch.delenv("TINY_EYES_ACTION_FORMAT")
+    importlib.reload(policy)
+    importlib.reload(variants)
+
+
+def _call(name, **params):
+    body = "".join(f"<parameter={k}>\n{v}\n</parameter>\n" for k, v in params.items())
+    return f"<tool_call>\n<function={name}>\n{body}</function>\n</tool_call>"
+
+
+class WebShopEnv(ScriptedEnv):
+    async def reset(self, task, seed, split="train"):
+        self.payloads.append({"kind": "reset", "task": task, "seed": seed})
+        return [{**OBS, "goal": "Buy it."}]
+
+
+@pytest.mark.parametrize("env_type", ["miniwob", "webshop"])
+def test_tools_mode_episode(tools_mod, monkeypatch, env_type, tmp_path):
+    import json
+    import os
+
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(tmp_path))
+    replies = [("t</think>", False), "click('12')",                      # text action: not a tool call
+               ("t</think>", False), _call("click", bid="99") + "<tool_call>",  # malformed
+               "t", _call("click", bid="13"),                           # forced close, env action_error
+               ("t</think>", False), (_call("click", bid="12"), False)]  # native click, stripped <|im_end|>
+    out, server, env = _run(loop_mod=tools_mod, monkeypatch=monkeypatch, replies=replies, enable_thinking=True,
+                            max_new_tokens=32, policy="none", env_type=env_type,
+                            env=WebShopEnv() if env_type == "webshop" else None)
+    assert out.reward_score == 1.0 and out.extra_fields["invalid_actions"] == 3
+    assert [p["action"] for p in env.payloads if p.get("kind") == "action"] == ["click('13')", "click('12')"]
+    text = FakeTokenizer().decode(out.prompt_ids + out.response_ids, skip_special_tokens=False)
+    assert text.startswith("# Tools click ") and "get_screenshot" not in text.split("<system>")[0]
+    assert _call("click", bid="12") in text  # raw call kept in history
+    assert "<tool_call> of a provided tool" in text and "allowed forms: click(" not in text  # tools-mode reject text
+    assert text.count("<user>") == 1  # only the first observation; later: feedback + observation = one tool turn
+    assert text.count("<tool>") == 3 and "Action executed." not in text
+    assert server.calls[1]["max_tokens"] >= 128  # tools floor over the 48 default
+    # inserted delimiters (forced </think>, appended <|im_end|>) are context; sampled tokens trained
+    closes = [m for t, m in zip(out.response_ids, out.response_mask) if t == FakeTokenizer.think_end]
+    assert closes == [1, 1, 0, 1]  # the forced close is not trained
+    assert out.response_ids[-1] == FakeTokenizer.im_end and out.response_mask[-1] == 0  # appended
+    assert out.response_logprobs[-2] == -0.5  # sampled tokens keep their logprobs
+    assert len(out.response_logprobs) == len(out.response_mask)
+    rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
+    assert rec["action_format"] == "tools" and rec["prompt_version"].endswith("-tools")
+    assert rec["action_tokens"] >= 128 and "click" in rec["tool_names"]
+    assert ("fill" in rec["tool_names"]) and (("dblclick" in rec["tool_names"]) == (env_type == "miniwob"))
+
+
+def test_text_mode_has_no_tools_and_two_feedback_turns(loop_mod, monkeypatch, tmp_path):
+    import json
+    import os
+
+    monkeypatch.setenv("TINY_EYES_V2_TRAJ_DIR", str(tmp_path))
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('99')", "click('12')"])
+    text = FakeTokenizer().decode(out.prompt_ids + out.response_ids, skip_special_tokens=False)
+    assert "# Tools" not in text and text.count("<tool>") == 1 and text.count("<user>") == 2
+    rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
+    assert rec["action_format"] == "text" and rec["tool_names"] == [] and rec["action_tokens"] == 48

@@ -37,8 +37,8 @@ from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutp
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
-from tiny_eyes.v2_policy import (ALLOWED_FORMS, WEBSHOP_FORMS, parse_observation_call, parse_reply, reject_reason,
-                                 user_message)
+from tiny_eyes.v2_policy import (ALLOWED_FORMS, PROMPT_VERSION, TOOLS_MODE, WEBSHOP_FORMS, parse_observation_call,
+                                 parse_reply, reject_reason, tool_call_to_action, user_message)
 from tiny_eyes.v2_prompt_variants import tool_contract
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,7 @@ class _Traj:
     response_mask: list[int] = field(default_factory=list)
     response_logprobs: list[float] = field(default_factory=list)
     image_data: list = field(default_factory=list)
+    tools: list[dict] = field(default_factory=list)  # tools mode: rendered by the chat template
 
 
 def _observation(msgs: list[dict]) -> dict:
@@ -125,7 +126,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         self.response_length = int(self.rollout_config.response_length)
         self.max_turns = int(kwargs.get("max_turns", os.getenv("TINY_EYES_V2_MAX_TURNS", "12")))
         self.max_new_tokens = int(kwargs.get("max_new_tokens", 128))
-        self.action_tokens = int(kwargs.get("action_tokens", 48))
+        # tools mode: a <tool_call> needs >= 128 tokens (same floor as the eval's ACTION_TOKENS)
+        self.action_tokens = max(int(kwargs.get("action_tokens", 48)), 128 if TOOLS_MODE else 0)
         thinking = kwargs.get("enable_thinking", os.getenv("PILOT_ENABLE_THINKING", "false"))
         self.enable_thinking = str(thinking).lower() in {"1", "true", "yes"}
         self.max_screenshots = int(kwargs.get("max_screenshots", 1))
@@ -169,6 +171,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         merged, mask, logprobs = await self.ct_merge_context_msg(
             previous, st.messages, st.prompt_ids, st.response_mask,
             st.response_logprobs if st.response_logprobs else None,
+            **({"tools": st.tools} if st.tools else {}),
         )
         if len(mask) > self.response_length:
             st.prompt_ids, st.response_mask, st.response_logprobs = saved
@@ -178,6 +181,17 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         if logprobs is not None:
             st.response_logprobs = list(logprobs)
         return True
+
+    @staticmethod
+    def _feedback(st: _Traj, tool_content, user_text: str) -> None:
+        """Action feedback then the new observation. Tools mode: one "tool" turn, because the Qwen3.5
+        template drops the previous thought when a plain user turn follows."""
+        if not TOOLS_MODE:
+            st.messages += [{"role": "tool", "content": tool_content}, {"role": "user", "content": user_text}]
+        elif isinstance(tool_content, str):
+            st.messages.append({"role": "tool", "content": f"{tool_content}\n\n{user_text}"})
+        else:
+            st.messages.append({"role": "tool", "content": [*tool_content, {"type": "text", "text": user_text}]})
 
     async def run(self, sampling_params: dict, **kwargs) -> AgentLoopOutput:
         """Restart the whole episode (new lease, same task/seed, current weights) when the pool
@@ -258,6 +272,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         empty_replies = 0  # no action text at all (also counted in invalid_actions)
         empty_streak = 0
         forms = WEBSHOP_FORMS if env_type == "webshop" else ALLOWED_FORMS  # for reject_reason
+        if TOOLS_MODE:  # never point a tools-mode policy back to the text forms
+            forms = "exactly one complete <tool_call> of a provided tool"
         screenshot_requests = 0
         screenshots_delivered = 0
         thinking_tokens = 0
@@ -269,6 +285,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         traj_screenshots: list[dict] = []
         actions: list[dict] = []
         extra: dict = {}
+        step_limit = False  # an env result that truncated the episode (step limit), not a task ending
         try:
             obs = _observation(await env.reset(task, seed, split))
             first_image = None
@@ -280,13 +297,14 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 screenshots_delivered += 1
             if log_shots:
                 await _log_screenshot(env, traj_screenshots, 0)
+            system, tools = tool_contract(env_type, policy)
             st = _Traj(prompt_ids=[], messages=[
-                {"role": "system", "content": _environment_prompt(policy, env_type)},
+                {"role": "system", "content": system},
                 {"role": "user", "content": _user_content(obs, first_image)},
-            ], image_data=[first_image] if first_image is not None else [])
+            ], image_data=[first_image] if first_image is not None else [], tools=tools)
             # veRL expands initial image placeholders only from the explicit images argument.
             st.prompt_ids = await self.ct_build_initial_tokens(
-                st.messages, images=st.image_data or None
+                st.messages, images=st.image_data or None, **({"tools": tools} if tools else {})
             )
             think_end_ids = self.tokenizer.encode("</think>")
             newline_ids = self.tokenizer.encode("\n\n")
@@ -356,7 +374,11 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     assistant_ids.extend(newline_ids)
                     action = await sample(self.action_tokens, [im_end_id])
                 else:
-                    action = await sample(min(self.max_new_tokens, remaining), [im_end_id])
+                    # keep room for an <|im_end|> the backend may strip (appended below)
+                    budget = min(self.max_new_tokens, remaining - len(im_end_ids))
+                    if budget <= 0:
+                        break
+                    action = await sample(budget, [im_end_id])
                 action_ids = list(action.token_ids)
                 action_content_ids = list(action_ids)
                 while action_content_ids and action_content_ids[-1] in eos_ids:
@@ -365,6 +387,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if action_ids[-len(im_end_ids):] != im_end_ids:
                     self._append_context_tokens(st, im_end_ids)
                 reply = self.tokenizer.decode(action_ids, skip_special_tokens=True).strip()
+                if TOOLS_MODE:  # history keeps the raw <tool_call>; dispatch uses its text action
+                    raw = self.tokenizer.decode(action_content_ids, skip_special_tokens=False).strip()
+                    reply = tool_call_to_action(raw) or ("<invalid tool call>" if raw else "")
                 empty_streak = 0 if reply else empty_streak
                 full_reply = self.tokenizer.decode(assistant_ids, skip_special_tokens=False)
                 # Keep generated IDs in the trajectory as sampled. veRL CT appends those IDs,
@@ -376,9 +401,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if reply == "get_screenshot()" and screenshots:
                     if screenshot_requests >= self.max_screenshots:
                         invalid_actions += 1
-                        st.messages.append({"role": "tool", "content": SCREENSHOT_BUDGET_ERROR})
-                        st.messages.append({"role": "user", "content": _user_prompt(
-                            obs, SCREENSHOT_BUDGET_ERROR)})
+                        self._feedback(st, SCREENSHOT_BUDGET_ERROR, _user_prompt(obs, SCREENSHOT_BUDGET_ERROR))
                         if not await self._merge_context(st, previous):
                             break
                         continue
@@ -391,14 +414,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         image = Image.open(io.BytesIO(raw)).convert("RGB")
                         st.image_data.append(image)
                         screenshots_delivered += 1
-                        st.messages.append({"role": "tool", "content": [
-                            {"type": "text", "text": "Requested screenshot."},
-                            {"type": "image", "image": image},
-                        ]})
+                        self._feedback(st, [{"type": "text", "text": "Requested screenshot."},
+                                            {"type": "image", "image": image}], _user_prompt(obs))
                     else:
-                        st.messages.append({"role": "tool",
-                                            "content": str(shot.get("error", "unavailable"))})
-                    st.messages.append({"role": "user", "content": _user_prompt(obs)})
+                        self._feedback(st, str(shot.get("error", "unavailable")), _user_prompt(obs))
                     tool_context.clear()
                     actions.append({"kind": "screenshot", "turn": turn})
                     if not await self._merge_context(st, previous):
@@ -409,9 +428,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     parsed = _parse_safe_reply(reply, tree)
                     if parsed is None:
                         invalid_actions += 1
-                        st.messages.append({"role": "tool", "content": BID_ERROR})
-                        st.messages.append({"role": "user", "content": _user_prompt(
-                            obs, reject_reason(reply, tree, forms))})
+                        self._feedback(st, BID_ERROR, _user_prompt(obs, reject_reason(reply, tree, forms)))
                         if not await self._merge_context(st, previous):
                             break
                         continue
@@ -440,9 +457,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     empty_streak += not reply
                     if MAX_EMPTY_STREAK and empty_streak >= MAX_EMPTY_STREAK:
                         break  # recovery after empties is rare: stop like a turn limit
-                    st.messages.append({"role": "tool", "content": error})
-                    st.messages.append({"role": "user", "content": _user_prompt(
-                        obs, reject_reason(reply, tree, forms) if error == BID_ERROR else error)})
+                    self._feedback(st, error, _user_prompt(
+                        obs, reject_reason(reply, tree, forms) if error == BID_ERROR else error))
                     if not await self._merge_context(st, previous):
                         break
                     continue
@@ -450,8 +466,11 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 msgs = await env.request({"kind": "action", "action": parsed})
                 actions.append({"kind": "native_bid", "action": parsed, "turn": turn})
                 final = msgs[-1]
+                action_error = any(m.get("type") == "action_error" for m in msgs)
+                invalid_actions += action_error  # also when the step limit ends the episode
                 if final.get("type") == "result":
                     result = final
+                    step_limit = bool(final.get("truncated")) and not final.get("terminated")
                     reward = float(final.get("reward", 0.0))
                     # The page after a rewarded episode-ending action (RemoteEnv keeps it; the model
                     # never sees it), so successful episodes can later teach done() on that page.
@@ -461,24 +480,19 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         final_page = {"url": page.get("url", ""),
                                       "tree": page.get("axtree", page.get("tree", ""))}
                     break
-                action_error = any(m.get("type") == "action_error" for m in msgs)
-                if action_error:
-                    invalid_actions += 1
-                    st.messages.append({"role": "tool", "content": BID_ERROR})
-                else:
-                    st.messages.append({"role": "tool", "content": "Action executed."})
                 obs = _observation(msgs)
                 tool_context.clear()
                 if log_shots:
                     await _log_screenshot(env, traj_screenshots, turn + 1)
-                st.messages.append({"role": "user", "content": _user_prompt(
-                    obs, "unsafe_or_invalid" if action_error else None)})
+                self._feedback(st, BID_ERROR if action_error else "Action executed.",
+                               _user_prompt(obs, "unsafe_or_invalid" if action_error else None))
                 if not await self._merge_context(st, previous):
                     break
 
             truncated = result is None
             if truncated:  # budget, overflow or turn limit: a native stop, no more actions
                 result = (await env.request({"kind": "stop"}))[-1]
+            truncated = truncated or step_limit  # the env's own step limit: keep its result, mask as truncated
             if result.get("type") != "result":
                 raise EnvError(f"expected a terminal result, got {result.get('type')}")
             if result.get("error"):
@@ -525,6 +539,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "screenshots": traj_screenshots, "final_page": final_page,
                 "t_start": t_start, "t_end": time.time(), "env_s": round(timing["env"], 2),
                 "gen_s": round(timing["gen"], 2), "turn_times": turn_times,
+                "action_format": "tools" if TOOLS_MODE else "text", "prompt_version": PROMPT_VERSION,
+                "tool_names": [t["function"]["name"] for t in st.tools], "action_tokens": self.action_tokens,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
                 prompt_ids=prompt_out,
