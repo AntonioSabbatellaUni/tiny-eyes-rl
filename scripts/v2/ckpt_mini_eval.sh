@@ -4,7 +4,8 @@
 # MiniWoB 13 test families x seed 200000 (max 12 steps) and WebShop 13 human test goals (max 10
 # decisions), greedy, thinking per configs/v2/pilot.env, in parallel (MiniWoB concurrency 4: the env pool is
 # shared with training; WebShop 13), then `modal app stop` of its own app (APP_NAME, default
-# tiny-eyes-v2-minieval). Deadline MINI_EVAL_DEADLINE_S (1500). Writes <out_dir>/{miniwob_test,webshop_heldout}.jsonl and summary.json (one line).
+# tiny-eyes-v2-minieval). Deadline MINI_EVAL_DEADLINE_S (1500). Writes <out_dir>/{miniwob_test,webshop_heldout}.jsonl and summary.json (one line);
+# exits nonzero when a client failed or the summary is not complete (the launcher then retries).
 # Costs money (~15 min of A10G). Env: M5_PY (eval venv), GPU (A10G).
 set -euo pipefail
 REF=${1:?hf_repo@revision}; OUT=${2:?out_dir}
@@ -27,7 +28,13 @@ trap 'say "deadline ${DEADLINE}s or signal: stopping"; exit 124' TERM INT
 
 # the launcher heals the tunnel; here a down env-server only skips this step
 st=$(scripts/v2/tunnel_mac2019.sh status 2>&1) || true
-grep -Eq '^env-server.*"ok": true' <<< "$st" || { say "env-server tunnel down: skipped"; exit 2; }
+# a skip (nothing deployed) gives back the launcher's try (vast_pilot.sh .tries), at most 10 times per step
+if ! grep -Eq '^env-server.*"ok": true' <<< "$st"; then
+  skips=$(( $(cat "$OUT/.skips" 2>/dev/null || echo 0) + 1 )); echo $skips > "$OUT/.skips"
+  t=$(cat "$OUT/.tries" 2>/dev/null || echo 0)
+  [ $skips -le 10 ] && [ "$t" -gt 0 ] && echo $((t - 1)) > "$OUT/.tries"
+  say "env-server tunnel down: skipped ($skips)"; exit 2
+fi
 
 say "deploy ($APP)"
 APP_NAME=$APP MODE=vllm GPU=${GPU:-A10G} PILOT_INIT_MODEL="$REF" modal deploy scripts/v2/modal_demo.py > "$OUT/deploy.log" 2>&1 \
@@ -56,7 +63,10 @@ env PYTHONPATH=src HF_HUB_OFFLINE=1 "$PY" scripts/v2/webshop_rollouts.py "${comm
   --samples 1 --max-decisions 10 --out "$OUT/webshop_heldout.jsonl" > "$OUT/webshop.log" 2>&1 & ws=$!; kids+=($ws)
 rc=0; wait $mw || rc=$?; wait $ws || rc=$?
 modal app stop -y "$APP" >/dev/null 2>&1 || true; deployed=0
+n_mw=$(tr ',' '\n' <<< "$tasks" | grep -c .); n_ws=$(tr ',' '\n' <<< "$("$PY" scripts/v2/suite_args.py webshop-test)" | grep -c .)
 PYTHONPATH=src "$PY" -m tiny_eyes.v2_mini_eval "$OUT/miniwob_test.jsonl" "$OUT/webshop_heldout.jsonl" \
-  --label "$REF" > "$OUT/summary.json"
+  --label "$REF" --expected "$n_mw,$n_ws" > "$OUT/summary.json"
 say "$(cat "$OUT/summary.json") (client exit $rc)"
+# incomplete (infra errors / missing episodes): keep the summary for inspection, fail so the launcher retries
+grep -q '"complete": true' "$OUT/summary.json" || { [ $rc -ne 0 ] || rc=3; say "incomplete eval (exit $rc)"; }
 exit $rc

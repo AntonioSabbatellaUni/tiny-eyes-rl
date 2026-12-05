@@ -16,6 +16,7 @@ import concurrent.futures
 import json
 import threading
 import os
+import random
 import subprocess
 import sys
 import time
@@ -25,7 +26,7 @@ from pathlib import Path
 _repo = Path(__file__).resolve().parents[2] if len(Path(__file__).resolve().parents) > 2 else None
 sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
-from tiny_eyes.train.v2_env import RemoteEnv, _TransportError
+from tiny_eyes.train.v2_env import EnvInfraError, RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE,
@@ -39,6 +40,10 @@ MANIFEST = _repo / "manifests" / "v2_miniwob_tasks.json" if _repo else None
 _manifest = json.loads(MANIFEST.read_text()) if MANIFEST and MANIFEST.exists() else {}
 TASK_SPLITS = {entry["task_id"]: split for split in ("train", "validation", "test")
                for entry in _manifest.get(split, [])}
+
+
+INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # per outage: covers a ~60 s tunnel drop
+MAX_ATTEMPTS = 20  # hard cap per episode (each outage gets INFRA_WAIT_S, so bound the number of outages)
 
 
 def _user_content(user: str, image=None) -> list[dict]:
@@ -151,7 +156,7 @@ class _RemoteWorker:
             else:
                 msgs = asyncio.run(self.env.request(req))
         except Exception as e:  # noqa: BLE001 - an infra failure ends the episode, as locally
-            self.transport_failed = isinstance(e, _TransportError)
+            self.transport_failed = isinstance(e, (_TransportError, EnvInfraError))
             msgs = [{"type": "result", "error": f"{type(e).__name__}: {e}"}]
         if any(m.get("type") == "result" for m in msgs):
             self._end_episode()
@@ -358,7 +363,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         worker_ctx = _remote_worker(env_url, os.environ.get("TINY_EYES_V2_ENV_TOKEN") or None)
     else:
         worker_ctx = _managed_worker(command)
-    def run_one(worker, records, lock, task, seed, group_idx):
+    def run_one(worker, task, seed, group_idx):
         sample_seed = seed * 100000 + group_idx * 997
         episode = {"task": task, "seed": seed, "group_index": group_idx,
                    "split": TASK_SPLITS.get(task, "unassigned"),
@@ -375,11 +380,10 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         obs = json.loads(worker.stdout.readline())
         if obs.get("type") != "observation":
             episode["result"] = obs
-            _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
-            records.flush()
+            episode.pop("start_time")
             print(json.dumps({"task": task, "seed": seed, "group": group_idx,
                               "result": obs}), flush=True)
-            return
+            return episode
         episode["screenshot_policy"] = screenshot_policy
         pending_image = None  # the automatic screenshot, if the policy takes one
         if screenshot_policy == "initial+on_demand":
@@ -391,9 +395,8 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             if "png" not in shot:
                 episode["result"] = {"type": "result", "error":
                                      f"initial screenshot unavailable: {shot.get('error')}"}
-                _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
-                records.flush()
-                return
+                episode.pop("start_time")
+                return episode
             raw = base64.b64decode(shot.pop("png"))
             pending_image = Image.open(io.BytesIO(raw)).convert("RGB")
             shot["sha256"] = hashlib.sha256(raw).hexdigest()
@@ -534,11 +537,10 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             worker.stdin.flush()
             episode["result"] = json.loads(worker.stdout.readline())
         episode["duration_s"] = round(time.time() - episode.pop("start_time"), 3)
-        _w(records, lock, json.dumps(episode, ensure_ascii=False) + "\n")
-        records.flush()
         print(json.dumps({"task":task, "split":episode["split"], "seed":seed,
                           "group":group_idx, "result":episode.get("result"),
                           "duration_s":episode["duration_s"]}), flush=True)
+        return episode
     jobs = [(t, s, g) for t in tasks for s in seeds for g in range(group_size)]
     lock = threading.Lock()
     consecutive_errors = 0
@@ -549,7 +551,24 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         for job in chunk:
             if abort.is_set():
                 return
-            run_one(worker, out, lock, *job)
+            # infra failure (tunnel/lease): restart the episode from scratch (new lease, same task+seed)
+            # with backoff until INFRA_WAIT_S has passed, then record it as an infra error (not a failure)
+            first_fail, delay = None, 2.0
+            for attempt in range(MAX_ATTEMPTS):
+                episode = run_one(worker, *job)
+                if not (env_url and worker.transport_failed):
+                    break
+                now = time.monotonic()
+                if "screenshot_policy" in episode:  # got past reset: budget per outage, not per episode
+                    first_fail = None
+                first_fail = first_fail or now
+                left = INFRA_WAIT_S - (now - first_fail)
+                if left <= 0 or attempt == MAX_ATTEMPTS - 1:
+                    episode["infra_error"] = True
+                    break
+                time.sleep(min(delay * random.uniform(0.75, 1.25), left))
+                delay = min(delay * 2, 30.0)
+            _w(out, lock, json.dumps(episode, ensure_ascii=False) + "\n")
             if env_url:
                 with lock:
                     if worker.transport_failed:

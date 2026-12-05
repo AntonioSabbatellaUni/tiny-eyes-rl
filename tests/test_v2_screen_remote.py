@@ -107,6 +107,7 @@ def test_screen_aborts_after_eight_transport_errors(screen, monkeypatch, tmp_pat
         pytest.fail("an unreachable env must never reach generation")
 
     monkeypatch.setattr(screen.RemoteEnv, "open", fail_to_open)
+    monkeypatch.setattr(screen, "INFRA_WAIT_S", 0)  # no episode restarts: the abort counter alone
     monkeypatch.setattr(screen, "_http_generator", lambda *args: (unexpected_generation, "stub"))
     output = tmp_path / "screen.jsonl"
     with pytest.raises(SystemExit, match="8 consecutive env-pool transport errors"):
