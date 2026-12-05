@@ -15,6 +15,7 @@ ID=${1:?instance id}
 MAX_USD=${PILOT_MAX_USD:-4}
 MAX_HOURS=${HARD_STOP_HOURS:-8}
 EVERY=${EVERY:-120}
+STOP_EVERY=${STOP_EVERY:-30}   # retry delay until vast reports the instance not running
 START=${BUDGET_START_EPOCH:-$(date +%s)}
 TEST=${BUDGET_GUARD_TEST:-0}
 
@@ -39,7 +40,19 @@ stop_instance() {
   if [ "$TEST" = 1 ]; then echo "STOP $ID (test: no API call)"; return; fi
   curl -s -m 20 --config <(printf 'header = "Authorization: Bearer %s"\n' "$(cat "$HOME/.config/vastai/vast_api_key")") \
     -X PUT -H 'Content-Type: application/json' -d '{"state":"stopped"}' \
-    "https://console.vast.ai/api/v0/instances/$ID/" > /dev/null
+    "https://console.vast.ai/api/v0/instances/$ID/" | python3 -c '
+import json, sys
+sys.exit(0 if json.load(sys.stdin).get("success") is True else 1)'
+}
+
+# stop, then keep retrying until vast reports the instance is no longer running (a rejected or
+# lost PUT must not leave a paid GPU up)
+stop_confirmed() {
+  until stop_instance 2>/dev/null && { [ "$TEST" = 1 ] || [ "$(fields 2>/dev/null | cut -d' ' -f1)" != running ]; }; do
+    echo "$(date +%T) budget guard: stop of $ID not confirmed, retrying in ${STOP_EVERY}s"
+    sleep "$STOP_EVERY"
+  done
+  echo "$(date +%T) budget guard: $ID stopped"
 }
 
 # decide <elapsed seconds> <status> <dph> -> prints "stop <reason>" or "continue <spend>"
@@ -58,7 +71,7 @@ while true; do
   read -r status dph <<< "$(fields 2>/dev/null)"
   verdict=$(decide $(( $(date +%s) - START )) "$status" "$dph")
   case "$verdict" in
-    stop*) echo "$(date +%T) budget guard: ${verdict#stop }"; stop_instance; exit 0 ;;
+    stop*) echo "$(date +%T) budget guard: ${verdict#stop }"; stop_confirmed; exit 0 ;;
     gone*) echo "$(date +%T) instance $ID is ${verdict#gone }: budget guard exits"; exit 0 ;;
     retry) echo "$(date +%T) budget guard: status read failed, retrying" ;;
     *) echo "$(date +%T) budget guard: ${verdict#continue }" ;;

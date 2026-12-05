@@ -396,7 +396,7 @@ EST_USD=$(awk -v h="$EST_HOURS" -v r="$RATE" 'BEGIN{printf "%.2f", h * r}')
 step "cost estimate against the caps: stages [$ORDERED] ~${EST_HOURS} h x \$$RATE/h = ~\$$EST_USD (cap \$$MAX_USD, ${MAX_HOURS} h)"
 show "# the estimate uses PILOT_EST_HOURS_* from configs/v2/pilot.env"
 if [ "$DRY" = 0 ]; then
-  awk -v u="$EST_USD" -v c="$MAX_USD" 'BEGIN{exit !(u > c)}' && die "estimate \$$EST_USD exceeds PILOT_MAX_USD=$MAX_USD: select fewer stages or raise the cap knowingly"
+  awk -v h="$EST_HOURS" -v r="$RATE" -v c="$MAX_USD" 'BEGIN{exit !(h * r > c)}' && die "estimate \$$EST_USD exceeds PILOT_MAX_USD=$MAX_USD: select fewer stages or raise the cap knowingly"
   awk -v h="$EST_HOURS" -v c="$MAX_HOURS" 'BEGIN{exit !(h > c)}' && die "estimate ${EST_HOURS} h exceeds ${MAX_HOURS} h"
 else
   if awk -v u="$EST_USD" -v c="$MAX_USD" 'BEGIN{exit !(u > c)}' || awk -v h="$EST_HOURS" -v c="$MAX_HOURS" 'BEGIN{exit !(h > c)}'; then

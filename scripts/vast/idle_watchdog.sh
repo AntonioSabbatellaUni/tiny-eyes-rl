@@ -25,6 +25,18 @@ for i in json.load(sys.stdin).get("instances", []):
         print(i.get("actual_status"), i.get("public_ipaddr"), p)' "$ID"
 }
 
+# stop, then retry every STOP_EVERY s until vast reports the instance is no longer running
+stop_confirmed() {
+  until api -X PUT -H "Content-Type: application/json" -d '{"state":"stopped"}' \
+          "https://console.vast.ai/api/v0/instances/$ID/" | python3 -c '
+import json, sys
+sys.exit(0 if json.load(sys.stdin).get("success") is True else 1)' 2>/dev/null \
+        && [ "$(info 2>/dev/null | cut -d' ' -f1)" != running ]; do
+    echo "$(date +%T) stop of $ID not confirmed, retrying in ${STOP_EVERY:-30}s"; sleep "${STOP_EVERY:-30}"
+  done
+  echo "$(date +%T) $ID stopped"
+}
+
 # prints "<max gpu util %> <container cpu % of one core over 10 s> <keep_alive 0/1>"
 PROBE='u() { v=$(awk "/usage_usec/{print \$2}" /sys/fs/cgroup/cpu.stat 2>/dev/null)
   [ -n "$v" ] && echo $v || echo $(( $(cat /sys/fs/cgroup/cpuacct/cpuacct.usage) / 1000 )); }
@@ -38,8 +50,7 @@ while true; do
   # hard stop first, so an empty API reply cannot postpone it (HARD_STOP_HOURS may be fractional)
   if [ -n "$HARD_STOP_HOURS" ] && awk -v e=$(( $(date +%s) - START )) -v h="$HARD_STOP_HOURS" 'BEGIN{exit !(e >= h * 3600)}'; then
     echo "$(date +%T) hard stop after ${HARD_STOP_HOURS} h budget -> stopping $ID"
-    api -X PUT -H "Content-Type: application/json" -d '{"state":"stopped"}' \
-        "https://console.vast.ai/api/v0/instances/$ID/"; echo; exit 0
+    stop_confirmed; exit 0
   fi
   # an empty or broken API reply is not a state: retry instead of leaving the box unguarded
   if [ -z "$status" ]; then echo "$(date +%T) status read failed, retrying"; sleep "$EVERY"; continue; fi
@@ -57,8 +68,7 @@ while true; do
   fi
   if [ "$idle" -ge $((IDLE_MIN * 60)) ]; then
     echo "$(date +%T) idle ${IDLE_MIN} min -> stopping $ID"
-    api -X PUT -H "Content-Type: application/json" -d '{"state":"stopped"}' \
-        "https://console.vast.ai/api/v0/instances/$ID/"; echo; exit 0
+    stop_confirmed; exit 0
   fi
   sleep "$EVERY"
 done
