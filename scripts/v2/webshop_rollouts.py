@@ -30,13 +30,18 @@ TEMPERATURE = 0.8  # set by --temperature (eval uses 0: greedy)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tiny_eyes.v2_policy import PROMPT_VERSION, SYSTEM, select_action, user_message  # noqa: E402
+from tiny_eyes.v2_obs import compress_observation  # noqa: E402
+from tiny_eyes.v2_policy import (PROMPT_VERSION, SYSTEM, TOOLS_MODE, parse_observation_call,  # noqa: E402
+                                 select_action, user_message)
+from tiny_eyes.v2_prompt_variants import tool_contract  # noqa: E402
 from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
 from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
 MAX_CONSECUTIVE_ERRORS = 8  # as miniwob_screen.py
-HISTORY_EXCHANGES = 3  # keep the last N (observation, reply, result) turns in the prompt
+HISTORY_EXCHANGES = 3  # text mode: keep the last N (observation, reply, result) turns in the prompt
+# tools mode: the training contract (prompt + click/fill/done/read_element/find_text); text: frozen
+SYSTEM_PROMPT, TOOLS = tool_contract("webshop", "none") if TOOLS_MODE else (SYSTEM, None)
 
 
 SPLITS = ("train", "validation", "generalization_test", "test")
@@ -78,23 +83,45 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
     episode["forced_close_decisions"] = 0
     history: list[dict] = []
     error = None
+    result = None  # tools mode: the last action's result, sent with the next observation
+    tool_context: list[str] = []  # tools mode: read_element/find_text output on this page
     for d in range(max_decisions):
         tree, elements = render_webshop(page, url)
+        if TOOLS_MODE:  # as the training pool: compressed tree, observation tools on the full one
+            compressed = compress_observation(tree)
+            tree, index = compressed.text, compressed.index
         user = user_message(goal, tree, url.replace(sid, "fixed_session"), error)
-        messages = [{"role": "system", "content": SYSTEM}, *history,
-                    {"role": "user", "content": [{"type": "text", "text": user}]}]
+        if not TOOLS_MODE:
+            messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history,
+                        {"role": "user", "content": [{"type": "text", "text": user}]}]
+        else:  # as training: one user turn, then one tool turn per action (full history)
+            if not history:
+                history.append({"role": "user", "content": [{"type": "text", "text": user}]})
+            elif result is not None:
+                history.append({"role": "tool", "content": f"{result}\n\n{user}"})
+            result = None
+            messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
         reply, gen_tokens, prompt_tokens = sampler(messages, sample_seed + d)
         thought_tokens = int(getattr(sampler, "last_thinking_tokens", 0))
         forced_close = bool(getattr(sampler, "last_forced_close", False))
         episode["thinking_token_counts"].append(thought_tokens)
         episode["forced_close_decisions"] += int(forced_close)
         thinking, action_reply = split_thinking(reply, enable_thinking)
-        action, dropped = select_action(action_reply, tree)
+        action, dropped = select_action(action_reply, "\n".join([tree, *tool_context]))
         item = {"turn": d, "reply": reply, "action": action, "dropped": dropped,
                 "thinking": thinking,
                 "thinking_tokens": thought_tokens, "forced_close": forced_close,
                 "generated_tokens": gen_tokens, "prompt_tokens": prompt_tokens,
                 "obs_chars": len(tree), "obs_tokens_est": len(tree) // 4}
+        call = parse_observation_call(action) if TOOLS_MODE and action else None
+        if call is not None:  # read_element / find_text: no page change, result alone (as training)
+            item["kind"] = "observation_tool"
+            episode["decisions"].append(item)
+            tool_context.append(index.run_tool(call))
+            history.extend([{"role": "assistant", "content": reply},
+                            {"role": "tool", "content": tool_context[-1]}])
+            continue
+        tool_context = []
         if action == "done()":
             item["kind"] = "done"
             episode["decisions"].append(item)
@@ -125,10 +152,13 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
             item["error"] = error = result
         else:
             error = None
-        history.extend([{"role": "user", "content": user},
-                        {"role": "assistant", "content": reply},
-                        {"role": "tool", "content": result}])
-        history = history[-3 * HISTORY_EXCHANGES:]
+        if TOOLS_MODE:  # result goes out with the next observation; history length: see training
+            history.append({"role": "assistant", "content": reply})
+        else:
+            history.extend([{"role": "user", "content": user},
+                            {"role": "assistant", "content": reply},
+                            {"role": "tool", "content": result}])
+            history = history[-3 * HISTORY_EXCHANGES:]
         r = reward_of(page)  # only the purchase page carries WebShop's native reward
         if r is not None:
             episode["reward"] = float(r)
@@ -180,7 +210,7 @@ def main() -> None:
         from tiny_eyes.v2_model_client import ModelClient, RemoteSampler, api_key_from_env
 
         client = ModelClient(args.model_url, model=args.model_name, api_key=api_key_from_env())
-        client.tool_names = {"click", "fill", "done"}  # tools mode: the actions WebShop supports
+        client.tools = TOOLS  # tools mode: exactly the training tool list
         local = threading.local()  # the sampler keeps per-call stats (last_thinking_tokens)
 
         def get_sampler():

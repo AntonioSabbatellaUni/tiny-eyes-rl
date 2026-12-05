@@ -28,9 +28,9 @@ sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
 from tiny_eyes.train.v2_env import RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
-from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, parse_observation_call,
+from tiny_eyes.v2_policy import (CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE, parse_observation_call,
                                  parse_reply, select_action, user_message)
-from tiny_eyes.v2_prompt_variants import system_prompt
+from tiny_eyes.v2_prompt_variants import system_prompt, tool_contract
 
 # Split membership comes from the manifest so every reserved test family is refused,
 # not just the ones listed in a local dict.
@@ -269,7 +269,7 @@ def _browser_worker() -> None:
 
 
 def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
-                    temperature: float = 0.8, enable_thinking: bool = False):
+                    temperature: float = 0.8, enable_thinking: bool = False, tools=None):
     """Sampler against the shared M5 model server (scripts/v2/model_server_up.sh), no torch here.
 
     Thin wrapper over tiny_eyes.v2_model_client: the same decode settings and the action seed
@@ -279,6 +279,7 @@ def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
     from tiny_eyes.v2_model_client import ModelClient, api_key_from_env
 
     client = ModelClient(base_url, model=model_name, api_key=api_key_from_env())
+    client.tools = tools
 
     def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int, int, bool]:
         choice = client.chat(messages, max_tokens=max_new_tokens, temperature=temperature, top_p=0.95,
@@ -303,10 +304,13 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
          enable_thinking: bool = False) -> None:
     from PIL import Image
 
+    # tools mode: the training contract; text mode: the frozen eval prompt, no tools
+    system, tools = (tool_contract("miniwob", screenshot_policy) if TOOLS_MODE
+                     else (system_prompt(screenshot_policy), None))
     if model_url:  # the shared model server: no torch on this host
         torch = None
         generate, served_model = _http_generator(model_url, model_name, max_new_tokens, temperature,
-                                                 enable_thinking)
+                                                 enable_thinking, tools)
         generator_name = "model_server"
     else:
         import torch
@@ -321,7 +325,8 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         def generate(messages: list[dict], seed: int | None = None) -> tuple[str, int, int, bool]:
             batch = processor.apply_chat_template(messages, tokenize=True, return_dict=True,
                                                   return_tensors="pt", add_generation_prompt=True,
-                                                  enable_thinking=enable_thinking).to(model.device)
+                                                  enable_thinking=enable_thinking,
+                                                  tools=tools).to(model.device)
             with torch.inference_mode():
                 out = model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
                                      max_new_tokens=max_new_tokens, eos_token_id=stop_ids)
@@ -395,16 +400,25 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         history: list[dict] = []
         last_error = None
         tool_context: list[str] = []  # read_element/find_text output since the observation
+        feedback = None  # tools mode: the last action's result, sent with the next observation
         for _ in range(max_steps):
             user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
-            if tool_context:
+            if tool_context and not TOOLS_MODE:  # tools mode: results are in their own tool turns
                 user += "Observation tool results:\n" + "\n".join(tool_context) + "\n"
             content = _user_content(user, pending_image)
             pending_image = None
-            messages = [{"role": "system", "content": system_prompt(screenshot_policy)},
+            if TOOLS_MODE:  # as training: one user turn, then one tool turn per action
+                if not history:
+                    history.append({"role": "user", "content": content})
+                elif feedback is not None:
+                    history.append({"role": "tool", "content": f"{feedback}\n\n{user}"
+                                    if isinstance(feedback, str)
+                                    else [*feedback, {"type": "text", "text": user}]})
+                feedback = None
+            messages = [{"role": "system", "content": system},
                         *cap_history(history, os.environ.get(
                             "TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT)),
-                        {"role": "user", "content": content}]
+                        *([] if TOOLS_MODE else [{"role": "user", "content": content}])]
             action_seed = sample_seed + len(episode["actions"])
             if torch is not None:
                 torch.manual_seed(action_seed)
@@ -437,10 +451,16 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
                     screenshot.update(width=screenshot["width"], height=screenshot["height"])
                     episode["screenshots"].append({**screenshot, "bytes": len(raw)})
-                history.extend([{"role": "user", "content": content},
-                                {"role": "assistant", "content": action}])
                 obs = json.loads(worker.stdout.readline())
                 tool_context = []
+                if TOOLS_MODE:  # keep the raw <tool_call>; the image comes with the next observation
+                    history.append({"role": "assistant", "content": reply})
+                    feedback = ([{"type": "text", "text": "Requested screenshot."},
+                                 {"type": "image", "image": screenshot_image}] if raw is not None
+                                else str(screenshot.get("error", "screenshot unavailable")))
+                    continue
+                history.extend([{"role": "user", "content": content},
+                                {"role": "assistant", "content": action}])
                 if raw is not None:
                     history.append({"role": "tool", "content": [
                         {"type": "text", "text": "Requested screenshot."},
@@ -461,6 +481,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     episode["result"] = tool_result
                     break
                 tool_context.append(str(tool_result.get("text", tool_result.get("error", ""))))
+                if TOOLS_MODE:  # as training: the reply, then the result alone (no new observation)
+                    history.extend([{"role": "assistant", "content": reply},
+                                    {"role": "tool", "content": tool_context[-1]}])
                 continue
             if parsed_action == "done()":
                 item["kind"] = "done"
@@ -469,29 +492,36 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 worker.stdin.flush()
                 episode["result"] = json.loads(worker.stdout.readline())
                 break
-            if parsed_action is not None:
-                item["kind"] = "native_bid"
-            else:
-                item["kind"] = "invalid"
+            item["kind"] = "native_bid" if parsed_action is not None else "invalid"
             episode["actions"].append(item)
-            worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
-            worker.stdin.flush()
-            response = json.loads(worker.stdout.readline())
+            if parsed_action is None:  # never send an unvalidated reply: same feedback as the worker's
+                response = {"type": "action_error", "error": "unsafe_or_invalid"}
+            else:
+                worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
+                worker.stdin.flush()
+                response = json.loads(worker.stdout.readline())
             if response["type"] == "result":
                 episode["result"] = response
                 break
+            if TOOLS_MODE:
+                history.append({"role": "assistant", "content": reply})
+                feedback = ("Rejected invalid/stale BID action." if response["type"] == "action_error"
+                            else "Action executed.")
             if response["type"] == "action_error":
-                item["rejected"] = True  # parsed, but the env refused it (stale/invalid BID)
-                history.extend([{"role": "user", "content": content},
-                                {"role": "assistant", "content": reply},
-                                {"role": "tool", "content": "Rejected invalid/stale BID action."}])
+                item["rejected"] = True  # the parser or the env refused it (stale/invalid BID)
+                if not TOOLS_MODE:
+                    history.extend([{"role": "user", "content": content},
+                                    {"role": "assistant", "content": reply},
+                                    {"role": "tool", "content": "Rejected invalid/stale BID action."}])
                 last_error = response["error"]
-                obs = json.loads(worker.stdout.readline())
+                if parsed_action is not None:  # the worker re-sends the unchanged observation
+                    obs = json.loads(worker.stdout.readline())
                 tool_context = []
             else:
-                history.extend([{"role": "user", "content": content},
-                                {"role": "assistant", "content": reply},
-                                {"role": "tool", "content": "Action executed."}])
+                if not TOOLS_MODE:
+                    history.extend([{"role": "user", "content": content},
+                                    {"role": "assistant", "content": reply},
+                                    {"role": "tool", "content": "Action executed."}])
                 last_error = None
                 obs = response
                 tool_context = []
