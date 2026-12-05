@@ -73,10 +73,10 @@ The HF write token is read from the environment at launch (section 3.5). It is n
 python3 scripts/v2/vast_offers.py --top 5
 
 # dry run: prints every step, calls no API, opens no ssh, creates no file
-scripts/v2/vast_pilot.sh --dry-run --variant mm --instance <ID> --env-url http://127.0.0.1:18900
+scripts/v2/vast_pilot.sh --dry-run --variant mm --instance <ID>
 
 # the real run, only after approval, on an instance the owner has already rented
-scripts/v2/vast_pilot.sh --instance <ID> --variant axtree --run v2pilot-axtree-1 --env-url http://127.0.0.1:18900
+scripts/v2/vast_pilot.sh --instance <ID> --variant axtree --run v2pilot-axtree-1   # env URL defaults to http://127.0.0.1:19201 (PILOT_ENV_PORT), the box end of tunnel_box.sh's forward to the Mac pool
 # 1-update smoke (G7 gate) before the 20-update pilot:
 scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2smoke-mm --stages smoke
 ```
@@ -89,7 +89,7 @@ The launcher **never rents or creates** an instance. It starts a stopped instanc
 2. **Instance.** Reads status. Starts it only if stopped (`PUT state=running`), then waits up to 20 min.
 3. **Keep-alive and watchdog.** `touch /workspace/KEEP_ALIVE` on the box, then the idle watchdog with `HARD_STOP_HOURS=8`. The keep-alive keeps the box up for the whole run and pull. The hard stop is the cost guard even if the launcher dies. The trap removes the keep-alive on any exit, so an idle box can still be stopped.
 4. **Sync** the repo to `/workspace/tiny-eyes-rl` (no `runs/`, `results/`, venvs or weights).
-5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks `vllm` is the v1 template build **0.23.1rc** (used with veRL in v1 pilot2) and that veRL imports. With HF transfer it also installs `hf_transfer` on the box (optional; without it the HF copies still work, only slower).
+5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks that `vllm` in `/venv/main` is the template build **0.23.1rc** (enforced by `vast_pilot.sh`; the header comment of `scripts/vast/setup.sh` still says 0.32). The Modal demo/eval image pins `vllm==0.32.0` (`scripts/v2/modal_demo.py`) and that veRL imports. With HF transfer it also installs `hf_transfer` on the box (optional; without it the HF copies still work, only slower).
 6. **Stage** Qwen3.5-0.8B at the pinned revision. The box's sha256 must equal the pin.
 7. **Dataset** (`make_dataset.py`).
 8. **Start** the pilot under `nohup` on the box. The exit code goes to `/workspace/logs/<run>.exit`. The env file has the env-worker python, the env URL (if any), the token (if any) and any `PILOT_*` overrides. The HF write token goes to its own file, `/workspace/secrets/hf_write_token` (mode 600), over ssh stdin, not into the env file, so the training process does not see it.
@@ -139,7 +139,7 @@ Check the private storage limit of the HF account before you set `PILOT_HF_NATIV
 
 ### 3.4 Reload and export check
 
-`scripts/v2/check_hf_export.py <export_dir>` runs on the box after training and prints one JSON line. It checks: `config.json`, `preprocessor_config.json` and `tokenizer.json` present; more than 0 vision tensors (the safetensors keys); text and text+image forward passes with finite logits; a short greedy text generation. Exit code 1 on any failure. **Not run yet** (it needs the box).
+`scripts/v2/check_hf_export.py <export_dir>` runs on the box after training and prints one JSON line. It checks: `config.json`, `preprocessor_config.json` and `tokenizer.json` present; more than 0 vision tensors (the safetensors keys); text and text+image forward passes with finite logits; a short greedy text generation. Exit code 1 on any failure. Runs on the box after each pilot.
 
 ---
 
@@ -232,23 +232,23 @@ Report per checkpoint: train and validation score per environment, screenshot re
 ## 8. Open risks and decisions
 
 **Decisions for the owner**
-1. **Thinking.** `PILOT_ENABLE_THINKING` defaults to true for v2pilot3. The v2 loop reuses v1's 512-token thought budget, forced-close mask, and separate 48-token action segment; `PILOT_ENABLE_THINKING=false` keeps the legacy action-only path. The 10,240 response cap is estimated at ~37 GB for a 14.3k prompt+response sequence on the 46 GB L40, interpolated from v2pilot2 (8k/23 GB) and v2pilot1 (16k/41 GB); static micro-batch 1 is retained.
+1. **Thinking.** `PILOT_ENABLE_THINKING` defaults to true (since v2pilot3). The v2 loop reuses v1's 512-token thought budget, forced-close mask, and separate 48-token action segment; `PILOT_ENABLE_THINKING=false` keeps the legacy action-only path. Caps: prompt 4096, response 9216 tokens (`PILOT_MAX_PROMPT_LEN`, `PILOT_MAX_RESPONSE_LEN`); dynamic token-budgeted batches at 13312 tokens.
 
 With thinking enabled, Qwen3.5 opens each generated assistant turn with `<think>\n` and re-renders earlier assistant turns with their thought blocks. veRL Continuous Token appends sampled token IDs as generated and suffix-merges later environment context; the loop retains the complete thought/action message so the training response remains the exact token stream, even if rendered history differs.
 2. **GPU choice** (archived §6.1): 48 GB A6000 for the first run, recommended.
 3. **Remote pool or local workers on the box.** Remote avoids the per-trajectory Chromium and the pids cap. Local is simpler but capped at 4 envs (`TINY_EYES_V2_MAX_LOCAL_ENVS`). The 2019 Mac pool has to be up and tunnelled. Both need approval for use of that machine (SPEC §0, "don't stop others' jobs").
 
 **Technical risks**
-1. **Nothing has run on CUDA.** The loop's veRL path (image messages through `ct_merge_context_msg`, `image_data`, processor grids) is covered only by the pinned-source check from the preflight, not in this run.
+1. **CUDA path.** v2pilot1-8 ran on Vast with this launcher; the veRL image path (`ct_merge_context_msg`, `image_data`, processor grids) is exercised by those runs, not by a dedicated test.
 2. **Rollout logprobs.** `calculate_log_probs=True` is new (v1 used False because the loop did not return logprobs). The loop now returns them when vLLM does. If veRL rejects them, set `PILOT_ROLLOUT_LOGPROBS=False`. The mask invariant still holds, and the mismatch metrics are lost.
 3. **Vision weights train.** The pinned actor ignores `freeze_vision_tower` (preflight doc). The mm variant trains the vision encoder too, and the memory table counts all 0.8 B parameters. Freezing needs a tested path.
 4. **Screenshot token count** with the pool's 332×214 viewport is unmeasured (§4). This changes the response budget only.
 5. **Lease TTL** (300 s default on the pool): a slow generation between calls expires the lease and fails the episode as infra. Set `--ttl-s` on the pool.
-6. **Pool contract** is the other workstream's file (`src/tiny_eyes/v2_env_server.py`, uncommitted at the time of writing). The client was written against it and tested against it. Any change there must keep the tests in `tests/test_v2_env.py` green.
+6. **Pool contract** is the other workstream's file (`src/tiny_eyes/v2_env_server.py`). The client was written against it and tested against it. Any change there must keep the tests in `tests/test_v2_env.py` green.
 7. **Pulls.** The native checkpoint is about 11 GB per step. At v1 speeds the tail takes hours. The pull runs during training, so only the final checkpoint is in the tail.
-8. **Launcher real mode** is untested against a live instance. Its only offline checks are the dry-run, the instance-parser snippet and the manifest snippet. The first live run should be the 1-update smoke, and the operator should watch the first 10 minutes.
+8. **Launcher real mode** has run v2pilot1-8 on Vast. After a launcher change, start with the 1-update smoke (`--stages smoke`) and watch the first 10 minutes.
 9. **Uncommitted work.** The launcher syncs the working tree, not git HEAD. The manifest records `git_uncommitted_paths` so the run can be traced. Commit before the approval.
-10. **Reload check** (`check_hf_export.py`) has not run. If it fails, the box stays up (§3.2 step 11).
+10. **Reload check** (`check_hf_export.py`) runs after each pilot. If it fails, the box stays up (§3.2 step 11).
 11. **Initial screenshot in the first prompt.** Its image tokens count toward `PILOT_MAX_PROMPT_LEN` (4096; `filter_overlong_prompts=False`), so the prompt budget must include them. The number is unmeasured (§4). The pinned veRL `build_initial_tokens` with an image-bearing first message is **not** checked yet: `runs/v2-smoke/review_ct.py` covers the on-demand tool image only, and `/tmp/verl-v2-src` is not present on this Mac. Extend that check before the G7 smoke.
 12. **Screenshot policy changed on 24/11 (evening).** The earlier screen results in `results/v2/miniwob_screen_*.jsonl` were made with on-demand screenshots only. They are not comparable with `initial+on_demand` runs.
 13. **HF transfer, unmeasured.** Upload and download speed, the HF private storage limit, and the write token's scope are not tested against the real Hub. The stubs cover the fallback and the checks, not the network.
@@ -258,7 +258,8 @@ With thinking enabled, Qwen3.5 opens each generated assistant turn with `<think>
 ## 9. Commands (reference)
 
 ```sh
-# tests (the required command)
+# tests: the README venv + `pytest -q` (as in CI) is the default; the env image (docker/env/Dockerfile) also works
+.venv/bin/python -m pytest -q
 docker run --rm -v "$PWD":/w -w /w tiny-eyes-env sh -c 'pip install -q pytest; PYTHONPATH=src python -m pytest -q tests'
 
 # memory model and budget (read-only)
@@ -350,9 +351,7 @@ port is free; their Mac-side listeners are assumed, not verified here.
 - Pause happens at the end only when every selected stage passed (`--keep-up` never pauses). After a failure the
   two watchdogs keep the box within the caps.
 
-**Dry-run result (proposed numbers, $0.49/h reference):** the full sequence is ~8.25 h = ~$4.04, over the $4 cap
-and 8 h, so a real full run is refused as configured. Options for the owner: run stages separately (the setup
-0.75 h is counted only once on a fresh box), shorten the pilot, or raise the cap knowingly (`--max-usd`).
+**Cost:** run `--dry-run` for the current estimate; a full sequence over `PILOT_MAX_USD`/`PILOT_MAX_HOURS` is refused. Run stages separately or raise the cap knowingly (`--max-usd`).
 
 ### 10.4 Screening, curriculum and frozen eval
 
@@ -396,14 +395,14 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 
 ### 10.5 Open risks (not resolved by this change)
 
-1. **Not run on a GPU.** vLLM 0.32 with `--override-generation-config`, `--limit-mm-per-prompt` and Qwen3.5 multimodal
-   serving, the remote env through the reverse tunnel, and the 1-update CUDA smoke are all untested live.
+1. **Live runs.** The staged sequence (box vLLM with `--override-generation-config` and `--limit-mm-per-prompt`, the
+   remote env through the reverse tunnel, the CUDA smoke) ran in v2pilot1-8; the mac2019 tunnel still drops (Broken pipe).
 2. WebShop uses the synthetic service on Mac :3301; the env-server container must be able to reach its configured
    `TINY_EYES_V2_WEBSHOP_URL` before pilot launch. The separate 3311 SSH forward is for M5-side verification.
 3. WebArena has 0 mixed groups (32 rollouts, 0 success) and is eval-only by policy: 15 % of the mixture is reallocated.
 4. WebShop/WebArena/day-to-day screenshot policy: those rollout drivers are text-only, so initial+on_demand is not
    applied there; only MiniWoB screen/eval and day-to-day (`daytoday_bench.py`) pass the screenshot policy.
-5. The full sequence estimate exceeds the cap at the reference price (section 10.3).
+5. Check the full-sequence estimate against the cap with `--dry-run` (section 10.3).
 6. The Mac side of the WebArena (7780) and WebShop synthetic (3301) forwards is assumed, not verified.
 7. The watchdog edit for the dollar cap was refused by the shell safety check, so the cap lives in the separate
    `scripts/vast/budget_guard.sh`, which the launcher starts next to `idle_watchdog.sh`.
@@ -411,23 +410,19 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
 ## 11. Environment host and training controls
 
 The launcher uses the 2019 Mac for environments through `tunnel_box.sh`; its default
-pool capacity is 16 leases, matching two workers with eight contexts each. The Mac-side
+pool capacity is 64 leases (8 workers x 8 contexts, `env_service_mac2019.sh`). The Mac-side
 services are managed with `scripts/v2/env_service_mac2019.sh` and tunneled with
 `scripts/v2/tunnel_mac2019.sh`.
 
-Training remains 4 prompts × 8 rollouts by default. `scripts/v2/run_grpo_pilot_box.sh` exposes
-`scripts/v2/run_grpo_pilot_box.sh` exposes `--max-parallel-trajectories N` (alias
+Training remains 8 prompts × 8 rollouts by default (`configs/v2/pilot.env`). `scripts/v2/run_grpo_pilot_box.sh` exposes `--max-parallel-trajectories N` (alias
 `--agent-workers N`), `--ppo-micro-batch N`, `--static-bsz`,
-`--ppo-max-token-len N`, and `--log-prob-max-token-len N`. The next-run defaults keep
-optimizer offload enabled, use dynamic token-budgeted PPO and log-prob batches at 8192
-tokens per GPU, and cap prompts/responses at 4096 tokens each (matching vLLM's 8192-token
-context limit). The new L40 run OOMed at update 5 with optimizer offload disabled despite
-entropy chunking/checkpointing and micro-batch 1; WebShop trajectories are longer. Disabling
+`--ppo-max-token-len N`, and `--log-prob-max-token-len N`. Defaults are in `configs/v2/pilot.env`: optimizer offload off (A/B 2026-11-28), dynamic PPO and log-prob batches at
+13312 tokens per GPU, prompt 4096 / response 9216 tokens. Disabling
 offload now requires `--disable-optimizer-offload --token-budget-validated` plus explicit
 PPO and log-prob token budgets, or `PILOT_ALLOW_OFFLOAD_FALSE=1` and
 `PILOT_OFFLOAD_FALSE_TOKEN_BUDGET_VALIDATED=1` with both positive budgets set. Only use that
 path after the token budget has been validated on the box. The batch-size controls do not
-change 4 prompts × 8 rollouts; larger GRPO batches remain an explicit config change.
+change 8 prompts × 8 rollouts; larger GRPO batches remain an explicit config change.
 
 The 5-second GPU utilization logger is split into per-stage records under
 `/workspace/logs/gpu_stages/` by `scripts/v2/gpu_stage_memory.py`; each stage JSON includes

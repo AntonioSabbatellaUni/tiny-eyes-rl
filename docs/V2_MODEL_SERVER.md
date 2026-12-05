@@ -200,14 +200,14 @@ Greedy replies identical: **6/7**.
 
 **MiniWoB screen through the tunnel, from the 2019 Mac.** One family (click-button), seed 42, two samples,
 policy = the M5 MLX server (`--model-url http://host.internal:8100/v1`, `--worker process`), browser in
-`tey-model-screen-mlx-click-button-s42` on the Mac: `results/v2/mlx-click-button-s42.jsonl`.
+`tey-model-screen-mlx-click-button-s42` on the Mac: `results/v2/mlx-click-button-s42.jsonl` (not committed).
 Both episodes: reward 1.0, terminated, one action `click('12')`, `generator: model_server`,
 `served_model: v2-smoke/hf`.
 
-**Control, same server, browser in the M5's docker worker:** `results/v2/mlx-click-button-s42-m5docker.jsonl`,
+**Control, same server, browser in the M5's docker worker:** `results/v2/mlx-click-button-s42-m5docker.jsonl` (not committed),
 reward 1.0 on both samples. So the browser location (Mac container vs M5 docker) does not change the reward here.
 
-**Compared with the older local result** (`results/v2/miniwob_screen_local_click-button.jsonl`, reward 0.0 on
+**Compared with the older local result** (`results/v2/miniwob_screen_local_click-button.jsonl` (not committed), reward 0.0 on
 seed 42, two samples, prompt `browsergym-bid-v3`): not a like-for-like comparison. The stored run used an
 older prompt version and worker, and it ended on `done()` after `click('12')` without termination. The current
 code terminates on the click in both remote and M5-docker runs. Stated plainly: the reward changed, and the
