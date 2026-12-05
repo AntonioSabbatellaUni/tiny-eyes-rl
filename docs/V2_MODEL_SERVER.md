@@ -155,17 +155,16 @@ Each takes an OpenAI-compatible base URL (`http://host:8100/v1`), the token from
 | `scripts/v2/webarena_rollouts.py` | `--model-url`, `--model-name` | The runner uses M5-specific browser and site paths. |
 | `scripts/v2/daytoday_bench.py` | `--model-url` | greedy decoding (temperature 0). Skips the MPS slot wait. |
 
-## Run a MiniWoB screen on the Mac through the tunnel
+## Run a MiniWoB screen against the Mac env pool
 
 ```sh
 scripts/v2/model_server_up.sh                      # on the M5, the server must be up
-scripts/v2/miniwob_screen_mac2019.sh sync          # code, manifest and token file to the Mac
-scripts/v2/miniwob_screen_mac2019.sh run click-button-remote \
-    --tasks browsergym/miniwob.click-button --seeds 42 --group-size 2
+scripts/v2/tunnel_mac2019.sh up                    # env pool on M5 127.0.0.1:19201
+TINY_EYES_V2_ENV_TOKEN=$(cat ~/.config/tiny-eyes/env_pool_token) python scripts/v2/miniwob_screen.py \
+    --env-url http://127.0.0.1:19201 --model-url http://127.0.0.1:8100/v1 \
+    --tasks browsergym/miniwob.click-button --seeds 42 --group-size 2 \
+    --output results/v2/click-button-remote.jsonl
 ```
-
-The container is `tey-model-screen-<NAME>`, created with `--rm` and removed by name if left over. It
-gets `--cpus 2 --memory 3g`. Results come back to `results/v2/<NAME>.jsonl`.
 
 ## Verification
 

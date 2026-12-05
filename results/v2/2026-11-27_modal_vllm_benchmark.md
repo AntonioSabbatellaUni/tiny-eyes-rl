@@ -24,7 +24,7 @@ WebShop: v2pilot4 almost always searches, clicks the first result and presses Bu
 choosing options, so most purchases score 0.5–0.75. The option radios are in the observation, but their
 group and selected state are not. In the v2pilot4 screen (416 sampled episodes of v2pilot3 step 10), episodes
 with ≥3 clicks gave 20 of the 24 full-credit purchases but a lower mean reward (0.25 vs 0.35), because they
-often ran out of the 6 training turns. Plan: `docs/PLAN_V2PILOT5.md`.
+often ran out of the 6 training turns. Plan: `docs/archive/PLAN_V2PILOT5.md`.
 
 Cost: about $2–2.5 of Modal, including about 40 min lost on L4 queueing and a missing-nvcc FlashInfer crash.
 Each model took about 4 min of cold start and 9 min of benchmark.

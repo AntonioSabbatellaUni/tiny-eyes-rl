@@ -1,33 +1,11 @@
 # v2 GRPO pilot runbook (Qwen3.5-0.8B, BrowserGym, AXTree ± on-demand screenshot)
 
-Status 2026-11-24, branch `feat/browsergym-rl-v2`. **Nothing is rented, started, paused or changed on vast.ai.**
-Every GPU step below is ready and dry-run checked but has **not** run on CUDA. The owner's approval
-is the gate before any spend (SPEC_V2 G6).
+Status 2026-12-05: the launcher has run real pilots through v2pilot8 (see docs/DIARY.md). The owner's
+approval is still the gate before any GPU spend. The pre-launch gate status and offer snapshot of 2026-11-24
+are in [archive/V2_PILOT_RUNBOOK_prelaunch_2026-11-24.md](archive/V2_PILOT_RUNBOOK_prelaunch_2026-11-24.md).
 
-Inputs: `docs/SPEC_V2.md` (owner decisions on top), `docs/V2_TRAINER_PREFLIGHT.md`, `src/tiny_eyes/train/v2_agent_loop.py`,
+Inputs: `docs/SPEC_V2.md` (owner decisions on top), `docs/archive/V2_TRAINER_PREFLIGHT.md`, `src/tiny_eyes/train/v2_agent_loop.py`,
 `scripts/v2/vast_pilot.sh`, `scripts/v2/make_dataset.py`, `scripts/vast/setup.sh`, `docs/DIARY.md`.
-
----
-
-## 0. What is ready, what is not
-
-| Gate | State | Evidence |
-|---|---|---|
-| Pilot config, both variants | **ready** | §1, `configs/v2/pilot.env`, `configs/agent_loop_v2_{axtree,mm}.yaml` |
-| Env transport: local worker or remote pool | **ready** (remote tested against the real `tiny_eyes.v2_env_server`, fake browser) | §2, 207 tests |
-| One-command launcher | **ready, dry-run verified**; real mode untested against a live instance (by design) | §3 |
-| Local correctness checks (no CUDA) | **passing** | §4 |
-| Memory estimate | **estimate only** (analytic, to be measured on the first update) | §5 |
-| Budget and offers | **snapshot 2026-11-24 16:54 UTC**, must be re-queried before approval | §6 |
-| G7: veRL multi-turn with an image, one real update | **not run** (needs the GPU) | §8 |
-| G9: checkpoint reload and real inference | **script written, not run** (`scripts/v2/check_hf_export.py`) | §3.4 |
-
-Test command, as specified:
-```sh
-docker run --rm -v "$PWD":/w -w /w tiny-eyes-env sh -c 'pip install -q pytest; PYTHONPATH=src python -m pytest -q tests'
-```
-Result: **207 passed, 1 skipped** (the skip is the torch-only optimizer test, as before). Baseline before this work was 76 passed, 1 skipped.
-`ruff check` is clean on every file added or changed here. The remaining ruff findings are in files from other workstreams and were not touched.
 
 ---
 
@@ -35,23 +13,13 @@ Result: **207 passed, 1 skipped** (the skip is the torch-only optimizer test, as
 
 Shared (`configs/v2/pilot.env`, sourced by the GPU-box launcher and the Mac launcher):
 
-| Setting | Value | Note |
-|---|---|---|
-| Model | `Qwen/Qwen3.5-0.8B` @ `2fc06364…` | original post-trained checkpoint, not `-Base`, not step40 |
-| Checkpoint check | sha256 `04b1c301…e4696` | the published LFS hash; the local smoke shard matches it |
-| Algorithm / optimizer | GRPO, AdamW, KL off, lr `1e-6` | lr is the v1 reference value, to validate |
-| Group | 8 prompts × 8 rollouts = 64 trajectories per update | `data.train_batch_size=8`, `rollout.n=8` |
-| Optimizer steps | 1 per update (`ppo_mini_batch_size=8`) | on-policy, no hidden multi-epoch |
-| Updates | **20** (10 → eval, 20 → decision) | SPEC §12 |
-| Native checkpoint | veRL `save_freq=10`: steps 10 and 20 | full actor **and AdamW state** (resumable) |
-| HF export | merged from each native checkpoint | step 0 = the original HF checkpoint, sha256-checked |
-| Validation | greedy, step 0 (before training), 10, 20 | `test_freq=10`, `val_before_train=True` |
-| Sampling | temperature 0.8, top_p 0.95 | eval greedy |
-| Context | prompt ≤ 4096, response ≤ 10240 (≈14.3k sequence) | 6 turns × (512 thought + 48 action + observation) |
-| Thinking | enabled, 512 thought tokens + 48 action tokens per decision | v1 budget forcing; forced `</think>` has mask 0 |
-| Optimizer offload | on | v1 lesson: CUDA OOM in log-prob/entropy without it |
-| Rollout logprobs | on (`calculate_log_probs=True`) | v1 had it off; check in the G7 smoke, §8.2 |
-| Budget guard | 8 h hard stop (watchdog) | worst-case exposure ≈ $4 at $0.49/h |
+`configs/v2/pilot.env` is the source of truth; every `PILOT_*` value there can be overridden from the caller's
+environment. Key defaults (2026-12-05): `Qwen/Qwen3.5-0.8B` at a pinned revision and sha256, init `PILOT_INIT_MODEL`;
+GRPO with 8 prompts x 8 rollouts = 64 trajectories per update, one optimizer step per update; 20 updates,
+checkpoints every 5, validation every 10; low_var_kl to the init model `PILOT_KL_COEF=0.01`, grad clip 1.0;
+lr 1e-6; temperature 0.8, top_p 0.95 (eval greedy); prompt <= 4096, response <= 9216 tokens; thinking on
+(512 thought + 48 action tokens), 12 turns; optimizer offload off; rollout logprobs on; empty-reply penalty
+0.05 with an empty-streak stop at 2; invalid penalty 0; budget guard $4 / 8 h. Read the file for the rest.
 
 Variants (`configs/agent_loop_v2_{axtree,mm}.yaml`):
 
@@ -110,7 +78,7 @@ scripts/v2/vast_pilot.sh --dry-run --variant mm --instance <ID> --env-url http:/
 # the real run, only after approval, on an instance the owner has already rented
 scripts/v2/vast_pilot.sh --instance <ID> --variant axtree --run v2pilot-axtree-1 --env-url http://127.0.0.1:18900
 # 1-update smoke (G7 gate) before the 20-update pilot:
-PILOT_UPDATES=1 PILOT_SAVE_EVERY=1 PILOT_EVAL_EVERY=1 scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2smoke-mm
+scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2smoke-mm --stages smoke
 ```
 
 The launcher **never rents or creates** an instance. It starts a stopped instance only if asked to through the API, and it pauses (stops; it never destroys) only after verified checkpoints. `PILOT_*` variables in the caller's environment override `pilot.env` (used for the smoke).
@@ -131,7 +99,7 @@ The launcher **never rents or creates** an instance. It starts a stopped instanc
 
 ### 3.5 Checkpoint transfer through the Hugging Face Hub (owner decision 24/11 evening)
 
-Why: the v1 pulls ran at 0.7–1 MB/s over rsync, so the tail after training took hours (§6.2). The box now uploads each finished copy to a private HF model repo, and this Mac downloads it. rsync stays as the fallback.
+Why: the v1 pulls ran at 0.7–1 MB/s over rsync, so the tail after training took hours (archived §6.2). The box now uploads each finished copy to a private HF model repo, and this Mac downloads it. rsync stays as the fallback.
 
 **A WRITE token is required.** The local Hugging Face token in this workspace is **read-only**: it can download, but it cannot create a repo or upload. Create a fine-grained token for the account that owns the pilot repos, with write access only to `<hf-user>/tiny-eyes-v2-*`, and export it only for the launch:
 
@@ -150,7 +118,7 @@ scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2pilot-mm-1 --env-u
 
 **Native checkpoints (off by default).** `PILOT_HF_NATIVE=1` also pushes the native copy (weights + AdamW state) to `<PILOT_HF_REPO>-native`, branch `step<N>`.
 
-**Sizes** (estimates from §6.2 and §8.7, not measured on HF):
+**Sizes** (estimates from archived §6.2 and §8.7, not measured on HF):
 
 | Copy | Size | 20-update pilot, saves at 10 and 20 |
 |---|---|---|
@@ -241,35 +209,9 @@ Reading:
 
 ## 6. Budget
 
-### 6.1 Offers (read-only snapshot, 2026-11-24 16:54 UTC)
-
-Query: `scripts/v2/vast_offers.py` (`POST /api/v0/bundles/`). Filters: verified, rentable, not rented, one full GPU (`gpu_frac=1`), reliability > 0.98, host RAM ≥ 64 GB, effective cores ≥ 16, disk ≥ 100 GB. Returned per GPU: RTX 3090 8, RTX 4090 15, RTX A6000 1, **L40S 0** (no full-GPU L40S offer under these filters). 24 pass. Raw: `runs/vast_offers_20261124T1654Z.json` (gitignored, no IP addresses).
-
-Top 5 by $/h. Hours and cost are **estimates** from §6.2, at 3 / 4 / 6 min per update (low / base / high):
-
-| # | Offer | GPU (VRAM) | $/h | reliability | cores / RAM | disk | upload | est. hours (low–base–high) | est. USD (low–base–high) | location |
-|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | 61198988 | RTX 4090 (24 GB) | 0.459 | 0.9975 | 32 / 108 GB | 568 GB | 7 282 Mbps | 2.25–2.59–3.25 | 1.04–1.19–1.49 | California, US |
-| 2 | 61818911 | RTX 3090 (24 GB) | 0.465 | 0.9975 | 40 / 126 GB | 1 201 GB | 561 Mbps | 2.30–2.63–3.30 | 1.07–1.22–1.53 | Sweden |
-| 3 | 57681497 | RTX 3090 (24 GB) | 0.465 | 0.9975 | 40 / 126 GB | 3 096 GB | 915 Mbps | 2.28–2.61–3.28 | 1.06–1.21–1.52 | Sweden |
-| 4 | 60725751 | **RTX A6000 (48 GB)** | 0.487 | 0.9971 | 16 / 94 GB | 386 GB | 168 Mbps | 2.42–2.75–3.42 | 1.18–1.34–1.66 | Arizona, US |
-| 5 | 61199763 | RTX 4090 (24 GB) | 0.513 | 0.9967 | 32 / 108 GB | 875 GB | 5 189 Mbps | 2.26–2.59–3.26 | 1.16–1.33–1.67 | California, US |
-
-**Recommendation.** For the first real run, **offer 60725751 (A6000, 48 GB)**. It costs about $0.15 more per pilot than the cheapest option, and it is the only listed option with headroom for the 16k co-resident case that §5 says does not fit 24 GB. If the first update validates the 24 GB configuration, the 4090 in California (61198988) is the cheapest, with the fastest upload, and the best choice for a second run. Cost is dominated by hours, so the choice is about memory, not price.
-
-The shortlist is per-hour and changes quickly. **Re-query before the approval request**, and approve a specific offer ID.
-
-### 6.2 Time and cost model
-
-`pilot_hours = 0.75 setup + 20 × minutes_per_update / 60 + 0.3 eval + 0.2 export + tail`, with `tail = 12.5 GB × 8 / upload_Mbps / 3600`.
-
-- Per update: baseline 4 min (the v1 measurement was 3–4 min per update with 16 prompts × 8 rollouts). The pilot has 4 prompts, so the update step is smaller, but trajectories are up to 12 turns instead of 6, so the rollout tail is longer. Low 3 min, high 6 min: an estimate.
-- Tail: the native checkpoint at step 20 (about 11 GB, from v1) plus its HF export (1.7 GB), pulled after training.
-- Cost = `$/h × hours`. `$/h` is the offer's `dph_total` as listed. Transfer charges are not modelled: check the console.
-
-**Sensitivity.** The v1 pulls ran at 0.7–1 MB/s from one host. At 1 MB/s the tail alone is about 3.5 h, so a pilot costs roughly $2.8–3.0 and takes about 6 h, past the default 6 h of the old guard. The current 8 h guard covers it (max exposure ≈ $4). Choose a high-upload offer, or check the measured upload with a short test, before the approval.
-
-Setup and evaluation are included in the estimate. Budget cap requested: **$4.00** (8 h hard stop at $0.49/h). Expected on the recommended offer 60725751: **$1.18–1.66** (base $1.34), setup and evaluation included.
+For the current time and cost estimate run the launcher with `--dry-run`: it prints the per-stage hours
+(`PILOT_EST_HOURS_*`) and the cost at the instance's price (`PILOT_REF_USD_PER_HOUR` in a dry run). Use
+`python3 scripts/v2/vast_offers.py --top 5` for live offers. The 2026-11-24 snapshot is archived.
 
 ---
 
@@ -293,7 +235,7 @@ Report per checkpoint: train and validation score per environment, screenshot re
 1. **Thinking.** `PILOT_ENABLE_THINKING` defaults to true for v2pilot3. The v2 loop reuses v1's 512-token thought budget, forced-close mask, and separate 48-token action segment; `PILOT_ENABLE_THINKING=false` keeps the legacy action-only path. The 10,240 response cap is estimated at ~37 GB for a 14.3k prompt+response sequence on the 46 GB L40, interpolated from v2pilot2 (8k/23 GB) and v2pilot1 (16k/41 GB); static micro-batch 1 is retained.
 
 With thinking enabled, Qwen3.5 opens each generated assistant turn with `<think>\n` and re-renders earlier assistant turns with their thought blocks. veRL Continuous Token appends sampled token IDs as generated and suffix-merges later environment context; the loop retains the complete thought/action message so the training response remains the exact token stream, even if rendered history differs.
-2. **GPU choice** (§6.1): 48 GB A6000 for the first run, recommended.
+2. **GPU choice** (archived §6.1): 48 GB A6000 for the first run, recommended.
 3. **Remote pool or local workers on the box.** Remote avoids the per-trajectory Chromium and the pids cap. Local is simpler but capped at 4 envs (`TINY_EYES_V2_MAX_LOCAL_ENVS`). The 2019 Mac pool has to be up and tunnelled. Both need approval for use of that machine (SPEC §0, "don't stop others' jobs").
 
 **Technical risks**
@@ -358,10 +300,9 @@ Files added or changed for this work:
 | `scripts/vast/idle_watchdog.sh` | `HARD_STOP_HOURS` budget guard (unset = unchanged v1 behaviour) |
 | `tests/test_v2_loop.py`, `tests/test_v2_env.py`, `tests/test_v2_pilot.py`, `tests/v2_fakes.py` | the checks above |
 
-## 10. Staged GPU sequence (smoke, baseline, screen, pilot, eval) — status 2026-11-24 evening
+## 10. Staged GPU sequence (smoke, baseline, screen, pilot, eval)
 
-**Status: built and dry-run tested; NOTHING rented, started, paused, copied or written to any box.** The real
-run needs the owner's explicit GPU approval (48 GB, cap $4 / 8 h, owner decision in docs/V2_NEXT.md).
+A real run needs the owner's explicit GPU approval (cap `PILOT_MAX_USD` / `PILOT_MAX_HOURS`).
 
 ### 10.1 Commands (one per stage; the real run is the same line without `--dry-run`)
 
@@ -427,12 +368,13 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
   that is trained next. MiniWoB (box, 32 parallel) and WebShop (M5, `PILOT_SCREEN_WEBSHOP_CONCURRENCY`
   parallel) run at the same time. Estimate ~0.6 h; actual runtime is unmeasured.
 - `scripts/v2/curriculum_manifest.py`: a group is a prompt's rollouts (MiniWoB: task x seed; WebShop: goal).
-  A task with no mixed group is dropped (no reward variance). Target mixture MiniWoB 50 / WebShop 35 / WebArena 15.
-  Shares of environments that cannot be trained, or have no mixed group, are re-normalised and recorded in
-  `reallocated_from`. The v2 lease loop now trains MiniWoB and WebShop; WebArena stays `eval_only`, so its 15%
-  is reallocated and MiniWoB/WebShop normalize to 58.8%/41.2%. Dataset rows carry `env_type` and `split`; WebShop
-  accepts only manifest train goals and passes its native purchase reward unchanged. Human goals on :3300 and
-  validation/generalization goals are excluded from training.
+  A task with no mixed group is dropped (no reward variance); `--max-success` (`PILOT_SCREEN_MAX_SUCCESS=0.9`)
+  drops near-solved MiniWoB families. Target mixture MiniWoB 50 / WebShop 50 / WebArena 0 (`PILOT_MIX_*`;
+  WebArena stays eval-only). `--reweight MANIFEST --trajectories ...` reweights an existing manifest from
+  training trajectories without a new screen (v2pilot8: `manifests/v2_curriculum_v2pilot8.json`). Dataset rows
+  carry `env_type` and `split`; WebShop accepts only manifest train goals. `PILOT_PERFECT_BONUS`
+  (-> `TINY_EYES_V2_PERFECT_BONUS`, default 0; v2pilot8 used 0.5) adds a train-only bonus for a perfect
+  WebShop purchase. Human goals on :3300 and validation/generalization goals are excluded from training.
 - Frozen eval, greedy (temperature 0), frozen prompt and parser (`tiny_eyes.v2_policy`), the same screenshot policy:
   MiniWoB test (13 families x 8 seeds, seeds from 200000: disjoint from train and validation), WebShop held-out
   (13 human goals, `test` split: never trained), WebArena eval subset (first 40 of 104 eval_only tasks), day-to-day
@@ -441,6 +383,13 @@ and 8 h, so a real full run is refused as configured. Options for the owner: run
   tokens per completed episode, wall-clock s per completed episode. "Completed" = an outcome without an
   infrastructure error (WebArena: a native score exists; day-to-day: not runner-error or site-blocked).
   Not recorded by a suite = n/a, never 0.
+- Mac/M5-side suites during a paid eval are opt-in: `PILOT_EVAL_M5_SUITES=0` (default, box suites only),
+  `webshop`, or `1` (WebShop + WebArena + day-to-day).
+- Native checkpoints (weights + AdamW, ~11 GB per step) are not copied by default: `PILOT_HF_NATIVE=1` pushes
+  them to `<repo>-native` from the box, `PILOT_COPY_NATIVE=1` copies them over rsync without HF.
+- Action format: `TINY_EYES_ACTION_FORMAT=tools` (default `text`) in the caller's environment is forwarded to the
+  box with the `PILOT_*` overrides and switches training and eval to native Qwen tool calls (shared
+  `tool_contract`, see SPEC_V2 §4.4).
 - vLLM (`scripts/v2/box_vllm.sh`): loopback only; `eos_token_id` is set to `<|endoftext|>` and `<|im_end|>` from the
   model's tokenizer (the checkpoint's config only lists `<|endoftext|>`, so generation would not stop).
   The client takes token counts from `usage` for single-choice vLLM replies (`v2_model_client.py`).

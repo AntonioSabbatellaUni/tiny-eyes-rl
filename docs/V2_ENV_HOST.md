@@ -8,10 +8,10 @@ The Mac runs the BrowserGym environment pool and WebShop services. The M5 runs m
 |---|---|---|
 | `tey-env-server` | `127.0.0.1:19201` | BrowserGym lease pool, including MiniWoB and WebShop sessions |
 | `tey-webshop-server` | `127.0.0.1:3300` | Held-out human WebShop goals |
-| `tey-webshop-synth` | `127.0.0.1:3301` | Synthetic WebShop training goals |
+| `tey-webshop-synth`, `-synth2`, `-synth3` | `127.0.0.1:3301`-`3303` | Synthetic WebShop training goals (`SYNTH_REPLICAS=3`) |
 | WebArena shopping admin | `127.0.0.1:7780` | WebArena evaluation |
 
-The env-server container reaches synthetic WebShop at `http://host.docker.internal:3301`. The human and synthetic WebShop services are forwarded to M5 ports 3310 and 3311 respectively. All SSH forwards bind to loopback.
+The env-server container reaches the synthetic WebShop replicas at `http://host.docker.internal:3301`-`3303` (one per worker group). The human and synthetic WebShop services are forwarded to M5 ports 3310 and 3311 respectively. All SSH forwards bind to loopback.
 
 ## Deploy and manage
 
@@ -26,7 +26,7 @@ scripts/v2/tunnel_mac2019.sh status
 
 The pool bearer token is stored in `~/.config/tiny-eyes/env_pool_token` and copied to the Mac in a mode-600 env file. It is read from the environment by the remote client and is never placed on a command line.
 
-The pool defaults to two Chromium workers with eight isolated contexts each. `ENV_WORKERS`, `ENV_CONTEXTS`, `ENV_CPUS`, and `ENV_MEM` configure the env service. The M5 side uses `TINY_EYES_V2_ENV_URL=http://127.0.0.1:19201` and `TINY_EYES_V2_ENV_TOKEN`.
+The pool defaults to eight Chromium workers with eight isolated contexts each (64 contexts). `ENV_WORKERS`, `ENV_CONTEXTS`, `SYNTH_REPLICAS`, `ENV_CPUS`, and `ENV_MEM` configure the env service. The M5 side uses `TINY_EYES_V2_ENV_URL=http://127.0.0.1:19201` and `TINY_EYES_V2_ENV_TOKEN`.
 
 ## Limits
 
