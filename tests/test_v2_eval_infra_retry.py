@@ -184,8 +184,10 @@ def test_tunnel_down_skip_does_not_burn_a_launcher_try(tmp_path):
     shutil.copy(ROOT / "scripts/v2/ckpt_mini_eval.sh", tmp_path / "scripts/v2/")
     shutil.copy(ROOT / "configs/v2/pilot.env", tmp_path / "configs/v2/")
     fake = tmp_path / "scripts/v2/tunnel_mac2019.sh"
-    fake.write_text('#!/bin/sh\necho \'env-server {"ok": false}\'\n'); fake.chmod(0o755)
-    d = tmp_path / "step10"; d.mkdir()
+    fake.write_text('#!/bin/sh\necho \'env-server {"ok": false}\'\n')
+    fake.chmod(0o755)
+    d = tmp_path / "step10"
+    d.mkdir()
     for i in range(12):  # the launcher's step: .tries += 1, then run the wrapper
         (d / ".tries").write_text(str(int((d / ".tries").read_text() if (d / ".tries").exists() else 0) + 1))
         rc = subprocess.run(["bash", str(tmp_path / "scripts/v2/ckpt_mini_eval.sh"), "r@step10", str(d)],
