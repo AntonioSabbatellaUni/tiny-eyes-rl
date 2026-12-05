@@ -734,14 +734,14 @@ PY
     }
     # Opt-in (PILOT_CKPT_MINI_EVAL=1, HF transfer): the oldest verified step without a summary gets
     # scripts/v2/ckpt_mini_eval.sh in the background, one at a time; later steps wait for the next round.
-    # A step that ended without summary.json is retried once (.tries), then reported as failed.
+    # A step that ended without a complete summary.json is retried once (.tries), then reported as failed.
     mini_eval_round() {
       [ "$PILOT_CHECKPOINT_TRANSFER" = hf ] || return 0
       mini_eval_running && return 0
       local ok n d
       for ok in $(ls -d "$REPO"/runs/weights/hf_"${RUN}"_step*/.ok 2>/dev/null | sort -V); do
         n=${ok%/.ok}; n=${n##*_step}; d=$RES/mini_eval/step$n
-        [ -f "$d/summary.json" ] && continue
+        grep -qs '"complete": true' "$d/summary.json" && continue
         [ "$(cat "$d/.tries" 2>/dev/null || echo 0)" -ge 2 ] && continue
         mkdir -p "$d"; echo $(( $(cat "$d/.tries" 2>/dev/null || echo 0) + 1 )) > "$d/.tries"
         nohup "$REPO/scripts/v2/ckpt_mini_eval.sh" "${PILOT_HF_REPO//\{run\}/$RUN}@step$n" "$d" \
@@ -771,7 +771,7 @@ PY
     say "mini-eval per pulled step (a running one keeps running in the background):"
     for ok in $(ls -d "$REPO"/runs/weights/hf_"${RUN}"_step*/.ok 2>/dev/null | sort -V); do
       n=${ok%/.ok}; n=${n##*_step}; d=$RES/mini_eval/step$n
-      if [ -f "$d/summary.json" ]; then st=done; elif mini_eval_running && [ "$(cut -d' ' -f2 "$RES/mini_eval/.pid")" = "$n" ]; then st=running
+      if grep -qs '"complete": true' "$d/summary.json"; then st=done; elif mini_eval_running && [ "$(cut -d' ' -f2 "$RES/mini_eval/.pid")" = "$n" ]; then st=running
       elif [ -f "$d/.tries" ]; then st=failed; else st=not-run; fi
       printf 'step%s %s %s\n' "$n" "$st" "$(cat "$d/summary.json" 2>/dev/null)"
     done | "$M5_PY" -c '

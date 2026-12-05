@@ -1,6 +1,9 @@
 """One-line summary of a checkpoint mini-eval (scripts/v2/ckpt_mini_eval.sh).
 
-  python -m tiny_eyes.v2_mini_eval <miniwob.jsonl> <webshop.jsonl> [--label L]  -> JSON on stdout
+  python -m tiny_eyes.v2_mini_eval <miniwob.jsonl> <webshop.jsonl> [--label L] [--expected MW,WS]  -> JSON on stdout
+Per suite: expected, scored, infra_errors (env/tunnel failure after the client's retries), missing (never written).
+Infra errors and missing episodes are left out of the score denominators; complete is true only if every expected
+episode was scored.
 share_unparseable: no valid action for the current page (unparseable or unsafe reply, or a BID not in the tree:
   MiniWoB kind "invalid", WebShop error "unsafe_or_invalid"); share_rejected: a valid-looking action the env refused.
 Greedy runs are not bit-reproducible on vLLM (batch composition changes the math): on 2026-11-28 two runs of
@@ -25,8 +28,19 @@ def _kind(action: str | None) -> str:
     return "other" if a else "unparseable"
 
 
-def summarize(miniwob: list[dict], webshop: list[dict], label: str = "") -> dict:
+def _suite(rows: list[dict], expected: int | None) -> dict:
+    expected = len(rows) if expected is None else expected
+    infra = sum(bool(r.get("infra_error")) for r in rows)
+    return {"expected": expected, "scored": len(rows) - infra, "infra_errors": infra,
+            "missing": max(0, expected - len(rows))}
+
+
+def summarize(miniwob: list[dict], webshop: list[dict], label: str = "",
+              expected: tuple[int | None, int | None] = (None, None)) -> dict:
     """miniwob: miniwob_screen.py episodes; webshop: webshop_rollouts.py episodes."""
+    suites = {"miniwob": _suite(miniwob, expected[0]), "webshop": _suite(webshop, expected[1])}
+    miniwob = [ep for ep in miniwob if not ep.get("infra_error")]
+    webshop = [ep for ep in webshop if not ep.get("infra_error")]
     kinds: dict[str, int] = {}
     thinking: list[int] = []
     items = [i for ep in miniwob for i in ep.get("actions", [])]
@@ -59,6 +73,8 @@ def summarize(miniwob: list[dict], webshop: list[dict], label: str = "") -> dict
         "share_click": share("click"), "share_fill": share("fill"),
         "share_unparseable": share("unparseable"), "share_rejected": share("rejected"),
         "mean_thinking_tokens": round(sum(thinking) / len(thinking), 1) if thinking else None,
+        **suites,
+        "complete": all(v["scored"] == v["expected"] and not v["missing"] for v in suites.values()),
     }
 
 
@@ -67,9 +83,11 @@ def main() -> None:
     ap.add_argument("miniwob")
     ap.add_argument("webshop")
     ap.add_argument("--label", default="")
+    ap.add_argument("--expected", default=None, help="MW,WS expected episode counts (default: rows found)")
     a = ap.parse_args()
+    exp = tuple(int(x) for x in a.expected.split(",")) if a.expected else (None, None)
     load = lambda p: load_jsonl(Path(p)) if Path(p).exists() else []  # noqa: E731
-    print(json.dumps(summarize(load(a.miniwob), load(a.webshop), a.label)))
+    print(json.dumps(summarize(load(a.miniwob), load(a.webshop), a.label, exp)))
 
 
 if __name__ == "__main__":

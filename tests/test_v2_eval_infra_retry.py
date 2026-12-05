@@ -1,0 +1,127 @@
+"""Eval clients restart an episode lost to an env/tunnel outage (fresh lease/session, same task+seed)
+for up to TINY_EYES_EVAL_INFRA_WAIT_S; a longer outage is recorded as an infra error, never as an agent
+failure, and the summary is then incomplete. Time is faked: sleep advances a clock, no real waiting."""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from tiny_eyes.v2_mini_eval import summarize
+
+ROOT = Path(__file__).resolve().parents[1]
+
+_CLOCK = """
+import time
+_off = [0.0]; _real = time.monotonic
+time.monotonic = lambda: _real() + _off[0]
+time.sleep = lambda s: _off.__setitem__(0, _off[0] + s)
+T0 = time.monotonic()
+down = lambda: time.monotonic() - T0 < {outage}
+"""
+
+_MINIWOB = _CLOCK + """
+import importlib.util, sys
+sys.path.insert(0, {tests!r})
+from v2_fakes import pool_server
+from tiny_eyes.train.v2_env import _TransportError
+spec = importlib.util.spec_from_file_location("screen", {script!r})
+screen = importlib.util.module_from_spec(spec); spec.loader.exec_module(screen)
+screen._http_generator = lambda *a, **k: ((lambda messages, seed=None: ("click('12')", 1, 0, False)), "stub")
+class FlakyEnv(screen.RemoteEnv):
+    async def open(self):
+        if down():
+            raise _TransportError("tunnel down")
+        return await super().open()
+screen.RemoteEnv = FlakyEnv
+with pool_server(token="t") as (url, _b, _p):
+    import os; os.environ["TINY_EYES_V2_ENV_TOKEN"] = "t"
+    screen._run(None, {out!r}, 1, [7], 4, 8, ["browsergym/miniwob.click-button"], env_url=url,
+                screenshot_policy="on_demand", model_url="http://model")
+"""
+
+_WEBSHOP = _CLOCK + """
+import sys
+sys.argv = ["ws", "--model-url", "http://model", "--base", "http://ws", "--split", "test", "--indices", "3",
+            "--samples", "1", "--out", {out!r}]
+import importlib.util
+spec = importlib.util.spec_from_file_location("ws", {script!r})
+ws = importlib.util.module_from_spec(spec); spec.loader.exec_module(ws)
+import tiny_eyes.v2_model_client as mc
+mc.api_key_from_env = lambda: None
+mc.ModelClient = lambda *a, **k: type("C", (), {{}})()
+mc.RemoteSampler = lambda *a, **k: (lambda messages, seed: ("click('5')", 1, 1))
+clicked = []
+def http(method, url, data=None):
+    if down():
+        raise OSError("tunnel down")
+    return ("bought" if clicked else "page", url, None)
+ws.http = http
+ws.instruction_of = lambda page: "a red shirt"
+ws.render_webshop = lambda page, url: ("[5] button 'Buy Now'", {{"5": None}})
+ws.webshop_request = lambda action, elements: clicked.append(action) or {{"method": "GET", "target": "/x", "search": None}}
+ws.reward_of = lambda page: 1.0 if page == "bought" else None
+ws.main()
+"""
+
+
+def _run(tmp_path, template, script, outage):
+    out = tmp_path / "out.jsonl"
+    code = template.format(tests=str(ROOT / "tests"), script=str(ROOT / script), out=str(out), outage=outage)
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "TINY_EYES_ACTION_FORMAT": "text",
+           "TINY_EYES_EVAL_INFRA_WAIT_S": "90"}
+    proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=ROOT)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    return [json.loads(line) for line in out.read_text().splitlines()]
+
+
+def test_miniwob_short_outage_is_retried_and_scored(tmp_path):
+    (row,) = _run(tmp_path, _MINIWOB, "scripts/v2/miniwob_screen.py", outage=40)
+    assert not row.get("infra_error") and row["result"]["reward"] == 1.0
+    s = summarize([row], [], expected=(1, 0))
+    assert s["miniwob_successes"] == 1 and s["complete"] is True
+
+
+def test_miniwob_long_outage_is_an_infra_error_not_a_failure(tmp_path):
+    (row,) = _run(tmp_path, _MINIWOB, "scripts/v2/miniwob_screen.py", outage=1000)
+    assert row["infra_error"] is True
+    s = summarize([row], [], expected=(1, 0))
+    assert s["miniwob"] == {"expected": 1, "scored": 0, "infra_errors": 1, "missing": 0}
+    assert s["miniwob_episodes"] == 0 and s["complete"] is False
+
+
+def test_webshop_short_outage_is_retried_and_scored(tmp_path):
+    (row,) = _run(tmp_path, _WEBSHOP, "scripts/v2/webshop_rollouts.py", outage=40)
+    assert row["reward"] == 1.0 and "infra_error" not in row
+
+
+def test_webshop_exception_is_recorded_as_infra_error_not_dropped(tmp_path):
+    (row,) = _run(tmp_path, _WEBSHOP, "scripts/v2/webshop_rollouts.py", outage=1000)
+    assert row["task_id"] == 3 and "tunnel down" in row["infra_error"]
+    s = summarize([], [row], expected=(0, 1))
+    assert s["webshop"] == {"expected": 1, "scored": 0, "infra_errors": 1, "missing": 0}
+    assert s["webshop_mean_reward"] is None and s["complete"] is False
+
+
+def test_missing_episodes_make_the_summary_incomplete():
+    s = summarize([{"result": {"reward": 1}}], [], expected=(13, 13))
+    assert s["miniwob"]["missing"] == 12 and s["webshop"]["missing"] == 13 and s["complete"] is False
+
+
+def test_launcher_does_not_mark_an_incomplete_eval_done(tmp_path):
+    pilot = (ROOT / "scripts/v2/vast_pilot.sh").read_text()
+    gate = "grep -qs '\"complete\": true' \"$d/summary.json\" && continue"
+    assert gate in pilot and '[ -f "$d/summary.json" ] && continue' not in pilot
+    wrapper = (ROOT / "scripts/v2/ckpt_mini_eval.sh").read_text()
+    assert "grep -q '\"complete\": true' \"$OUT/summary.json\" || { [ $rc -ne 0 ] || rc=3;" in wrapper
+
+    def done(summary):
+        (tmp_path / "summary.json").write_text(json.dumps(summary) + "\n") if summary else None
+        cmd = f'd={tmp_path}; for _ in 1; do {gate}; exit 1; done; exit 0'
+        return subprocess.run(["bash", "-c", cmd]).returncode == 0
+
+    assert not done(None)
+    assert not done(summarize([], [], expected=(13, 13)))
+    assert done(summarize([{"result": {"reward": 1}}], [{"reward": 1.0}], expected=(1, 1)))

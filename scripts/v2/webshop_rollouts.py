@@ -16,6 +16,7 @@ import argparse
 import html
 import json
 import os
+import random
 import re
 import sys
 import threading
@@ -40,6 +41,7 @@ from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
 MAX_CONSECUTIVE_ERRORS = 8  # as miniwob_screen.py
+INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # covers a ~60 s tunnel drop
 HISTORY_EXCHANGES = 3  # text mode: keep the last N (observation, reply, result) turns in the prompt
 # tools mode: the training contract (prompt + click/fill/done/read_element/find_text); text: frozen
 SYSTEM_PROMPT, TOOLS = tool_contract("webshop", "none") if TOOLS_MODE else (SYSTEM, None)
@@ -247,17 +249,32 @@ def main() -> None:
     with out.open("w") as f:
         def one(job):
             index, sample = job
-            try:
-                ep = run_episode(args.base, index, sample, index * 100000 + sample * 997,
-                                 get_sampler(), args.max_decisions, args.split,
-                                 enable_thinking=enable_thinking)
-            except Exception as exc:  # one broken episode is skipped, not recorded as a failure
-                with lock:
-                    failures[0] += 1
+            # an exception (env/model server or tunnel down) restarts the episode from scratch (new
+            # session, same goal+seed) with backoff until INFRA_WAIT_S, then it is recorded as an infra error
+            first_fail, delay = None, 2.0
+            while True:
+                try:
+                    ep = run_episode(args.base, index, sample, index * 100000 + sample * 997,
+                                     get_sampler(), args.max_decisions, args.split,
+                                     enable_thinking=enable_thinking)
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    now = time.monotonic()
+                    first_fail = first_fail or now
+                    left = INFRA_WAIT_S - (now - first_fail)
                     print(json.dumps({"idx": index, "s": sample, "error": repr(exc)[:200]}), flush=True)
-                    if failures[0] >= MAX_CONSECUTIVE_ERRORS:
-                        raise SystemExit(f"{failures[0]} consecutive episode errors; last: {exc!r}")
-                return
+                    if left > 0:
+                        time.sleep(min(delay * random.uniform(0.75, 1.25), left))
+                        delay = min(delay * 2, 30.0)
+                        continue
+                    with lock:
+                        failures[0] += 1
+                        f.write(json.dumps({"env": "webshop-small", "task_id": index, "split": args.split,
+                                            "sample": sample, "infra_error": repr(exc)[:200]}) + "\n")
+                        f.flush()
+                        if failures[0] >= MAX_CONSECUTIVE_ERRORS:
+                            raise SystemExit(f"{failures[0]} consecutive episode errors; last: {exc!r}")
+                    return
             with lock:
                 failures[0] = 0
                 f.write(json.dumps(ep, ensure_ascii=False) + "\n")
