@@ -23,13 +23,13 @@ Held-out results so far are mixed (day-to-day 0/10 → 2/10, MiniWoB test below 
 
 **Current reference checkpoint: v2pilot8 step 20** (HF `Antonyo/tiny-eyes-v2-v2pilot8@step20`). Wide eval
 (13 MiniWoB test families x 10 seeds, 13 human WebShop goals): 53/130 MiniWoB, 13/13 WebShop buys (4 perfect),
-mean 0.788, vs 51/130, 1/13 perfect, 0.641 for v2pilot7 step 10. History in [docs/DIARY.md](docs/DIARY.md).
+WebShop mean reward 0.788, vs 51/130, 1/13 perfect, 0.641 for v2pilot7 step 10. History in [docs/DIARY.md](docs/DIARY.md).
 
 Charts: `scripts/plot_progress.py train_<run>.log docs/figures` (veRL log) or the v1 CSV.
 
 ```bash
 python3.12 -m venv .venv
-.venv/bin/pip install -e ".[dev]" browsergym-core==0.14.3 pillow pyyaml   # as in CI
+.venv/bin/pip install -e ".[dev]" browsergym-miniwob==0.14.3 pillow pyyaml
 .venv/bin/ruff check .
 .venv/bin/python -m pytest -q
 
