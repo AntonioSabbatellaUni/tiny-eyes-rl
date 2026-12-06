@@ -8,11 +8,12 @@ MARKER=/workspace/.webshop_ok   # idempotent: done once per box
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 [ -f "$MARKER" ] && { echo "WebShop venv already provisioned ($MARKER)"; exit 0; }
 command -v uv >/dev/null || { echo 'uv is required (scripts/vast/setup.sh installs it).' >&2; exit 1; }
-if ! command -v java >/dev/null; then
+# The JDK (not only a JRE) as in the Dockerfile: pyjnius may need its headers.
+if ! dpkg -s openjdk-17-jdk-headless >/dev/null 2>&1; then
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends openjdk-17-jdk-headless build-essential git curl
 fi
-JAVA_HOME=${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)
 export JAVA_HOME
 uv python install 3.8.20
 [ -x "$VENV/bin/python" ] || uv venv "$VENV" --python 3.8.20

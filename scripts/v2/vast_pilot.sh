@@ -557,7 +557,7 @@ if [ "$PILOT_ENV_HOST" = box ]; then
   # Token: generated on the box into the protected env file when none was given (never printed).
   rssh "set -e; f=/workspace/pilot/$RUN.env; grep -q '^TINY_EYES_V2_ENV_TOKEN=' \$f || (umask 077; printf 'TINY_EYES_V2_ENV_TOKEN=%s\\n' \$(/venv/main/bin/python -c 'import secrets; print(secrets.token_hex(16))') >> \$f)
     bash $BOX/scripts/v2/setup_box_webshop_venv.sh
-    set -a; . \$f; set +a; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh start" || [ "$DRY" = 1 ] || die "box env pool did not start"
+    set -a; . \$f; set +a; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh stop; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh start" || [ "$DRY" = 1 ] || die "box env pool did not start"
 fi
 
 # The private step20 checkpoint is staged after the protected HF token is available on the box.
