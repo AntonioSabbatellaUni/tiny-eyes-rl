@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Env pool + WebShop Small replicas on the GPU box itself, loopback only (PILOT_ENV_HOST=box).
+# Same services as scripts/v2/env_service_mac2019.sh, without Docker (Vast boxes are containers):
+#   python -m tiny_eyes.v2_env_server  (/venv/env, after scripts/vast/setup.sh)   127.0.0.1:$PORT
+#   WebShop Small x SYNTH_REPLICAS     (/venv/webshop, setup_box_webshop_venv.sh) 127.0.0.1:3301..
+#
+#   scripts/v2/box_env_services.sh start|stop|status
+#
+# Token: TINY_EYES_V2_ENV_TOKEN from the environment (the protected run env file); never on a command line.
+set -euo pipefail
+REPO=${REPO:-/workspace/tiny-eyes-rl}
+STATE=/workspace/env-services
+LOGS=/workspace/logs
+WEB_ROOT=/opt/webshop
+WEB_PY=/venv/webshop/bin/python
+PORT=${PILOT_ENV_PORT:-19201}
+WORKERS=${ENV_WORKERS:-8}               # 8 x 8 = 64 contexts, as on the Mac (results/v2/env_pool_bench)
+CONTEXTS=${ENV_CONTEXTS:-8}
+SYNTH_REPLICAS=${SYNTH_REPLICAS:-3}
+cmd=${1:-status}
+
+alive() { [ -s "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+stop_pid() { local f=$1; if alive "$f"; then kill -TERM "$(cat "$f")"; for _ in $(seq 20); do alive "$f" || break; sleep 1; done; alive "$f" && kill -KILL "$(cat "$f")" || true; fi; rm -f "$f"; }
+case "$cmd" in
+  start)
+    : "${TINY_EYES_V2_ENV_TOKEN:?TINY_EYES_V2_ENV_TOKEN is required}"
+    [ -x "$WEB_PY" ] && [ -f "$WEB_ROOT/web_agent_site/app.py" ] || { echo "WebShop missing; run scripts/v2/setup_box_webshop_venv.sh" >&2; exit 1; }
+    mkdir -p "$STATE" "$LOGS"
+    urls=""
+    for i in $(seq 1 "$SYNTH_REPLICAS"); do
+      wp=$((3300 + i)); urls+="${urls:+,}http://127.0.0.1:$wp"
+      alive "$STATE/webshop$i.pid" && continue
+      # Seed before the app (same goals as the Docker image); force loopback and the replica port.
+      (cd "$WEB_ROOT" && nohup "$WEB_PY" -c 'import flask, random, runpy, sys
+run = flask.Flask.run
+flask.Flask.run = lambda self, *a, **k: run(self, host="127.0.0.1", port=int(sys.argv[1]))
+random.seed(233); runpy.run_module("web_agent_site.app", run_name="__main__")' "$wp" \
+        >> "$LOGS/webshop-synth$i.log" 2>&1 < /dev/null & echo $! > "$STATE/webshop$i.pid")
+    done
+    if ! alive "$STATE/env.pid"; then
+      (cd "$REPO" && TINY_EYES_POOL_TOKEN=$TINY_EYES_V2_ENV_TOKEN TINY_EYES_V2_WEBSHOP_URL=$urls PYTHONPATH=src \
+        nohup /venv/env/bin/python -m tiny_eyes.v2_env_server --host 127.0.0.1 --port "$PORT" \
+          --workers "$WORKERS" --contexts-per-worker "$CONTEXTS" >> "$LOGS/env-pool.log" 2>&1 < /dev/null & echo $! > "$STATE/env.pid")
+    fi
+    for _ in $(seq 1 90); do
+      ok=1
+      curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/health" || ok=0
+      for i in $(seq 1 "$SYNTH_REPLICAS"); do curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$((3300 + i))/" || ok=0; done
+      [ "$ok" = 1 ] && { echo "box env pool up: $WORKERS workers x $CONTEXTS contexts, $SYNTH_REPLICAS WebShop replicas (loopback)"; exit 0; }
+      sleep 2
+    done
+    echo "env pool or WebShop not ready; see $LOGS/env-pool.log and $LOGS/webshop-synth*.log" >&2; exit 1
+    ;;
+  stop)
+    stop_pid "$STATE/env.pid"
+    for f in "$STATE"/webshop*.pid; do [ -e "$f" ] && stop_pid "$f"; done
+    ;;
+  status)
+    alive "$STATE/env.pid" && echo 'env pool: running' || echo 'env pool: stopped'
+    for f in "$STATE"/webshop*.pid; do [ -e "$f" ] && { alive "$f" && echo "$(basename "$f" .pid): running" || echo "$(basename "$f" .pid): stopped"; }; done
+    ;;
+  *) echo "usage: $0 start|stop|status" >&2; exit 2 ;;
+esac

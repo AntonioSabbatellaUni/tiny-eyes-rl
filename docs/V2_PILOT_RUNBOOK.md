@@ -341,6 +341,15 @@ M5 because their evaluator and browser venvs live there (`runs/v2-smoke/venv`, `
 The M5 forwards for WebArena (Mac 7780) and WebShop synthetic (Mac 3301 -> M5 3311) are made only when the M5
 port is free; their Mac-side listeners are assumed, not verified here.
 
+**`PILOT_ENV_HOST=box`** (configs/v2/pilot.env; default `mac2019`): no Mac in the training path. After setup the
+launcher provisions WebShop Small once in `/venv/webshop` (`scripts/v2/setup_box_webshop_venv.sh`, pinned like
+`docker/env/Dockerfile.webshop-small`, marker `/workspace/.webshop_ok`), then `scripts/v2/box_env_services.sh start`
+runs the env pool (8 workers x 8 contexts, `ENV_WORKERS`/`ENV_CONTEXTS`) on box 127.0.0.1:19201 and 3 WebShop
+replicas on 127.0.0.1:3301-3303 (nohup, pid files in `/workspace/env-services`). A pool token is generated on the
+box into the 600-mode run env file unless `TINY_EYES_V2_ENV_TOKEN` is given. `tunnel_box.sh` (ENV_HOST=box) then
+carries only the vLLM forward and M5 3311 -> box 3301 for the WebShop screen; the services stop at teardown.
+Opt-in M5 eval suites (`PILOT_EVAL_M5_SUITES`, ports 3310/7780) still need the Mac tunnel (`tunnel_mac2019.sh up`).
+
 ### 10.3 Budget guard and watchdogs
 
 - Estimate before any spend: the sum of `PILOT_EST_HOURS_*` (configs/v2/pilot.env, PROPOSALS) x the instance's
