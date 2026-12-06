@@ -18,6 +18,8 @@ WORKERS=${ENV_WORKERS:-8}               # 8 x 8 = 64 contexts, as on the Mac (re
 CONTEXTS=${ENV_CONTEXTS:-8}
 SYNTH_REPLICAS=${SYNTH_REPLICAS:-3}
 cmd=${1:-status}
+# setup.sh puts MINIWOB_URL in /etc/environment; a non-login ssh shell does not load it.
+[ -f /etc/environment ] && { set -a; . /etc/environment; set +a; }
 
 alive() { [ -s "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 stop_pid() { local f=$1; if alive "$f"; then kill -TERM "$(cat "$f")"; for _ in $(seq 20); do alive "$f" || break; sleep 1; done; alive "$f" && kill -KILL "$(cat "$f")" || true; fi; rm -f "$f"; }
