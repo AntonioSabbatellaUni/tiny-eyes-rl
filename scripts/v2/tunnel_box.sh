@@ -61,6 +61,9 @@ case "$cmd" in
       exit 0
     fi
     [ "$ENV_HOST" = box ] || "$REPO/scripts/v2/tunnel_mac2019.sh" up > /dev/null
+    if [ "$ENV_HOST" = box ] && ! running && listening "$WS_TRAIN_PORT"; then
+      echo "M5 port $WS_TRAIN_PORT is already in use (a stale Mac WebShop forward?); close it before a box-mode run" >&2; exit 1
+    fi
     if [ "$ENV_HOST" != box ] && ! listening "$WA_PORT"; then
       ssh -f -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=5 -o TCPKeepAlive=yes \
           -L "$WA_PORT:127.0.0.1:$WA_PORT" "$MAC" && echo "WebArena: M5 $WA_PORT -> Mac $WA_PORT"
