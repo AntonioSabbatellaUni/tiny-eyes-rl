@@ -14,7 +14,9 @@ LOGS=/workspace/logs
 WEB_ROOT=/opt/webshop
 WEB_PY=/venv/webshop/bin/python
 PORT=${PILOT_ENV_PORT:-19201}
-WORKERS=${ENV_WORKERS:-8}               # 8 x 8 = 64 contexts, as on the Mac (results/v2/env_pool_bench)
+# 8 x 8 = 64 contexts, as on the Mac (a full 8x8 GRPO step runs 64 episodes at once; the client waits on
+# pool_exhausted, so fewer contexts only slow rollouts). PILOT_ENV_WORKERS (run env file) shrinks it on small boxes.
+WORKERS=${PILOT_ENV_WORKERS:-${ENV_WORKERS:-8}}
 CONTEXTS=${ENV_CONTEXTS:-8}
 SYNTH_REPLICAS=${SYNTH_REPLICAS:-3}
 cmd=${1:-status}
