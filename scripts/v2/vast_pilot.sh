@@ -56,6 +56,7 @@ OVERRIDES=$(env | grep -E '^(PILOT_|TINY_EYES_ACTION_FORMAT=)' || true)
 set -a; . "$REPO/configs/v2/pilot.env"; set +a   # exported: pull_pilot.sh reads the PILOT_* values
 while IFS= read -r kv; do [ -n "$kv" ] && export "$kv"; done <<< "$OVERRIDES"
 PILOT_ENV_SLOTS=${PILOT_ENV_SLOTS:-16}
+case "$PILOT_ENV_HOST" in mac2019|box) ;; *) echo "PILOT_ENV_HOST must be mac2019 or box" >&2; exit 2 ;; esac
 PILOT_EVAL_CONCURRENCY=${PILOT_EVAL_CONCURRENCY:-$PILOT_ENV_SLOTS}
 
 [ "$DRY" = 1 ] && INSTANCE=${INSTANCE:-"<instance-id>"}
@@ -98,7 +99,8 @@ TOKEN_FILE=/workspace/secrets/hf_write_token
 # Secrets default to the local files (700/600), so a run needs no manual exports; values are never printed.
 SECRETS=$HOME/.config/tiny-eyes
 [ -z "${TINY_EYES_HF_WRITE_TOKEN:-}" ] && [ -f "$SECRETS/hf_write_token" ] && TINY_EYES_HF_WRITE_TOKEN=$(cat "$SECRETS/hf_write_token")
-[ -z "${TINY_EYES_V2_ENV_TOKEN:-}" ] && [ -f "$SECRETS/env_pool_token" ] && TINY_EYES_V2_ENV_TOKEN=$(cat "$SECRETS/env_pool_token")
+# box: the pool token is generated on the box (below) unless one is given
+[ "$PILOT_ENV_HOST" = mac2019 ] && [ -z "${TINY_EYES_V2_ENV_TOKEN:-}" ] && [ -f "$SECRETS/env_pool_token" ] && TINY_EYES_V2_ENV_TOKEN=$(cat "$SECRETS/env_pool_token")
 HF_REPO=${PILOT_HF_REPO//\{run\}/$RUN}
 STEP=0
 EST_TERMS="$PILOT_EST_HOURS_OVERHEAD"
@@ -187,6 +189,7 @@ job_start() {
 # kill healthy leases every 10 s).
 heal_sleep() {
   local i j out mac=$REPO/scripts/v2/tunnel_mac2019.sh log=$LOCAL_RUN/tunnel_heal.log
+  [ "$PILOT_ENV_HOST" = mac2019 ] || { sleep 120; return 0; }  # box: the pool is local, nothing to heal
   for i in $(seq 12); do
     sleep 10
     out=$("$mac" status 2>&1) || out="$out FAILED"
@@ -260,7 +263,7 @@ cleanup() {
     [ -n "$CAFFEINATE_PID" ] && kill "$CAFFEINATE_PID" 2>/dev/null || true
     if [ "$BOX_READY" = 1 ]; then
       ssh "${BOX_SSH[@]}" -p "$PORT" "root@$HOST" \
-          "$BOX/scripts/v2/box_vllm.sh stop >/dev/null 2>&1; rm -f $TOKEN_FILE /workspace/KEEP_ALIVE" < /dev/null 2>/dev/null || true
+          "$BOX/scripts/v2/box_vllm.sh stop >/dev/null 2>&1; $BOX/scripts/v2/box_env_services.sh stop >/dev/null 2>&1; rm -f $TOKEN_FILE /workspace/KEEP_ALIVE" < /dev/null 2>/dev/null || true
     fi
     [ "$TUNNEL_UP" = 1 ] && "$REPO/scripts/v2/tunnel_box.sh" down "$HOST" > /dev/null 2>&1 || true
     # The watchdogs stay running on purpose: they are the cost guard after this launcher exits.
@@ -324,7 +327,7 @@ show "# GRPO: enable_thinking=$PILOT_ENABLE_THINKING, thought_budget=$PILOT_MAX_
   got=$(shasum -a 256 "$REPO/runs/v2-smoke/hf/model.safetensors-00001-of-00001.safetensors" | cut -d' ' -f1)
   [ "$got" = "$PILOT_MODEL_SHA256" ] || die "local checkpoint hash mismatch"
   if want pilot && ! want screen && [ ! -f "$CURRICULUM" ]; then die "pilot stage needs $CURRICULUM (run the screen stage first, or pass --curriculum PATH)"; fi
-  if [ -n "$ORDERED" ]; then
+  if [ -n "$ORDERED" ] && [ "$PILOT_ENV_HOST" = mac2019 ]; then
     [ -n "${TINY_EYES_V2_ENV_TOKEN:-}" ] || die "env-pool token missing (expected $SECRETS/env_pool_token)"
     TINY_EYES_V2_ENV_TOKEN="$TINY_EYES_V2_ENV_TOKEN" PYTHONPATH=src "$M5_PY" - "$ENV_BOX_URL" <<'PYLEASE' \
       || die "env-pool lease check failed through the M5 forward at $ENV_BOX_URL"
@@ -345,7 +348,7 @@ except Exception as exc:
     sys.exit(f"env-pool lease round trip failed ({type(exc).__name__})")
 PYLEASE
   fi
-  if want screen; then
+  if want screen && [ "$PILOT_ENV_HOST" = mac2019 ]; then
     curl -fsS --max-time 5 http://127.0.0.1:3311/ >/dev/null || die "WebShop screen forward on port 3311 failed"
   fi
   if { want baseline || want eval; } && [ "${PILOT_EVAL_M5_SUITES:-0}" != 0 ]; then
@@ -468,7 +471,7 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 ensure_env_tunnel() {
-  run "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT" || die "could not establish the box tunnel"
+  run env ENV_HOST="$PILOT_ENV_HOST" "$REPO/scripts/v2/tunnel_box.sh" up "$HOST" "$PORT" || die "could not establish the box tunnel"
   [ "$DRY" = 1 ] || TUNNEL_UP=1
   [ "$DRY" = 1 ] || rssh "set -e; . /workspace/pilot/$RUN.env
     printf 'header = \"Authorization: Bearer %s\"\\n' \"\$TINY_EYES_V2_ENV_TOKEN\" |
@@ -548,6 +551,13 @@ if [ "$DRY" = 0 ]; then
     fi
     rm -f "$TOK_FILE"
   fi
+fi
+if [ "$PILOT_ENV_HOST" = box ]; then
+  step "env pool on the box (PILOT_ENV_HOST=box): WebShop Small venv once, env server + WebShop replicas on loopback"
+  # Token: generated on the box into the protected env file when none was given (never printed).
+  rssh "set -e; f=/workspace/pilot/$RUN.env; grep -q '^TINY_EYES_V2_ENV_TOKEN=' \$f || (umask 077; printf 'TINY_EYES_V2_ENV_TOKEN=%s\\n' \$(/venv/main/bin/python -c 'import secrets; print(secrets.token_hex(16))') >> \$f)
+    bash $BOX/scripts/v2/setup_box_webshop_venv.sh
+    set -a; . \$f; set +a; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh stop; REPO=$BOX bash $BOX/scripts/v2/box_env_services.sh start" || [ "$DRY" = 1 ] || die "box env pool did not start"
 fi
 
 # The private step20 checkpoint is staged after the protected HF token is available on the box.

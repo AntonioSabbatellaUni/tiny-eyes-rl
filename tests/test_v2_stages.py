@@ -140,6 +140,22 @@ def test_tunnel_forwards_only_the_two_fixed_ports_over_one_ssh_and_binds_loopbac
     assert "0.0.0.0" not in out and "GatewayPorts" not in out
 
 
+def test_tunnel_env_host_box_has_no_mac_forward():
+    out = subprocess.run(["bash", str(SCRIPTS / "tunnel_box.sh"), "up", "203.0.113.9", "2222"],
+                         env={**os.environ, "PRINT_ONLY": "1", "ENV_HOST": "box"},
+                         capture_output=True, text=True, check=True).stdout
+    assert "mac2019" not in out and "-R " not in out and "0.0.0.0" not in out
+    assert "-L 127.0.0.1:18000:127.0.0.1:18010" in out and "-L 127.0.0.1:3311:127.0.0.1:3301" in out
+
+
+def test_dry_run_env_host_box_starts_the_pool_on_the_box(tmp_path):
+    proc, out, calls = _dry(tmp_path, extra_env={"PILOT_ENV_HOST": "box"})
+    assert proc.returncode == 0, out
+    assert "setup_box_webshop_venv.sh" in out and "box_env_services.sh start" in out
+    assert "ENV_HOST=box" in out and "tunnel_mac2019" not in out
+    assert "FAKETOKEN" not in out and not calls.exists()
+
+
 def test_budget_guard_stops_on_hours_spend_and_continues_otherwise():
     guard = SCRIPTS.parent / "vast" / "budget_guard.sh"
     base = {**os.environ, "BUDGET_GUARD_TEST": "1", "PILOT_MAX_USD": "4", "HARD_STOP_HOURS": "8"}
