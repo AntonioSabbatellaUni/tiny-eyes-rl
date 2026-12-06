@@ -9,8 +9,9 @@ from __future__ import annotations
 import glob
 import io
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -19,6 +20,7 @@ class Observation:
     title: str
     tree: str
     error: str
+    index: Any = field(default=None, compare=False, repr=False)  # ObsIndex for read_element/find_text
 
     @property
     def ax_lines(self) -> int:
@@ -73,12 +75,12 @@ class BrowserSession:
         from tiny_eyes.v2_obs import compress_observation, flatten_tree
 
         # Same 3000-token compression as the training env pool (a full Wikipedia tree is ~100k chars).
-        tree = compress_observation(flatten_tree(self._obs["axtree_object"],
+        out = compress_observation(flatten_tree(self._obs["axtree_object"],
                                                  self._obs.get("extra_element_properties")),
                                     self._obs.get("extra_element_properties"),
-                                    self._obs.get("focused_element_bid")).text
-        return Observation(url=self._obs["url"], title=self._title(), tree=tree,
-                           error=self._obs["last_action_error"])
+                                    self._obs.get("focused_element_bid"))
+        return Observation(url=self._obs["url"], title=self._title(), tree=out.text,
+                           error=self._obs["last_action_error"], index=out.index)
 
     def step(self, action: str) -> Observation:
         self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)

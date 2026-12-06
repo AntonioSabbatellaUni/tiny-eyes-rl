@@ -56,15 +56,16 @@ with thinking on (the Modal setup); local HF checkpoints get the tools in their 
 Unset, text mode is unchanged. The step log shows the raw `<tool_call>` for rejected replies and
 the converted action for valid ones.
 
-The tools checkpoints live in the `te-smoke-tools` worktree (`.claude/worktrees/te-smoke-tools/runs/weights`);
-`DEMO_MODELS` paths are relative to `runs/`, so run the upload and the demo from that worktree
-(or copy/symlink the three dirs into this checkout's `runs/weights`):
+`DEMO_MODELS` paths are relative to the `runs/` of the checkout you run from. The tools
+checkpoints live in the `te-smoke-tools` worktree (`.claude/worktrees/te-smoke-tools/runs/weights`),
+so upload them from there. Then start the demo from a checkout that contains this change and
+has `runs/v2-smoke/venv` (the page's Python; the models are read from the volume, not locally):
 
 ```sh
 export TINY_EYES_ACTION_FORMAT=tools
 export DEMO_MODELS=v2pilot8-s20=weights/hf_v2pilot8_step20,v2tools-p1-s10=weights/hf_v2tools-p1_step10,v2tools-p1-s30=weights/hf_v2tools-p1_step30
-modal run scripts/v2/modal_demo.py::upload   # once
-scripts/v2/modal_demo_up.sh                   # then turn thinking on in the page
+(cd .claude/worktrees/te-smoke-tools && modal run scripts/v2/modal_demo.py::upload)  # once, where the weights are
+scripts/v2/modal_demo_up.sh   # from a checkout with this change; then turn thinking on in the page
 ```
 
 (`v2pilot8-s20` was trained in text mode; in tools mode it is an off-contract baseline.)

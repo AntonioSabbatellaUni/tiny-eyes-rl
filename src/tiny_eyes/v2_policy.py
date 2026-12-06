@@ -202,6 +202,7 @@ WEBSHOP_FORMS = "click('BID'), fill('BID', 'text')"
 TOOL_FORMS = "exactly one complete <tool_call> of a provided tool"  # tools mode: never the text forms
 BID_ERROR = "Rejected invalid/stale BID action."  # tool-turn text for any rejected action
 SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a native action"
+SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose a native action"
 
 
 def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:

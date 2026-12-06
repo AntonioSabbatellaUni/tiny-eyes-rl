@@ -272,6 +272,54 @@ def test_tools_mode_converts_tool_calls_and_uses_one_tool_turn_per_action(tmp_pa
     assert [d["reply"] for k, d in events if k == "decision"] == [click, bad, done]
 
 
+def test_tools_mode_multi_turn_thought_find_text_rejection_and_denied_screenshot(
+        tmp_path, monkeypatch):
+    from tiny_eyes.v2_demo import episode
+    from tiny_eyes.v2_policy import BID_ERROR, SCREENSHOT_BUDGET_ERROR
+    _tools_mode(monkeypatch)
+    monkeypatch.setattr(episode, "MAX_SCREENSHOTS", 1)  # the initial screenshot uses it up
+
+    class Index:
+        def run_tool(self, call):
+            assert call == {"tool": "find_text", "query": "Login"}
+            return "[42] button 'Login'"
+
+    class Browser(FakeBrowser):
+        def _obs(self, error=""):
+            return Observation(url=self.url, title="Example", tree=self.tree, error=error,
+                               index=Index())
+
+    def call(name, **params):
+        body = "".join(f"<parameter={k}>\n{v}\n</parameter>\n" for k, v in params.items())
+        return (f"<think>\nthought {name}\n</think>\n\n<tool_call>\n<function={name}>\n{body}"
+                "</function>\n</tool_call><|im_end|>")
+
+    replies = [call("find_text", query="Login"), call("click", bid="42"),
+               call("get_screenshot"), call("done")]
+    browser = Browser(errors=["TimeoutError: element 42 not visible"])
+    summary, generator, _, trajectory, events = _run(
+        tmp_path, replies, browser=browser, screenshot_policy="initial+on_demand",
+        enable_thinking=True)
+    full = [r.removesuffix("<|im_end|>") for r in replies]
+    assert browser.actions == ["click('42')"]  # the BID came from find_text
+    assert summary["outcome"] == "agent finished" and summary["invalid"] == 1
+    calls = generator.calls
+    assert [m["role"] for m in calls[0]] == ["system", "user"]
+    assert calls[1][2:] == [{"role": "assistant", "content": full[0]},
+                            {"role": "tool", "content": "[42] button 'Login'"}]
+    assert calls[2][:4] == calls[1] and calls[2][4] == {"role": "assistant", "content": full[1]}
+    env_error = calls[2][5]["content"]
+    assert env_error.startswith(BID_ERROR + "\n\nGoal:")
+    assert "Previous action error: unsafe_or_invalid." in env_error
+    assert calls[3][:6] == calls[2] and calls[3][6] == {"role": "assistant", "content": full[2]}
+    denied = calls[3][7]["content"]
+    assert denied.startswith(SCREENSHOT_BUDGET_ERROR + "\n\nGoal:")
+    assert f"Previous action error: {SCREENSHOT_BUDGET_ERROR}." in denied
+    assert browser.screenshots == 1
+    errors = [d["error"] for k, d in events if k == "observation" and d.get("error")]
+    assert errors == ["TimeoutError: element 42 not visible"]  # the step log keeps the real one
+
+
 def test_openai_generator_sends_tools_in_tools_mode(monkeypatch):
     from tiny_eyes.v2_model_client import ModelClient
     _tools_mode(monkeypatch)
