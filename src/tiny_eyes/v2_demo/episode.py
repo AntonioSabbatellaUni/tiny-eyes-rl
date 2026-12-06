@@ -24,8 +24,9 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from tiny_eyes.v2_demo.generate import split_thinking
-from tiny_eyes.v2_policy import PROMPT_VERSION, parse_reply, user_message
-from tiny_eyes.v2_prompt_variants import system_prompt
+from tiny_eyes.v2_policy import (BID_ERROR, PROMPT_VERSION, TOOLS_MODE, parse_reply,
+                                 tool_call_to_action, tool_reject_reason, user_message)
+from tiny_eyes.v2_prompt_variants import system_prompt, tool_contract
 
 MAX_SCREENSHOTS = 4       # per episode, initial one included; further requests get text only
 SCREENSHOT_POLICIES = ("on_demand", "initial+on_demand")
@@ -62,6 +63,8 @@ class EpisodeConfig:
 
 
 def _past_turn(goal: str, url: str, error: str | None, reply: str) -> list[dict[str, Any]]:
+    if TOOLS_MODE:  # the raw reply is already in history; feedback goes in the next tool turn
+        return []
     return [{"role": "user", "content": user_message(goal, OMITTED_TREE, url, error)},
             {"role": "assistant", "content": reply}]
 
@@ -80,6 +83,11 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     obs = browser.observe()
     emit("observation", step=0, **_observed(obs))
     system = system_prompt(cfg.screenshot_policy)
+    # TINY_EYES_ACTION_FORMAT=tools: the training/eval contract. The full history is kept (raw
+    # <tool_call> replies; each action's feedback + the next observation in one "tool" turn).
+    feedback: Any = None
+    if TOOLS_MODE:
+        system, generator.tools = tool_contract("miniwob", cfg.screenshot_policy)
     history: list[dict[str, Any]] = []
     pending_png: bytes | None = None
     pending_initial = False
@@ -104,8 +112,19 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             image = {"type": "image", "png": pending_png}
             content = [image, text] if pending_initial else [text, image]
             pending_png, pending_initial = None, False
-        messages = [{"role": "system", "content": system}, *history[-2 * HISTORY_TURNS:],
-                    {"role": "user", "content": content}]
+        if TOOLS_MODE:
+            if not history:
+                history.append({"role": "user", "content": content})
+            elif feedback is not None:  # as training: feedback, any image, then the observation
+                images = [part for part in content if part["type"] == "image"]
+                history.append({"role": "tool", "content": [
+                    {"type": "text", "text": feedback}, *images, text] if images
+                    else f"{feedback}\n\n{text['text']}"})
+            feedback = None
+            messages = [{"role": "system", "content": system}, *history]
+        else:
+            messages = [{"role": "system", "content": system}, *history[-2 * HISTORY_TURNS:],
+                        {"role": "user", "content": content}]
         emit("status", step=step, text="thinking…")
         began = time.perf_counter()
         raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
@@ -116,7 +135,13 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         forced_close = bool(getattr(generator, "last_forced_close", False))
         summary["thinking_token_counts"].append(thinking_tokens)
         summary["forced_close_decisions"] += int(forced_close)
-        action = parse_reply(reply, obs.tree)
+        if TOOLS_MODE:
+            action = tool_call_to_action(reply)
+            action = parse_reply(action, obs.tree) if action else None
+            if action not in (None, "done()"):
+                history.append({"role": "assistant", "content": reply})
+        else:
+            action = parse_reply(reply, obs.tree)
         summary["steps"] = step
         if stop.is_set():
             summary["outcome"] = "stopped"
@@ -135,13 +160,18 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         if action is None:
             summary["invalid"] += 1
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
-            prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
-                            "from the current tree")
+            if TOOLS_MODE:  # as training: generic tool feedback, the reason in the observation
+                history.append({"role": "assistant", "content": reply})
+                feedback, prompt_error = BID_ERROR, tool_reject_reason(reply, obs.tree)
+            else:
+                prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
+                                "from the current tree")
         elif action == "get_screenshot()":
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             if summary["screenshots"] >= MAX_SCREENSHOTS:
                 prompt_error = (f"screenshot limit ({MAX_SCREENSHOTS}) reached; "
                                 "choose a page action")
+                feedback = prompt_error
             else:
                 png = browser.screenshot_png()
                 summary["screenshots"] += 1
@@ -149,6 +179,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 emit("screenshot", step=step, bytes=len(png),
                      image=base64.b64encode(png).decode())
                 pending_png, prompt_error = png, None
+                feedback = "Requested screenshot."
         elif action == "done()":
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             summary["outcome"] = "agent finished"
@@ -165,6 +196,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 record["action_error"] = obs.error or None
                 history.extend(_past_turn(cfg.goal, before, prompt_error, reply))
                 prompt_error = obs.error or None
+                feedback = BID_ERROR if obs.error else "Action executed."
                 emit("observation", step=step, action=action, error=obs.error or None,
                      **_observed(obs))
                 emit("view", step=step,  # viewer-only thumbnail; the model does not get it

@@ -20,9 +20,9 @@ import urllib.request
 from typing import Any
 
 from tiny_eyes.v2_model_client import ModelClient, RemoteGenerator
-from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
+from tiny_eyes.v2_policy import CHAT_STOP_TOKENS, TOOLS_MODE
 
-ACTION_TOKENS = 48
+ACTION_TOKENS = 128 if TOOLS_MODE else 48  # a native <tool_call> is longer (as v2_model_client)
 
 
 def split_thinking(text: str, enabled: bool = False) -> tuple[str, str]:
@@ -53,6 +53,7 @@ class HFGenerator:
         self.processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True)
         self.model = AutoModelForImageTextToText.from_pretrained(
             model_dir, dtype=dtype, local_files_only=True).to(device).eval()
+        self.tools: list[dict] | None = None  # tools mode: set by the episode (tool_contract)
         self.stop_ids = sorted({self.processor.tokenizer.convert_tokens_to_ids(t)
                                 for t in CHAT_STOP_TOKENS})
 
@@ -64,7 +65,7 @@ class HFGenerator:
         hf_messages = [_hf_message(m, Image, BytesIO) for m in messages]
         batch = self.processor.apply_chat_template(
             hf_messages, tokenize=True, return_dict=True, return_tensors="pt",
-            add_generation_prompt=True, enable_thinking=self.enable_thinking,
+            add_generation_prompt=True, enable_thinking=self.enable_thinking, tools=self.tools,
         ).to(self.model.device)
         self.torch.manual_seed(seed)
         if self.device == "mps":
@@ -149,15 +150,17 @@ class OpenAIGenerator:
         self.api_key = api_key or os.environ.get("TINY_EYES_MODEL_TOKEN")
         self.timeout = timeout
         self.remote: RemoteGenerator | None = None
+        self.tools: list[dict] | None = None  # tools mode: set by the episode (tool_contract)
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
-        if self.enable_thinking:
+        if self.enable_thinking or TOOLS_MODE:  # tools: ModelClient sends them (vLLM + thinking)
             # Thought budget = max_new_tokens, then </think> and a short action: the v2 model server
             # does it itself, plain vLLM needs ModelClient's two-call budget forcing.
             if self.remote is None:
                 self.remote = RemoteGenerator(
                     ModelClient(self.base_url, model=self.model, api_key=self.api_key,
-                                timeout=self.timeout), enable_thinking=True)
+                                timeout=self.timeout), enable_thinking=self.enable_thinking)
+            self.remote.client.tools = self.tools  # per run: the screenshot policy can change
             text = self.remote.generate(messages, max_new_tokens=max_new_tokens, seed=seed)
             self.last_thinking_tokens = self.remote.last_thinking_tokens
             self.last_forced_close = self.remote.last_forced_close
