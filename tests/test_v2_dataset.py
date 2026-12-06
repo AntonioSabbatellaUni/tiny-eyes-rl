@@ -70,3 +70,25 @@ def test_curriculum_refuses_a_webshop_validation_goal(tmp_path):
                                            "status": "train", "weight": 1.0}]}))
     with pytest.raises(SystemExit, match="non-train WebShop goals"):
         mod.main(str(tmp_path / "out"), str(path))
+
+
+def test_validation_panel_is_solvable_and_disjoint_from_train_and_test():
+    mod = _load()
+    proposed = json.loads(mod.PROPOSED.read_text())
+    webshop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
+    cur = json.loads((ROOT / "manifests/v2_curriculum_v2pilot8.json").read_text())
+    rows = mod.validation_rows([i["task_id"] for i in proposed["validation"]], webshop, 12)
+    assert all(r["extra_info"]["split"] == "validation" for r in rows)
+    sources = [r["data_source"] for r in rows]
+    assert {d: sources.count(d) for d in sources} == {
+        "browsergym/miniwob.click-dialog": 12, "browsergym/miniwob.click-button-sequence": 12, "webshop": 24}
+    tasks = [r["extra_info"]["task"] for r in rows]
+    miniwob = [t for t in tasks if not t.startswith("webshop/")]
+    assert {t: miniwob.count(t) for t in miniwob} == {
+        "browsergym/miniwob.click-dialog": 12, "browsergym/miniwob.click-button-sequence": 12}
+    goals = [t for t in tasks if t.startswith("webshop/")]
+    assert len(goals) == len(set(goals)) == 24
+    reserved = {f"webshop/goal{e['task_id']}" for k in ("train", "generalization_test", "test")
+                for e in webshop[k]}
+    test = mod.test_families(proposed, json.loads(mod.MANIFEST.read_text()))
+    assert not set(tasks) & (reserved | test | {t["task"] for t in cur["tasks"]})

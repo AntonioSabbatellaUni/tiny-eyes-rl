@@ -98,6 +98,7 @@ ARGS=(
   trainer.default_local_dir="$CKPT/$NAME"
   trainer.rollout_data_dir="$ROLLOUTS/$NAME/verl"   # veRL per-step jsonl: input/output/score
   trainer.total_training_steps="$PILOT_UPDATES"
+  ${PILOT_MAX_NUM_SEQS:+actor_rollout_ref.rollout.max_num_seqs=$PILOT_MAX_NUM_SEQS}  # vLLM seq cap; unset = veRL default
   "$@"
 )
 
