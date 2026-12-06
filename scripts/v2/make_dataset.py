@@ -5,6 +5,9 @@
                                                 (manifests/v2_curriculum_<run>.json, scripts/v2/curriculum_manifest.py),
                                                 rows split by sampling weight: the same total as the default.
 Test families are refused in both modes (checked against the official and the proposed manifest).
+Val panel: the proposed manifest's MiniWoB validation families (click-dialog, click-button-sequence;
+form-sequence is unsolvable with BIDs) x TINY_EYES_V2_VAL_SEEDS seeds, plus the first 24 WebShop
+validation goals, one row each. split="validation" keeps rewards native.
 """
 from __future__ import annotations
 
@@ -45,6 +48,12 @@ def weighted_rows(weights: dict[str, float], total: int) -> list[dict]:
     return rows
 
 
+def validation_rows(val_tasks: list[str], webshop: dict, val_seeds: int) -> list[dict]:
+    goals = [f"webshop/goal{e['task_id']}" for e in webshop["validation"][:24]]
+    return (build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation")
+            + build_rows(goals, range(100_000, 100_001), "validation"))
+
+
 def test_families(*manifests: dict) -> set[str]:
     return {item["task_id"] for m in manifests for item in m.get("test", [])}
 
@@ -55,10 +64,10 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
     manifest = json.loads(MANIFEST.read_text())
     webshop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
     proposed = json.loads(PROPOSED.read_text()) if PROPOSED.exists() else {}
-    val_tasks = [item["task_id"] for item in manifest["validation"]]
+    val_tasks = [item["task_id"] for item in (proposed or manifest)["validation"]]
     test_tasks = test_families(manifest, proposed)
     train_seeds = int(os.environ.get("TINY_EYES_V2_TRAIN_SEEDS", "128"))
-    val_seeds = int(os.environ.get("TINY_EYES_V2_VAL_SEEDS", "24"))
+    val_seeds = int(os.environ.get("TINY_EYES_V2_VAL_SEEDS", "12"))
     if curriculum:
         cur = json.loads(Path(curriculum).read_text())
         train_entries = [t for t in cur["tasks"] if t["status"] == "train"]
@@ -88,14 +97,14 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
                     or set(val_tasks) & test_tasks)
         train_rows = build_rows(train_tasks, range(train_seeds), "train")
         source = "manifests/v2_miniwob_tasks.json train list"
-    val_rows = build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation")
+    val_rows = validation_rows(val_tasks, webshop, val_seeds)
     import pandas as pd  # only here: the checks above must run without pandas (tests, dry runs)
     train, val = pd.DataFrame(train_rows), pd.DataFrame(val_rows)
     train.to_parquet(root / "train.parquet")
     val.to_parquet(root / "val.parquet")
     counts = {env: sum(env_of(t) == env for t in train_tasks) for env in ("miniwob", "webshop")}
     print(f"train={len(train)} val={len(val)} source={source} env_tasks={counts} tasks={','.join(train_tasks)} "
-          f"val_tasks={','.join(val_tasks)} test_tasks_excluded={len(test_tasks)}")
+          f"val_tasks={','.join(sorted({r['data_source'] for r in val_rows}))} test_tasks_excluded={len(test_tasks)}")
 
 
 if __name__ == "__main__":
