@@ -19,7 +19,7 @@ CONTEXTS=${ENV_CONTEXTS:-8}
 SYNTH_REPLICAS=${SYNTH_REPLICAS:-3}
 cmd=${1:-status}
 # spawn <pidfile> <cmd...>: new session (setsid may fork, so the service writes its own pid, then execs)
-spawn() { local f=$1; shift; nohup setsid bash -c 'echo $$ > "$0"; exec "$@"' "$f" "$@" & }
+spawn() { local f=$1; shift; nohup setsid bash -c 'echo $$ > "$0" && exec "$@"' "$f" "$@" & }
 # setup.sh puts MINIWOB_URL in /etc/environment; a non-login ssh shell does not load it.
 MINIWOB_URL=${MINIWOB_URL:-$(sed -n 's/^MINIWOB_URL=//p' /etc/environment 2>/dev/null)}
 export MINIWOB_URL
@@ -27,7 +27,7 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)   # p
 
 alive() { [ -s "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 # Each service is started with setsid, so its pid is also its process group (Chromium, Flask children).
-stop_pid() { local f=$1 p; if alive "$f"; then p=$(cat "$f"); kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p"; for _ in $(seq 20); do alive "$f" || break; sleep 1; done; kill -KILL -- "-$p" 2>/dev/null || true; fi; rm -f "$f"; }
+stop_pid() { local f=$1 p; [ -s "$f" ] || { rm -f "$f"; return 0; }; p=$(cat "$f"); kill -TERM -- "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true; for _ in $(seq 20); do kill -0 -- "-$p" 2>/dev/null || break; sleep 1; done; kill -KILL -- "-$p" 2>/dev/null || true; rm -f "$f"; }
 case "$cmd" in
   start)
     : "${TINY_EYES_V2_ENV_TOKEN:?TINY_EYES_V2_ENV_TOKEN is required}"
