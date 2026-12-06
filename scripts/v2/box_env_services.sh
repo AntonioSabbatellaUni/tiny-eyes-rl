@@ -60,7 +60,8 @@ random.seed(233); runpy.run_module("web_agent_site.app", run_name="__main__")' \
       ok=1
       # with the token: a stale pool from another run (other token) answers 401 and is not "up"
       printf 'header = "Authorization: Bearer %s"\n' "$TINY_EYES_V2_ENV_TOKEN" | curl -fs -o /dev/null --max-time 3 --config - "http://127.0.0.1:$PORT/health" || ok=0
-      for i in $(seq 1 "$SYNTH_REPLICAS"); do curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$((3300 + i))/" || ok=0; done
+      # goal 6900 exists only in the synthetic set: a human-goal replica answers 500 and is not "up"
+      for i in $(seq 1 "$SYNTH_REPLICAS"); do curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$((3300 + i))/fixed_ready_6900" || ok=0; done
       [ "$ok" = 1 ] && { echo "box env pool up: $WORKERS workers x $CONTEXTS contexts, $SYNTH_REPLICAS WebShop replicas (loopback)"; exit 0; }
       sleep 2
     done
