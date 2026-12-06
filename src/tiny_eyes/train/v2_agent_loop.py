@@ -37,7 +37,8 @@ from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutp
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
 from tiny_eyes.v2_obs import resolve_history
-from tiny_eyes.v2_policy import (ALLOWED_FORMS, BID_ERROR, PROMPT_VERSION, SCREENSHOT_OFF_ERROR, TOOL_FORMS,
+from tiny_eyes.v2_policy import (ALLOWED_FORMS, BID_ERROR, PROMPT_VERSION, SCREENSHOT_BUDGET_ERROR,
+                                 SCREENSHOT_OFF_ERROR, TOOL_FORMS,
                                  TOOLS_MODE, WEBSHOP_FORMS,
                                  parse_observation_call,
                                  parse_reply, reject_reason, tool_call_to_action, user_message)
@@ -55,7 +56,6 @@ ENV_TRANSPORT_WAIT_S = float(os.environ.get("TINY_EYES_V2_ENV_TRANSPORT_WAIT_S",
 START_JITTER_S = float(os.environ.get("TINY_EYES_V2_START_JITTER_S", "0"))
 
 DEFAULT_TASK = "browsergym/miniwob.click-button"
-SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose a native action"
 POLICY_ALIASES = {"none": "none", "off": "none", "on_demand": "on_demand",
                   "optional": "on_demand", "required": "on_demand",
                   "initial+on_demand": "initial+on_demand"}

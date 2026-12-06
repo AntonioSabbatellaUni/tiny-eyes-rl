@@ -45,6 +45,31 @@ at once (`modal app stop -y tiny-eyes-v2-demo`). Deploy again to bring it back.
 With thinking on, the endpoint client budget-forces vLLM itself (think up to the token budget,
 close `</think>`, then up to 48 action tokens), as the benchmark client does.
 
+### Native tool calls (`TINY_EYES_ACTION_FORMAT=tools`)
+
+Export `TINY_EYES_ACTION_FORMAT=tools` before starting the page (local or `modal_demo_up.sh`).
+The demo then uses the training/eval tool contract (`tool_contract("miniwob", policy)`), sends the
+tools with each chat request, converts the model's `<tool_call>` with `tool_call_to_action`, keeps
+the raw reply in history and sends each action's feedback plus the next observation in one `tool`
+turn (rejected calls: `BID_ERROR` + the training reject reason). Endpoints need a vLLM server
+with thinking on (the Modal setup); local HF checkpoints get the tools in their chat template.
+Unset, text mode is unchanged. The step log shows the raw `<tool_call>` for rejected replies and
+the converted action for valid ones.
+
+`DEMO_MODELS` paths are relative to the `runs/` of the checkout you run from. The tools
+checkpoints live in the `te-smoke-tools` worktree (`.claude/worktrees/te-smoke-tools/runs/weights`),
+so upload them from there. Then start the demo from a checkout that contains this change and
+has `runs/v2-smoke/venv` (the page's Python; the models are read from the volume, not locally):
+
+```sh
+export TINY_EYES_ACTION_FORMAT=tools
+export DEMO_MODELS=v2pilot8-s20=weights/hf_v2pilot8_step20,v2tools-p1-s10=weights/hf_v2tools-p1_step10,v2tools-p1-s30=weights/hf_v2tools-p1_step30
+(cd .claude/worktrees/te-smoke-tools && modal run scripts/v2/modal_demo.py::upload)  # once, where the weights are
+scripts/v2/modal_demo_up.sh   # from a checkout with this change; then turn thinking on in the page
+```
+
+(`v2pilot8-s20` was trained in text mode; in tools mode it is an off-contract baseline.)
+
 Single episode from the shell (no server):
 
 ```sh

@@ -134,3 +134,4 @@ One line per event: what we tried, and whether it worked.
 - 📜 2026-12-05: #46 one shared native tool contract (tool_contract) for training and eval, strict tool-call converter; #47 native tool calls in the GRPO agent loop; #48 tools-mode eval uses the training contract and never dispatches an unvalidated reply.
 - 🖥️ 2026-12-06: PILOT_ENV_HOST=box: env pool + WebShop Small replicas run on the Vast box on loopback (no Mac tunnel in training); ported from the 61e8ddb prototype; dry-run tested only, real box run pending.
 - 🎯 2026-12-06: val panel = 12 seeds each of click-dialog + click-button-sequence (form-sequence dropped: slider has no BID) + 24 WebShop validation goals, native reward; PILOT_MAX_NUM_SEQS sets rollout.max_num_seqs when set.
+- 🧪 2026-12-06: v2 HTML demo honors TINY_EYES_ACTION_FORMAT=tools (training tool_contract, raw <tool_call> kept, one tool turn per action, training reject feedback); fake-endpoint tests only, no real Modal run yet.
