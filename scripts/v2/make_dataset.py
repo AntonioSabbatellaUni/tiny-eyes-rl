@@ -50,8 +50,10 @@ def weighted_rows(weights: dict[str, float], total: int) -> list[dict]:
 
 def validation_rows(val_tasks: list[str], webshop: dict, val_seeds: int) -> list[dict]:
     goals = [f"webshop/goal{e['task_id']}" for e in webshop["validation"][:24]]
-    return (build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation")
-            + build_rows(goals, range(100_000, 100_001), "validation"))
+    shop = build_rows(goals, range(100_000, 100_001), "validation")
+    for row in shop:  # one veRL val metric for all goals (data_source groups metrics); the goal stays in extra_info
+        row["data_source"] = "webshop"
+    return build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation") + shop
 
 
 def test_families(*manifests: dict) -> set[str]:

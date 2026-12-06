@@ -79,6 +79,9 @@ def test_validation_panel_is_solvable_and_disjoint_from_train_and_test():
     cur = json.loads((ROOT / "manifests/v2_curriculum_v2pilot8.json").read_text())
     rows = mod.validation_rows([i["task_id"] for i in proposed["validation"]], webshop, 12)
     assert all(r["extra_info"]["split"] == "validation" for r in rows)
+    sources = [r["data_source"] for r in rows]
+    assert {d: sources.count(d) for d in sources} == {
+        "browsergym/miniwob.click-dialog": 12, "browsergym/miniwob.click-button-sequence": 12, "webshop": 24}
     tasks = [r["extra_info"]["task"] for r in rows]
     miniwob = [t for t in tasks if not t.startswith("webshop/")]
     assert {t: miniwob.count(t) for t in miniwob} == {
