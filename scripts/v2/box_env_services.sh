@@ -39,8 +39,13 @@ case "$cmd" in
     for i in $(seq 1 "$SYNTH_REPLICAS"); do
       wp=$((3300 + i)); urls+="${urls:+,}http://127.0.0.1:$wp"
       alive "$STATE/webshop$i.pid" && continue
-      # Seed before the app (same goals as the Docker image); force loopback and the replica port.
-      (cd "$WEB_ROOT" && WS_PORT=$wp spawn "$STATE/webshop$i.pid" "$WEB_PY" -c 'import flask, os, random, runpy
+      # Synthetic goals (6910, the training/validation split; human_goals=False as the Mac's deleted
+      # docker/env/Dockerfile.webshop-synth did with sed, git show ec7dad3), seeded before the app as in the
+      # Docker image; force loopback and the replica port.
+      (cd "$WEB_ROOT" && WS_PORT=$wp spawn "$STATE/webshop$i.pid" "$WEB_PY" -c 'import flask, functools, os, random, runpy
+import web_agent_site.engine.goal as g, web_agent_site.engine.engine as e
+g.get_goals = functools.partial(g.get_goals, human_goals=False)
+e.load_products = functools.partial(e.load_products, human_goals=False)
 run = flask.Flask.run
 flask.Flask.run = lambda self, *a, **k: run(self, host="127.0.0.1", port=int(os.environ["WS_PORT"]))
 random.seed(233); runpy.run_module("web_agent_site.app", run_name="__main__")' \
@@ -55,7 +60,8 @@ random.seed(233); runpy.run_module("web_agent_site.app", run_name="__main__")' \
       ok=1
       # with the token: a stale pool from another run (other token) answers 401 and is not "up"
       printf 'header = "Authorization: Bearer %s"\n' "$TINY_EYES_V2_ENV_TOKEN" | curl -fs -o /dev/null --max-time 3 --config - "http://127.0.0.1:$PORT/health" || ok=0
-      for i in $(seq 1 "$SYNTH_REPLICAS"); do curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$((3300 + i))/" || ok=0; done
+      # goal 6900 exists only in the synthetic set: a human-goal replica answers 500 and is not "up"
+      for i in $(seq 1 "$SYNTH_REPLICAS"); do curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$((3300 + i))/fixed_ready_6900" || ok=0; done
       [ "$ok" = 1 ] && { echo "box env pool up: $WORKERS workers x $CONTEXTS contexts, $SYNTH_REPLICAS WebShop replicas (loopback)"; exit 0; }
       sleep 2
     done
