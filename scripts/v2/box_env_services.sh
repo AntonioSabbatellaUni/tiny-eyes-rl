@@ -39,8 +39,13 @@ case "$cmd" in
     for i in $(seq 1 "$SYNTH_REPLICAS"); do
       wp=$((3300 + i)); urls+="${urls:+,}http://127.0.0.1:$wp"
       alive "$STATE/webshop$i.pid" && continue
-      # Seed before the app (same goals as the Docker image); force loopback and the replica port.
-      (cd "$WEB_ROOT" && WS_PORT=$wp spawn "$STATE/webshop$i.pid" "$WEB_PY" -c 'import flask, os, random, runpy
+      # Synthetic goals (6910, the training/validation split; human_goals=False as the Mac's deleted
+      # docker/env/Dockerfile.webshop-synth did with sed, git show ec7dad3), seeded before the app as in the
+      # Docker image; force loopback and the replica port.
+      (cd "$WEB_ROOT" && WS_PORT=$wp spawn "$STATE/webshop$i.pid" "$WEB_PY" -c 'import flask, functools, os, random, runpy
+import web_agent_site.engine.goal as g, web_agent_site.engine.engine as e
+g.get_goals = functools.partial(g.get_goals, human_goals=False)
+e.load_products = functools.partial(e.load_products, human_goals=False)
 run = flask.Flask.run
 flask.Flask.run = lambda self, *a, **k: run(self, host="127.0.0.1", port=int(os.environ["WS_PORT"]))
 random.seed(233); runpy.run_module("web_agent_site.app", run_name="__main__")' \
