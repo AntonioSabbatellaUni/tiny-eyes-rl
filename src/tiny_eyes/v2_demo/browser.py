@@ -143,10 +143,15 @@ def ensure_playwright_alias(chromium_path: str, root: str | Path = "runs/v2-demo
     for link, target in [(bundle / "Contents" / "Frameworks", app / "Contents" / "Frameworks"),
                          (bundle / "Contents" / "MacOS" / "Chromium",
                           app / "Contents" / "MacOS" / app.stem)]:
-        if not link.exists() and not link.is_symlink():
+        try:  # episodes for several models start at once and race to create the same links
             link.symlink_to(target)
-    if not (bundle / "Contents" / "Info.plist").exists():
-        (bundle / "Contents" / "Info.plist").write_bytes((app / "Contents" / "Info.plist").read_bytes())
+        except FileExistsError:
+            pass
+    plist = bundle / "Contents" / "Info.plist"
+    if not plist.exists():  # temp + rename: a concurrent caller never sees a half-written plist
+        tmp = plist.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_bytes((app / "Contents" / "Info.plist").read_bytes())
+        os.replace(tmp, plist)
     for marker in ("INSTALLATION_COMPLETE", "DEPENDENCIES_VALIDATED"):
         (base / marker).touch()
     os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(Path(root).resolve())
