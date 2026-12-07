@@ -15,8 +15,9 @@ def call(name, **params):
 
 def test_each_tool_call_converts_to_the_text_action():
     assert tool_call_to_action(call("click", bid="[12]")) == "click('12')"  # bid copied with brackets
-    for name in ("click", "dblclick", "clear", "focus", "hover"):
+    for name in ("click", "clear", "focus", "hover"):
         assert tool_call_to_action(call(name, bid="12")) == f"{name}('12')"
+    assert tool_call_to_action(call("dblclick", bid="12")) is None  # not offered as a tool
     assert tool_call_to_action(call("press", bid="13", key="Enter")) == "press('13', 'Enter')"
     assert tool_call_to_action(call("select_option", bid="14", value="M")) == "select_option('14', 'M')"
     assert tool_call_to_action(call("done")) == "done()"
@@ -93,8 +94,8 @@ def test_tools_mode_sends_tools_on_both_vllm_calls_and_refuses_other_paths():
     env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
     out = subprocess.run([sys.executable, "-c", _CLIENT_CHECK], env=env, capture_output=True,
                          text=True, check=True).stdout.splitlines()
-    # AXTree-only prompt offers no screenshot: 9 tools on the think and on the continue call
-    assert out[0] == "[('none', 9), ('none', 9)]"
+    # AXTree-only prompt offers no screenshot: 8 tools on the think and on the continue call
+    assert out[0] == "[('none', 8), ('none', 8)]"
     assert out[1] == "['click', 'fill', 'done', 'read_element', 'find_text']"  # tool_contract's list
     assert out[2].startswith("guard: TINY_EYES_ACTION_FORMAT=tools needs thinking on")
 
@@ -157,7 +158,7 @@ def test_tools_mode_contract_tool_lists_and_prompts():
             "'read_element' in t(e, p)[0]) for e in ('webshop', 'miniwob') for p in ('none', 'on_demand')]")
     env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
-    acts = "'click', 'dblclick', 'fill', 'clear', 'focus', 'hover', 'press', 'select_option', 'done', "
+    acts = "'click', 'fill', 'clear', 'focus', 'hover', 'press', 'select_option', 'done', "
     assert out.stdout.splitlines() == [
         "webshop none ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         "webshop on_demand ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
