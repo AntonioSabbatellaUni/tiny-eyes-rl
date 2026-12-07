@@ -143,8 +143,10 @@ def ensure_playwright_alias(chromium_path: str, root: str | Path = "runs/v2-demo
     for link, target in [(bundle / "Contents" / "Frameworks", app / "Contents" / "Frameworks"),
                          (bundle / "Contents" / "MacOS" / "Chromium",
                           app / "Contents" / "MacOS" / app.stem)]:
-        if not link.exists() and not link.is_symlink():
+        try:  # episodes for several models start at once and race to create the same links
             link.symlink_to(target)
+        except FileExistsError:
+            pass
     if not (bundle / "Contents" / "Info.plist").exists():
         (bundle / "Contents" / "Info.plist").write_bytes((app / "Contents" / "Info.plist").read_bytes())
     for marker in ("INSTALLATION_COMPLETE", "DEPENDENCIES_VALIDATED"):
