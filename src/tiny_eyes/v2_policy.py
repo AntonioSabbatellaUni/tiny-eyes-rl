@@ -39,8 +39,10 @@ def _tool(name: str, description: str, **extra: dict) -> dict:
         "type": "object", "properties": props, "required": list(props)}}}
 
 
+# no dblclick tool: no task needs one, and in v2tools-p1 an unpenalized dblclick grew from 2% to
+# 20% of MiniWoB actions and broke click-button-sequence (a tool call to it is now rejected)
 TOOLS = [
-    _tool("click", "Click an element."), _tool("dblclick", "Double-click an element."),
+    _tool("click", "Click an element."),
     _tool("fill", "Fill a text field.", text={"type": "string"}),
     _tool("clear", "Clear a text field."), _tool("focus", "Focus an element."),
     _tool("hover", "Hover over an element."),

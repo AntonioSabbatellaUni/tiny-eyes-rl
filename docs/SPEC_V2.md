@@ -126,7 +126,7 @@ Expose only one custom tool, `get_screenshot()`, with no page mutation. Return a
 
 | Group | Primitives |
 |---|---|
-| BID | click, dblclick, fill, clear, focus, hover, press, select_option |
+| BID | click, dblclick (text mode only), fill, clear, focus, hover, press, select_option |
 | Misc | done() (WebShop: click, fill, done only) |
 | Observation (no page change) | get_screenshot(), read_element, find_text |
 

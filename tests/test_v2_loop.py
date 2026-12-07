@@ -852,7 +852,7 @@ def test_tools_mode_episode(tools_mod, monkeypatch, env_type, tmp_path):
     rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
     assert rec["action_format"] == "tools" and rec["prompt_version"].endswith("-tools")
     assert rec["action_tokens"] >= 128 and "click" in rec["tool_names"]
-    assert ("fill" in rec["tool_names"]) and (("dblclick" in rec["tool_names"]) == (env_type == "miniwob"))
+    assert ("fill" in rec["tool_names"]) and (("hover" in rec["tool_names"]) == (env_type == "miniwob"))
 
 
 def test_text_mode_has_no_tools_and_two_feedback_turns(loop_mod, monkeypatch, tmp_path):
