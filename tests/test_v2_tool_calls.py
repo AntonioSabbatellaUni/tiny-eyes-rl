@@ -94,7 +94,7 @@ def test_tools_mode_sends_tools_on_both_vllm_calls_and_refuses_other_paths():
     env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
     out = subprocess.run([sys.executable, "-c", _CLIENT_CHECK], env=env, capture_output=True,
                          text=True, check=True).stdout.splitlines()
-    # AXTree-only prompt offers no screenshot: 9 tools on the think and on the continue call
+    # AXTree-only prompt offers no screenshot: 8 tools on the think and on the continue call
     assert out[0] == "[('none', 8), ('none', 8)]"
     assert out[1] == "['click', 'fill', 'done', 'read_element', 'find_text']"  # tool_contract's list
     assert out[2].startswith("guard: TINY_EYES_ACTION_FORMAT=tools needs thinking on")
