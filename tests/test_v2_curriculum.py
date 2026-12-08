@@ -200,3 +200,13 @@ def test_reweight_from_training_rollouts_keeps_mix_and_floors_constant_tasks():
     assert out["d"]["weight"] == 0.0 and m["tasks"][0]["weight"] == 0.25  # input untouched
     again = {t["task"]: t for t in cur.reweight(cur.reweight(m, rows), rows)["tasks"]}
     assert all(abs(again[k]["weight"] - out[k]["weight"]) < 1e-6 for k in out)  # passes do not compound
+
+
+def test_miniwob_weights_follow_learnability_p_times_one_minus_p():
+    mixed = {"all_success": 0, "all_fail": 0, "mixed": 2}
+    screened = {"miniwob": {f"browsergym/miniwob.{f}": {"family": f, "rollouts": 16, "success_rate": p,
+                                                       "groups": mixed} for f, p in (("half", .5), ("easy", .875))}}
+    m = cur.build_manifest(screened, run="t", created="2026-12-08", trainable=("miniwob",))
+    w = {t["family"]: t["weight"] for t in m["tasks"]}
+    assert w["half"] / w["easy"] == pytest.approx(.25 / (.875 * .125), rel=1e-3)
+    assert w["half"] + w["easy"] == pytest.approx(1.0, abs=1e-4)

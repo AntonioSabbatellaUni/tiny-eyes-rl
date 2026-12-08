@@ -148,9 +148,18 @@ def build_manifest(screened: Mapping[str, Mapping[str, Mapping]], *, run: str, c
     share = {env: target[env] / total for env in admitted}
     reallocated = {env: round(target[env], 4) for env in ENVS if env not in admitted}
     n_train = {env: sum(1 for t in tasks if t["env"] == env and t["status"] == "train") for env in admitted}
+    # MiniWoB: sample by learnability p(1-p) of the screen success rate, highest at p=0.5 (GRPO gets no signal
+    # from tasks always or never solved). Foster et al. 2025 "Learning to Reason at the Frontier of
+    # Learnability" (arXiv:2502.12272), after Prioritized Level Replay (Jiang et al. 2020, arXiv:2010.03934).
+    # Other envs stay uniform: WebShop's success_rate is a purchase rate, not task success.
+    def learnability(t: dict) -> float:
+        p = t["success_rate"] or 0.0
+        return p * (1 - p) if t["env"] == "miniwob" else 1.0
+    mass = {env: sum(learnability(t) for t in tasks if t["env"] == env and t["status"] == "train") for env in admitted}
     for t in tasks:
         if t["status"] == "train":
-            t["weight"] = round(share[t["env"]] / n_train[t["env"]], 6)
+            m = mass[t["env"]]
+            t["weight"] = round(share[t["env"]] * (learnability(t) / m if m else 1 / n_train[t["env"]]), 6)
     achieved = {env: round(share.get(env, 0.0), 4) for env in ENVS}
     summary = {env: {s: sum(1 for t in tasks if t["env"] == env and t["status"] == s)
                      for s in ("train", "dropped_no_variance", "dropped_easy", "eval_only", "blocked", "unscreened")}

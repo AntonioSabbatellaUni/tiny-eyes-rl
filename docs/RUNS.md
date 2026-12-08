@@ -7,6 +7,12 @@ run (for example `r11-bigbatch`). Launch with `--run <name>`: the launchers othe
 Weights live in the private HF repo `Antonyo/tiny-eyes-v2-<HF name>`, on branch `step<N>`.
 Older runs keep their original HF name, listed in the "HF name" column. "?" marks details not recorded in the DIARY.
 
+**Curriculum rule.** MiniWoB families are sampled in proportion to their learnability p(1-p), where p is the
+screen success rate of the parent checkpoint (highest at p = 0.5; GRPO learns nothing from tasks always or never
+solved). Source: Foster et al. 2025, *Learning to Reason at the Frontier of Learnability*
+([arXiv:2502.12272](https://arxiv.org/abs/2502.12272)), after *Prioritized Level Replay* (Jiang et al. 2020,
+[arXiv:2010.03934](https://arxiv.org/abs/2010.03934)). Implemented in `src/tiny_eyes/v2_curriculum.py`, used from r11.
+
 **Eval columns.**
 - *Wide eval* is the frozen Modal eval: 13 MiniWoB test families x seeds 200000-200009, plus 13 human WebShop goals.
   It reports MiniWoB successes / 130, then WebShop mean reward.
