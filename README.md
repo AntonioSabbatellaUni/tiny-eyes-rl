@@ -27,6 +27,10 @@ A Qwen3.5-0.8B agent with thinking, trained with GRPO on MiniWoB and WebShop thr
 The two eval types use different panels, so compare rows only within the same eval. A frozen eval of base,
 r08 and r10 on the same episodes is running.
 
+![r10-drop-dblclick: training reward per GRPO update](docs/figures/r10-drop-dblclick_reward.png)
+
+Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
+
 - Every run, its parent and its result: [docs/RUNS.md](docs/RUNS.md). History: [docs/DIARY.md](docs/DIARY.md).
 
 Charts: `scripts/plot_progress.py train_<run>.log docs/figures` (veRL log) or the v1 CSV.
