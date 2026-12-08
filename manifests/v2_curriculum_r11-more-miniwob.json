@@ -105,9 +105,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.031525,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2344
   },
   {
    "env": "miniwob",
@@ -120,9 +121,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.031525,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2344
   },
   {
    "env": "miniwob",
@@ -135,9 +137,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.028889,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2148
   },
   {
    "env": "miniwob",
@@ -225,9 +228,10 @@
     "all_fail": 1,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.008379,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.0623
   },
   {
    "env": "miniwob",
@@ -240,9 +244,10 @@
     "all_fail": 1,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.007881,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.0586
   },
   {
    "env": "miniwob",
@@ -270,9 +275,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.014713,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.1094
   },
   {
    "env": "miniwob",
@@ -300,9 +306,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.025217,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.1875
   },
   {
    "env": "miniwob",
@@ -345,9 +352,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.025217,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.1875
   },
   {
    "env": "miniwob",
@@ -360,9 +368,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.025217,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.1875
   },
   {
    "env": "miniwob",
@@ -390,9 +399,10 @@
     "all_fail": 1,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.007881,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.0586
   },
   {
    "env": "miniwob",
@@ -405,9 +415,10 @@
     "all_fail": 1,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.014713,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.1094
   },
   {
    "env": "miniwob",
@@ -450,9 +461,10 @@
     "all_fail": 1,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.031525,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.2344
   },
   {
    "env": "miniwob",
@@ -510,9 +522,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.033623,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.25
   },
   {
    "env": "miniwob",
@@ -525,9 +538,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.029884,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2222
   },
   {
    "env": "miniwob",
@@ -570,9 +584,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.025217,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.1875
   },
   {
    "env": "miniwob",
@@ -585,9 +600,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.033098,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2461
   },
   {
    "env": "miniwob",
@@ -600,9 +616,10 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.020483,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.1523
   },
   {
    "env": "miniwob",
@@ -630,9 +647,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.031525,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2344
   },
   {
    "env": "miniwob",
@@ -660,9 +678,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.029884,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2222
   },
   {
    "env": "miniwob",
@@ -705,9 +724,10 @@
     "all_fail": 1,
     "mixed": 1
    },
-   "weight": 0.02381,
+   "weight": 0.014713,
    "status": "train",
-   "reason": "1 mixed group(s)"
+   "reason": "1 mixed group(s)",
+   "learnability": 0.1094
   },
   {
    "env": "miniwob",
@@ -720,9 +740,10 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.02381,
+   "weight": 0.028889,
    "status": "train",
-   "reason": "2 mixed group(s)"
+   "reason": "2 mixed group(s)",
+   "learnability": 0.2148
   },
   {
    "env": "webshop",
@@ -1602,5 +1623,6 @@
   }
  ],
  "policy": "Only tasks with reward variance (mixed groups) train. Eval sets are never sampled here: test families and WebArena tasks are reserved for frozen evaluation.",
- "screened_with": "r10-drop-dblclick@step30 (HF v2tools-p2@step30), MiniWoB seeds 42,43 x 8; WebShop entries and weights copied from v2_curriculum_v2pilot8"
+ "screened_with": "r10-drop-dblclick@step30 (HF v2tools-p2@step30), MiniWoB seeds 42,43 x 8; WebShop entries and weights copied from v2_curriculum_v2pilot8",
+ "miniwob_weighting": "weight proportional to learnability p(1-p) of the r10 screen success rate (Foster et al. 2025, arXiv:2502.12272; Jiang et al. 2020 Prioritized Level Replay, arXiv:2010.03934); MiniWoB total 0.5"
 }
