@@ -4,6 +4,7 @@
 # output in /workspace/hf_<run>_sft, the layout box_vllm.sh serves.
 #   run_sft_box.sh [--dry-run] <run> <sft.jsonl> [<repo-id>@<stepN> | <local HF dir>] [sft_train.py args...]
 # Env: PY (/venv/main/bin/python), REPO (/workspace/tiny-eyes-rl).
+# Trains into <out>.tmp and publishes <out> (with SHA256SUMS and .ok) only after a complete export.
 set -euo pipefail
 dry=0
 [ "${1:-}" = --dry-run ] && { dry=1; shift; }
@@ -13,16 +14,21 @@ shift $(( $# >= 3 ? 3 : 2 ))
 PY=${PY:-/venv/main/bin/python}
 REPO=${REPO:-/workspace/tiny-eyes-rl}
 out=/workspace/hf_${run}_sft
-cmds=()
+step() { echo "+ $(printf '%q ' "$@")"; [ "$dry" = 1 ] || "$@"; }
+
 if [ -d "$init" ]; then
   src=$init
 else
   src=/workspace/init_${init//[\/@]/_}
-  cmds+=("[ -f $src/.ok ] || { $PY $REPO/scripts/v2/hf_checkpoint.py pull --repo-id ${init%@*} --revision ${init#*@} --dest $src && touch $src/.ok; }")
+  if [ ! -f "$src/.ok" ]; then
+    step "$PY" "$REPO/scripts/v2/hf_checkpoint.py" pull --repo-id "${init%@*}" --revision "${init#*@}" --dest "$src"
+    [ "$dry" = 1 ] || touch "$src/.ok"
+  fi
 fi
-cmds+=("$PY $REPO/scripts/v2/sft_train.py --init $src --data $data --out $out $*"
-       "cd $out && find . -type f ! -name SHA256SUMS ! -name '.*' -print0 | xargs -0 sha256sum > SHA256SUMS && touch .ok")
-for c in "${cmds[@]}"; do
-  echo "+ $c"
-  [ "$dry" = 1 ] || bash -c "$c"
-done
+step rm -rf "$out.tmp"
+step "$PY" "$REPO/scripts/v2/sft_train.py" --init "$src" --data "$data" --out "$out.tmp" "$@"
+echo "+ seal: SHA256SUMS + .ok in $out.tmp, then replace $out"
+if [ "$dry" = 0 ]; then
+  (cd "$out.tmp" && find . -type f ! -name SHA256SUMS ! -name '.*' -print0 | xargs -0 sha256sum > SHA256SUMS && touch .ok)
+  rm -rf "$out" && mv "$out.tmp" "$out"
+fi

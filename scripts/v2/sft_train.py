@@ -101,8 +101,9 @@ def main() -> None:
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(examples)
         for k, (ids, labels) in enumerate(examples, 1):
+            group = min(args.grad_accum, len(examples) - (k - 1) // args.grad_accum * args.grad_accum)
             out = model(input_ids=torch.tensor([ids]).cuda(), labels=torch.tensor([labels]).cuda())
-            (out.loss / args.grad_accum).backward()
+            (out.loss / group).backward()  # the last, partial accumulation group is averaged over its own size
             running += out.loss.item()
             if k % args.grad_accum == 0 or k == len(examples):
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -110,7 +111,7 @@ def main() -> None:
                 sched.step()
                 opt.zero_grad()
                 step += 1
-                print(json.dumps({"epoch": epoch, "step": step, "loss": round(running / args.grad_accum, 4)}),
+                print(json.dumps({"epoch": epoch, "step": step, "loss": round(running / group, 4)}),
                       flush=True)
                 running = 0.0
     out = Path(args.out)

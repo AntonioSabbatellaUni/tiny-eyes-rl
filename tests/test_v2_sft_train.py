@@ -35,6 +35,7 @@ def test_run_sft_box_dry_run_pulls_r10_trains_and_seals_the_export():
                          capture_output=True, text=True, check=True).stdout
     lines = out.splitlines()
     assert "hf_checkpoint.py pull --repo-id Antonyo/tiny-eyes-v2-v2tools-p2 --revision step30" in lines[0]
+    assert "rm -rf /workspace/hf_r12-sft_sft.tmp" in lines[1]
     assert ("sft_train.py --init /workspace/init_Antonyo_tiny-eyes-v2-v2tools-p2_step30 --data /workspace/sft.jsonl "
-            "--out /workspace/hf_r12-sft_sft --lr 1e-4") in lines[1]
-    assert "SHA256SUMS" in lines[2] and len(lines) == 3
+            "--out /workspace/hf_r12-sft_sft.tmp --lr 1e-4") in lines[2]
+    assert "SHA256SUMS" in lines[3] and len(lines) == 4  # published only after the export is sealed
