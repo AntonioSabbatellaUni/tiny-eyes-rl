@@ -42,6 +42,9 @@ def test_build_keeps_only_successful_train_episodes(tmp_path):
         {"env": "webshop-small", "task_id": shop_goal, "reward": 0.8, "messages": msgs[:2] + [
             {"role": "assistant", "content": CALL.format(bid=4)}], "tools": [TOOL]},   # not perfect
         {"env": "webshop-small", "task_id": 0, "reward": 1.0, "messages": msgs, "tools": [TOOL]},  # test goal
+        {"env": "webshop-small", "task_id": shop_goal, "split": "generalization_test", "reward": 1.0,
+         "messages": msgs, "tools": [TOOL]},                             # train id, conflicting split
+        _traj("browsergym/miniwob.use-autocomplete-nodelay", 10, 1.0),  # variant in no split
     ]
     path = tmp_path / "in.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in recs))

@@ -35,13 +35,16 @@ TOOLS_BLOCK = re.compile(r"<tools>\n(.*?)\n</tools>.*?</IMPORTANT>\n\n", re.S)
 
 
 def held_out() -> tuple[set[str], set[str]]:
-    """(MiniWoB validation+test tasks of both manifests, WebShop train goals as webshop/goalN)."""
-    bad = set()
+    """(MiniWoB train tasks of both manifests minus any validation/test task, WebShop train goals as webshop/goalN).
+
+    An allowlist: a MiniWoB task in no split (e.g. an unassigned variant) is never kept."""
+    train, bad = set(), set()
     for name in ("v2_miniwob_tasks.json", "v2_miniwob_tasks.proposed.json"):
         m = json.loads((ROOT / "manifests" / name).read_text())
+        train |= {e["task_id"] for e in m.get("train", [])}
         bad |= {e["task_id"] for k in ("validation", "test") for e in m.get(k, [])}
     shop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
-    return bad, {f"webshop/goal{e['task_id']}" for e in shop["train"]}
+    return train - bad, {f"webshop/goal{e['task_id']}" for e in shop["train"]}
 
 
 def parse_chatml(text: str) -> tuple[list[dict], list[dict]]:
@@ -82,34 +85,34 @@ def normalize(rec: dict, source: str) -> dict | None:
     if not task or reward is None or not replies or not all(REPLY.fullmatch(r) for r in replies):
         return None  # every reply: one closed thought, then exactly one tool call (no forced-close spill)
     return {"messages": messages, "tools": tools, "task": task, "reward": float(reward),
-            "source": source, "seed": rec.get("seed")}
+            "source": source, "seed": rec.get("seed"), "split": rec.get("split")}
 
 
-def keep(row: dict, bad: set[str], shop_train: set[str], min_webshop: float) -> bool:
+def keep(row: dict, train: set[str], shop_train: set[str], min_webshop: float) -> bool:
     task = row["task"]
-    if task.startswith("webshop/"):
-        return task in shop_train and row["reward"] >= min_webshop
+    if task.startswith("webshop/"):  # a recorded split must agree: --indices can pair a train id with another split
+        return task in shop_train and row["split"] in (None, "train") and row["reward"] >= min_webshop
     seed = row["seed"]
-    return (task.startswith("browsergym/miniwob.") and task not in bad and row["reward"] >= 1
+    return (task in train and row["split"] in (None, "train", "unassigned") and row["reward"] >= 1
             and seed is not None and 0 <= int(seed) < 100_000)
 
 
 def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0) -> list[dict]:
-    bad, shop_train = held_out()
+    train, shop_train = held_out()
     out, seen, per = [], set(), Counter()
     for path in paths:
         for line in Path(path).read_text().splitlines():
             if not line.strip():
                 continue
             row = normalize(json.loads(line), str(path))
-            if row is None or not keep(row, bad, shop_train, min_webshop):
+            if row is None or not keep(row, train, shop_train, min_webshop):
                 continue
             key = (row["task"], json.dumps([m["content"] for m in row["messages"] if m["role"] == "assistant"]))
             if key in seen or per[row["task"]] >= per_family:
                 continue
             seen.add(key)
             per[row["task"]] += 1
-            row.pop("seed")
+            row.pop("seed"); row.pop("split")
             out.append(row)
     return out
 
