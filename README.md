@@ -18,11 +18,19 @@ for the code and paired evaluation.
 
 A Qwen3.5-0.8B agent with thinking, trained with GRPO on MiniWoB and WebShop through accessibility-tree element IDs.
 
-- **Reference checkpoint: r08@step20** (HF `Antonyo/tiny-eyes-v2-v2pilot8@step20`). Wide eval: 53/130 MiniWoB test,
-  WebShop mean reward 0.788 (13/13 buys).
-- **Latest run: r10-drop-dblclick** (from r09@step10): native tool calls without `dblclick`. In-training validation,
-  step 0 → 30: WebShop 0.40 → 0.77, MiniWoB test families on dev seeds 0.35 → 0.40. Frozen eval against base and
-  r08 pending.
+| checkpoint | role | eval | MiniWoB test families | WebShop |
+|---|---|---|---|---|
+| r08@step20 (HF `v2pilot8@step20`) | reference | frozen wide eval | 53/130 | 0.788 (13 human goals) |
+| r09-tools@step10 (HF `v2tools-p1@step10`) | parent of r10 | in-training val, step 0 of r10 | 0.35 (dev seeds) | 0.40 (100 goals) |
+| r10-drop-dblclick@step30 (HF `v2tools-p2@step30`) | latest run | in-training val, step 30 | 0.40 (dev seeds) | 0.77 (100 goals) |
+
+The two eval types use different panels, so compare rows only within the same eval. A frozen eval of base,
+r08 and r10 on the same episodes is running.
+
+![r10-drop-dblclick: training reward per GRPO update](docs/figures/r10-drop-dblclick_reward.png)
+
+Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
+
 - Every run, its parent and its result: [docs/RUNS.md](docs/RUNS.md). History: [docs/DIARY.md](docs/DIARY.md).
 
 Charts: `scripts/plot_progress.py train_<run>.log docs/figures` (veRL log) or the v1 CSV.
