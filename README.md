@@ -30,7 +30,8 @@ graph LR
   r06 -.-> r07[r07 v2pilot7<br/>51/130]
   r07 -- "@step10" --> r08[r08 v2pilot8<br/>53/130, WebShop 0.79<br/>REFERENCE]:::ref
   r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
-  r09 -- "@step10" --> r10[r10-drop-dblclick<br/>val WebShop 0.40→0.77]:::latest
+  r09 -- "@step10" --> r10[r10-drop-dblclick<br/>45/130, WebShop 0.72<br/>51 perfect]
+  r10 -- "@step30" --> r11[r11-more-miniwob<br/>p(1-p) curriculum<br/>= r10, entropy stop]:::latest
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
@@ -38,14 +39,17 @@ graph LR
 
 Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does not record. Grey runs were dead ends.
 
-| checkpoint | role | eval | MiniWoB test families | WebShop |
-|---|---|---|---|---|
-| r08@step20 (HF `v2pilot8@step20`) | reference | frozen wide eval | 53/130 | 0.788 (13 human goals) |
-| r09-tools@step10 (HF `v2tools-p1@step10`) | parent of r10 | in-training val, step 0 of r10 | 0.35 (dev seeds) | 0.40 (100 goals) |
-| r10-drop-dblclick@step30 (HF `v2tools-p2@step30`) | latest run | in-training val, step 30 | 0.40 (dev seeds) | 0.77 (100 goals) |
+Frozen eval, same episodes for every model (13 MiniWoB test families x 10 seeds; 100 unseen WebShop goals):
 
-The two eval types use different panels, so compare rows only within the same eval. A frozen eval of base,
-r08 and r10 on the same episodes is running.
+| checkpoint | MiniWoB test | WebShop mean | WebShop perfect |
+|---|---|---|---|
+| base Qwen3.5-0.8B | 36/130 | 0.088 | 0/100 |
+| **r08@step20** (HF `v2pilot8@step20`, reference, text actions) | **52/130** | 0.519 | 15/100 |
+| r10-drop-dblclick@step30 (HF `v2tools-p2@step30`) | 45/130 | **0.722** | **51/100** |
+| r11-more-miniwob@step10 (HF `r11-more-miniwob@step10`) | 46/130 | 0.695 | 48/100 |
+
+r10 beats r08 on WebShop (+0.20, 95% CI +0.14 to +0.27) but loses 7 MiniWoB episodes (use-autocomplete),
+so r08 stays the reference. Details and paired tests: [results/v2/2026-12-08_frozen_eval_r10_r11.md](results/v2/2026-12-08_frozen_eval_r10_r11.md).
 
 ![r10-drop-dblclick: training reward per GRPO update](docs/figures/r10-drop-dblclick_reward.png)
 

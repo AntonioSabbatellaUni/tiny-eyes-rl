@@ -32,7 +32,8 @@ graph LR
   r06 -.-> r07[r07 v2pilot7<br/>51/130]
   r07 -- "@step10" --> r08[r08 v2pilot8<br/>53/130, WebShop 0.79<br/>REFERENCE]:::ref
   r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
-  r09 -- "@step10" --> r10[r10-drop-dblclick<br/>val WebShop 0.40→0.77]:::latest
+  r09 -- "@step10" --> r10[r10-drop-dblclick<br/>45/130, WebShop 0.72<br/>51 perfect]
+  r10 -- "@step30" --> r11[r11-more-miniwob<br/>p(1-p) curriculum<br/>= r10, entropy stop]:::latest
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
@@ -51,7 +52,8 @@ Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does 
 | r07 | ? | v2pilot7 | ? | ? | ?, ≥10 | wide eval 51/130, WebShop 0.641 | r07@step10 |
 | r08 | 2026-12-03 | v2pilot8 | r07@step10 | WebShop perfect-purchase bonus 0.5 | Vast, 20, ~$1 | wide eval 53/130, WebShop 0.788 (13/13 buys) | **r08@step20** (reference) |
 | r09-tools | 2026-12-06 | v2tools-p1 | r08@step20 | native Qwen tool calls; envs on the GPU box | L40S, 40, ~$1 | val WebShop 0.23 → 0.75 (s30); click-button-sequence 0.92 → 0 (`dblclick`) | r09@step10 |
-| r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, ~$0.6 | val step 0 → 30: WebShop 0.40 → 0.77; click-button-sequence 0.92 → 1.0; 13 test families (dev seeds) 0.35 → 0.40 | r10@step30 (frozen eval pending) |
+| r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, ~$0.6 | val step 0 → 30: WebShop 0.40 → 0.77; click-button-sequence 0.92 → 1.0; 13 test families (dev seeds) 0.35 → 0.40 | r10@step30: frozen 45/130, WebShop 0.722 (51 perfect) |
+| r11-more-miniwob | 2026-12-08 | r11-more-miniwob | r10@step30 | MiniWoB curriculum by learnability p(1-p), 9 new families (#65) | CMP 170HX, 14 of 30 (entropy guard 0.25), ~$0.5 | frozen 46/130, WebShop 0.695: equal to r10 | r11@step10 |
 
 ## Smoke and bench runs
 
