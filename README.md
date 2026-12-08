@@ -53,6 +53,8 @@ so r08 stays the reference. Details and paired tests: [results/v2/2026-12-08_fro
 
 ![r10-drop-dblclick: training reward per GRPO update](docs/figures/r10-drop-dblclick_reward.png)
 
+![r11-more-miniwob: training reward per GRPO update (stopped at step 14)](docs/figures/r11-more-miniwob_reward.png)
+
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
 
 - Every run, its parent and its result: [docs/RUNS.md](docs/RUNS.md). History: [docs/DIARY.md](docs/DIARY.md).
