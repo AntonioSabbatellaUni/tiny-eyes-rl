@@ -185,7 +185,7 @@ def test_suite_lists_come_from_the_manifests():
         return out.split(",")
 
     assert len(ids("miniwob-test")) == 13 and all(t.startswith("browsergym/miniwob.") for t in ids("miniwob-test"))
-    assert len(set(ids("miniwob-screen"))) == 45  # click-scroll-list excluded: unnamed options
+    assert len(set(ids("miniwob-screen"))) == 47  # click-scroll-list excluded: unnamed options
     assert ids("webshop-test") == [str(i) for i in range(13)]     # human goals, held out, never trained
     webshop = ids("webshop-train")
     assert len(set(webshop)) == 52

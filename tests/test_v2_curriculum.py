@@ -134,6 +134,12 @@ def test_proposed_manifest_candidates_never_include_a_test_family():
     proposed = json.loads((ROOT / "manifests/v2_miniwob_tasks.proposed.json").read_text())
     test = {e["task_id"] for e in proposed["test"]}
     assert not (set(cur.miniwob_candidates(proposed)) & test)
+    official = {e["task_id"] for e in json.loads((ROOT / "manifests/v2_miniwob_tasks.json").read_text())["test"]}
+    assert official == test  # frozen panel: both manifests agree
+    # no train candidate is a variant of a test family (click-tab -> click-tab-2 stays out of train)
+    assert not [c for c in cur.miniwob_candidates(proposed) for t in test if c.startswith(t + "-")]
+    assert {"browsergym/miniwob.use-autocomplete", "browsergym/miniwob.click-menu"} <= set(
+        cur.miniwob_candidates(proposed))
     assert len(cur.miniwob_candidates(proposed)) >= 7
 
 
