@@ -2,7 +2,7 @@
 # Rebuild the training box from scratch (vast.ai vLLM template, Ubuntu 24.04, 1 GPU).
 # No volume on the instance: everything here must be reproducible from this script.
 #
-#   /venv/main  vLLM 0.32 (template) + verl + transformers 5.16.x   -> trainer / rollout
+#   /venv/main  vLLM 0.23.1rc (template image vastai/vllm:hy4-cuda-13.2) + verl + transformers 5.16.x   -> trainer / rollout
 #   /venv/env   BrowserGym MiniWoB + Playwright Chromium    -> env HTTP workers
 set -euo pipefail
 # Template 765def108… moved to vastai/vllm:ergo-cuda-13.2 (Python 3.14); rent with image hy4-cuda-13.2.
