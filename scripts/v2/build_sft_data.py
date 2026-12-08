@@ -112,7 +112,8 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0) -> l
                 continue
             seen.add(key)
             per[row["task"]] += 1
-            row.pop("seed"); row.pop("split")
+            row.pop("seed")
+            row.pop("split")
             out.append(row)
     return out
 
