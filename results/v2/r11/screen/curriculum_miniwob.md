@@ -1,3 +1,5 @@
+> Intermediate MiniWoB-only screen report (uniform weights, 100% MiniWoB). The final r11 curriculum is manifests/v2_curriculum_r11-more-miniwob.json: MiniWoB weights by learnability p(1-p), 50/50 with WebShop.
+
 # Curriculum screen -> sampling manifest: r11-more-miniwob
 
 Target mix: miniwob 50%, webshop 50%. Achieved: miniwob 100%.
