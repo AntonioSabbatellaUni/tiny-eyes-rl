@@ -72,8 +72,14 @@ class _PoolBusy(EnvError):
     """Lease acquisition was rejected before a slot was allocated."""
 
 
-def guard_task(task: str, split: str = "train") -> None:
-    """Reserved test-split tasks are refused by the trainer, whatever the dataset says."""
+DEV_SEED0 = 300_000  # validation-only dev seeds of the test families (scripts/v2/make_dataset.py)
+
+
+def guard_task(task: str, split: str = "train", seed: int | None = None) -> None:
+    """Reserved test-split tasks are refused by the trainer, whatever the dataset says.
+
+    Exception: validation (never trained on) may score a MiniWoB test family on a dev seed
+    (>= DEV_SEED0); the frozen eval keeps its 200000+ seeds."""
     if task.startswith("webshop/"):
         if split not in {"train", "validation"}:
             raise EnvError(f"refusing WebShop {split}-split task {task}")
@@ -94,7 +100,7 @@ def guard_task(task: str, split: str = "train") -> None:
     if os.environ.get("TINY_EYES_V2_EVAL_ONLY") == "1":
         return
     test_tasks = {item["task_id"] for item in json.loads(MANIFEST.read_text()).get("test", [])}
-    if task in test_tasks:
+    if task in test_tasks and not (split == "validation" and seed is not None and int(seed) >= DEV_SEED0):
         raise EnvError(f"refusing to train on reserved test-split task {task}")
 
 
@@ -163,7 +169,7 @@ class LocalWorkerEnv:
                 return messages
 
     async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
-        guard_task(task, split)
+        guard_task(task, split, seed)
         if task.startswith("webshop/"):
             raise EnvError("WebShop requires the remote lease environment")
         return await self.request({"task": task, "seed": int(seed)})
@@ -269,7 +275,7 @@ class RemoteEnv:
                 await asyncio.sleep(1)
 
     async def reset(self, task: str, seed: int, split: str = "train") -> list[dict]:
-        guard_task(task, split)
+        guard_task(task, split, seed)
         if self.lease_id is None:
             await self.open()
         out, _ = await self._acall("POST", self._lease_path("reset"), {

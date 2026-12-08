@@ -51,7 +51,7 @@ def weighted_rows(weights: dict[str, float], total: int) -> list[dict]:
     return rows
 
 
-DEV_SEED0 = 300_000
+DEV_SEED0 = 300_000  # = tiny_eyes.train.v2_env.DEV_SEED0 (the env guard allows test families only from here)
 
 
 def validation_rows(val_tasks: list[str], webshop: dict, val_seeds: int, dev_tasks: list[str] = (),
