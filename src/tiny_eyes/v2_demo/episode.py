@@ -24,6 +24,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from tiny_eyes.v2_demo.generate import split_thinking
+from tiny_eyes.v2_obs import cap_history
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION,
                                  SCREENSHOT_BUDGET_ERROR, TOOLS_MODE, parse_observation_call,
                                  parse_reply, tool_call_to_action, tool_reject_reason,
@@ -34,6 +35,7 @@ MAX_SCREENSHOTS = 4       # per episode, initial one included; further requests 
 SCREENSHOT_POLICIES = ("on_demand", "initial+on_demand")
 HISTORY_TURNS = 4         # past (user, assistant) pairs kept in the prompt
 REPEAT_LIMIT = 3          # the same action this many times in a row ends the episode
+HISTORY_CHAR_BUDGET = 32_000  # tools mode: above this, older observations become one-line summaries
 OMITTED_TREE = "[accessibility tree omitted; see the current observation]"
 
 Emit = Callable[..., None]
@@ -124,7 +126,11 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                     {"type": "text", "text": feedback}, *images, text] if images
                     else f"{feedback}\n\n{text['text']}"})
             feedback = None
-            messages = [{"role": "system", "content": system}, *history]
+            # Full history as in training (MiniWoB fits); long real pages would overflow
+            # max_model_len, so then keep only the newest observation in full.
+            size = sum(len(str(m["content"])) for m in history)
+            shown = history if size <= HISTORY_CHAR_BUDGET else cap_history(history, "latest")
+            messages = [{"role": "system", "content": system}, *shown]
         else:
             messages = [{"role": "system", "content": system}, *history[-2 * HISTORY_TURNS:],
                         {"role": "user", "content": content}]
@@ -139,8 +145,14 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 break
         emit("status", step=step, text="thinking…")
         began = time.perf_counter()
-        raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
-                                 seed=cfg.seed * 1000 + step)
+        try:
+            raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
+                                     seed=cfg.seed * 1000 + step)
+        except Exception as exc:
+            if "context length" not in str(exc):
+                raise
+            summary["outcome"] = "prompt too long for the model's context window"
+            break
         llm_s = time.perf_counter() - began
         thinking, reply = split_thinking(raw, cfg.enable_thinking)
         thinking_tokens = int(getattr(generator, "last_thinking_tokens", 0))

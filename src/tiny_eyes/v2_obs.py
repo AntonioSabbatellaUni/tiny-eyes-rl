@@ -515,16 +515,17 @@ def history_summary(url: str, title: str, action: str | None) -> str:
 def cap_history(history: list[dict], mode: str) -> list[dict]:
     """Chat history with earlier observations cut down (mode "latest"); "full" returns it unchanged.
 
-    Every user message but the newest one is replaced by history_summary(URL, action taken): the
+    Every user/tool message but the newest one is replaced by history_summary(URL, action taken): the
     URL is read from its "Current URL:" line, the action from the assistant message after it.
     Rebuilt per turn, so it works on any prompt builder that keeps a message list.
     """
     if resolve_history(mode) == "full":
         return history
-    newest = max((i for i, m in enumerate(history) if m.get("role") == "user"), default=None)
+    obs_roles = ("user", "tool")
+    newest = max((i for i, m in enumerate(history) if m.get("role") in obs_roles), default=None)
     out: list[dict] = []
     for i, message in enumerate(history):
-        if message.get("role") != "user" or i == newest:
+        if message.get("role") not in obs_roles or i == newest:
             out.append(message)
             continue
         text = message.get("content", "")
@@ -533,7 +534,7 @@ def cap_history(history: list[dict], mode: str) -> list[dict]:
         url = re.search(r"Current URL: (.*)", text)
         follow = history[i + 1] if i + 1 < len(history) else {}
         action = follow.get("content") if follow.get("role") == "assistant" else None
-        out.append({"role": "user", "content": history_summary(
+        out.append({"role": message["role"], "content": history_summary(
             url.group(1).strip() if url else "", "", str(action).strip() if action else None)})
     return out
 
