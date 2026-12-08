@@ -14,6 +14,26 @@ Older runs keep their original HF name, listed in the "HF name" column. "?" mark
   Until r09 the panel was 2 MiniWoB families x 12 seeds plus 24 WebShop goals.
   From r10 it also covers 13 test families x 8 dev seeds and 100 WebShop goals (#60).
 
+```mermaid
+graph LR
+  base([Qwen3.5-0.8B base])
+  base --> r01[r01 v2pilot1<br/>regressed]:::dead
+  base --> r02[r02 v2pilot2<br/>harness fixes]
+  r02 -- "@step20" --> r03[r03 v2pilot3<br/>thinking on]
+  r03 -.-> r04[r04 v2pilot4-fast10<br/>WebShop 0.63]
+  r04 -- "@step10" --> r05[r05 v2pilot5<br/>collapsed on fill]:::dead
+  r04 -.-> r06[r06 v2pilot6<br/>KL to init; empty think]:::dead
+  r06 -.-> r07[r07 v2pilot7<br/>51/130]
+  r07 -- "@step10" --> r08[r08 v2pilot8<br/>53/130, WebShop 0.79<br/>REFERENCE]:::ref
+  r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
+  r09 -- "@step10" --> r10[r10-drop-dblclick<br/>val WebShop 0.40→0.77]:::latest
+  classDef dead fill:#eee,stroke:#999,color:#777
+  classDef ref fill:#dff3e4,stroke:#2e8b57
+  classDef latest fill:#dbe9ff,stroke:#2a78d6
+```
+
+Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does not record. Grey runs were dead ends.
+
 | run | date | HF name | parent | change vs parent | GPU, steps, cost | result | best |
 |---|---|---|---|---|---|---|---|
 | r01 | 2026-11-25 | v2pilot1 | base | first v2 run (text BID actions) | L40, 20 | regressed: MiniWoB 9 → 2/39 (harness bugs) | — |
