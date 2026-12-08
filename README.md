@@ -31,7 +31,7 @@ graph LR
   r07 -- "@step10" --> r08[r08 v2pilot8<br/>53/130, WebShop 0.79<br/>REFERENCE]:::ref
   r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
   r09 -- "@step10" --> r10[r10-drop-dblclick<br/>45/130, WebShop 0.72<br/>51 perfect]
-  r10 -- "@step30" --> r11[r11-more-miniwob<br/>p(1-p) curriculum<br/>= r10, entropy stop]:::latest
+  r10 -- "@step30" --> r11["r11-more-miniwob<br/>p(1-p) curriculum<br/>= r10, entropy stop"]:::latest
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
