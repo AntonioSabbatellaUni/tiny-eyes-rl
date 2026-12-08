@@ -5,6 +5,9 @@
 #   /venv/main  vLLM 0.32 (template) + verl + transformers 5.16.x   -> trainer / rollout
 #   /venv/env   BrowserGym MiniWoB + Playwright Chromium    -> env HTTP workers
 set -euo pipefail
+# Template 765def108… moved to vastai/vllm:ergo-cuda-13.2 (Python 3.14); rent with image hy4-cuda-13.2.
+/venv/main/bin/python -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' || {
+  echo "setup: /venv/main/bin/python is not 3.12; rent with \"image\":\"vastai/vllm:hy4-cuda-13.2\"" >&2; exit 1; }
 REPO=${REPO:-/workspace/tiny-eyes-rl}
 VERL_SHA=453954b3cb68575803ba4ff769032dda655b8f99   # verl main, 2026-11-22
 export HF_HUB_DISABLE_TELEMETRY=1
