@@ -339,3 +339,20 @@ def test_openai_generator_sends_tools_in_tools_mode(monkeypatch):
     reply = generator.generate([{"role": "system", "content": "s"}], max_new_tokens=8, seed=1)
     assert "<tool_call>" in reply
     assert all(b["tools"] == generator.tools and b["tool_choice"] == "none" for b in bodies)
+
+
+def test_cold_endpoint_shows_waiting_status_until_models_answers(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) < 3:
+            raise gen.urllib.error.HTTPError(request.full_url, 503, "booting", {}, None)
+        return io.BytesIO(b'{"data": []}')
+
+    monkeypatch.setattr(gen.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(gen.time, "sleep", lambda s: None)
+    generator = gen.OpenAIGenerator("http://x/v1", "qwen")
+    texts = []
+    generator.wait_ready(lambda e, a, err: texts.append((a, err)))
+    assert calls == ["http://x/v1/models"] * 3 and texts == [(1, 503), (2, 503)]
