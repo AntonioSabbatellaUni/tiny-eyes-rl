@@ -356,3 +356,39 @@ def test_cold_endpoint_shows_waiting_status_until_models_answers(tmp_path, monke
     texts = []
     generator.wait_ready(lambda e, a, err: texts.append((a, err)))
     assert calls == ["http://x/v1/models"] * 3 and texts == [(1, 503), (2, 503)]
+
+
+def test_tools_mode_long_pages_keep_prompt_under_budget(tmp_path, monkeypatch):
+    from tiny_eyes.v2_demo.episode import HISTORY_CHAR_BUDGET
+    _tools_mode(monkeypatch)
+    click = "<tool_call>\n<function=click>\n<parameter=bid>\n12\n</parameter>\n</function>\n</tool_call>"
+    long_tree = TREE + "".join(f"\n\tStaticText 'paragraph {i} " + "x" * 100 + "'" for i in range(110))
+    other = click.replace("12", "13")
+    summary, generator, _, _, _ = _run(tmp_path, [click, other] * 6, browser=FakeBrowser(long_tree),
+                                       screenshot_policy="on_demand")
+    assert len(generator.calls) == 12 and len(long_tree) > 12_000
+    sizes = [sum(len(str(m["content"])) for m in call) for call in generator.calls]
+    assert max(sizes) < HISTORY_CHAR_BUDGET + 2 * len(long_tree)
+    assert max(sizes) < 45_000  # ~13k tokens at a conservative 3.5 chars/token, under vLLM's 16384 with reply
+    last = generator.calls[-1]
+    assert long_tree in str(last[-1]["content"])
+    assert all(long_tree not in str(m["content"]) for m in last[:-1])
+
+
+def test_context_length_error_ends_episode_cleanly(tmp_path, monkeypatch):
+    from tiny_eyes.v2_model_client import ModelServerError
+
+    class Overflow(FakeGenerator):
+        status = 400
+
+        def generate(self, messages, **kw):
+            raise ModelServerError(self.status, "maximum context length is 16384 tokens")
+    _tools_mode(monkeypatch)
+    summary = run_episode(_config(screenshot_policy="on_demand"), Overflow([]), FakeBrowser(),
+                          emit=lambda *a, **k: None, stop=threading.Event(),
+                          trajectory=TrajectoryWriter(tmp_path, "t1"))
+    assert "context window" in summary["outcome"]
+    Overflow.status = 500  # any other server error still surfaces
+    with pytest.raises(ModelServerError):
+        run_episode(_config(screenshot_policy="on_demand"), Overflow([]), FakeBrowser(),
+                    emit=lambda *a, **k: None, stop=threading.Event(), trajectory=TrajectoryWriter(tmp_path, "t2"))
