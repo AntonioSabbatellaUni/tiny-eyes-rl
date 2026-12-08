@@ -55,6 +55,10 @@ Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does 
 | r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, ~$0.6 | val step 0 → 30: WebShop 0.40 → 0.77; click-button-sequence 0.92 → 1.0; 13 test families (dev seeds) 0.35 → 0.40 | r10@step30: frozen 45/130, WebShop 0.722 (51 perfect) |
 | r11-more-miniwob | 2026-12-08 | r11-more-miniwob | r10@step30 | MiniWoB curriculum by learnability p(1-p), 9 new families (#65) | CMP 170HX, 14 of 30 (entropy guard 0.25), ~$0.5 | frozen 46/130, WebShop 0.695: no clear improvement over r10 | r11@step10 |
 
+**Frozen panel change from r12.** `use-autocomplete` and `click-menu` moved from MiniWoB test to the train
+candidates (SFT/RL targets); `click-tab-2` and `click-checkboxes-large` (variants of test families, never trained)
+joined the test list. Still 13 test families, but MiniWoB frozen numbers before r12 are not 1:1 comparable with r12+.
+
 ## Smoke and bench runs
 
 They test the pipeline, not the model.
