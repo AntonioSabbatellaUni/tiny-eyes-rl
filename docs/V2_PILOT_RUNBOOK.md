@@ -437,3 +437,20 @@ The 5-second GPU utilization logger is split into per-stage records under
 `/workspace/logs/gpu_stages/` by `scripts/v2/gpu_stage_memory.py`; each stage JSON includes
 peak memory, peak utilization, and its samples. These are nvidia-smi sampled peaks, so a
 shorter spike between samples may not appear.
+
+## 13. SFT stage (optional, before GRPO)
+
+LoRA (rank 16, alpha 32, lr 5e-5, 1 epoch, batch 1 x 8 accumulation) on the SFT set built by
+`scripts/v2/build_sft_data.py` (`{"messages", "tools"}` per line). Each episode is rendered with the init
+checkpoint's chat template (tools, thinking on); the loss covers only assistant turns (`<think>…</think>`, the
+`<tool_call>` and `<|im_end|>`). An episode whose earlier turns the template would rewrite, or longer than
+`--max-len` (8192), is skipped, never cut. The merged model goes to `/workspace/hf_<run>_sft` in the GRPO export
+layout, so `box_vllm.sh start /workspace/hf_<run>_sft <name>` serves it and a GRPO run can start from it.
+
+```bash
+scripts/v2/run_sft_box.sh --dry-run r12-sft /workspace/sft.jsonl            # print the commands
+scripts/v2/run_sft_box.sh r12-sft /workspace/sft.jsonl Antonyo/tiny-eyes-v2-v2tools-p2@step30 --lr 1e-4
+```
+
+veRL's SFT trainer was not used: its multi-turn dataset reads `tools` from a parquet struct column (heterogeneous
+tool schemas do not round-trip) and its FSDP checkpoint needs a separate merge. `peft` must be in the box venv.
