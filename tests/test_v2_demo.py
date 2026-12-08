@@ -369,17 +369,26 @@ def test_tools_mode_long_pages_keep_prompt_under_budget(tmp_path, monkeypatch):
     assert len(generator.calls) == 12 and len(long_tree) > 12_000
     sizes = [sum(len(str(m["content"])) for m in call) for call in generator.calls]
     assert max(sizes) < HISTORY_CHAR_BUDGET + 2 * len(long_tree)
+    assert max(sizes) < 45_000  # ~13k tokens at a conservative 3.5 chars/token, under vLLM's 16384 with reply
     last = generator.calls[-1]
     assert long_tree in str(last[-1]["content"])
     assert all(long_tree not in str(m["content"]) for m in last[:-1])
 
 
 def test_context_length_error_ends_episode_cleanly(tmp_path, monkeypatch):
+    from tiny_eyes.v2_model_client import ModelServerError
+
     class Overflow(FakeGenerator):
+        status = 400
+
         def generate(self, messages, **kw):
-            raise RuntimeError("model server HTTP 400: maximum context length is 16384 tokens")
+            raise ModelServerError(self.status, "maximum context length is 16384 tokens")
     _tools_mode(monkeypatch)
     summary = run_episode(_config(screenshot_policy="on_demand"), Overflow([]), FakeBrowser(),
                           emit=lambda *a, **k: None, stop=threading.Event(),
                           trajectory=TrajectoryWriter(tmp_path, "t1"))
     assert "context window" in summary["outcome"]
+    Overflow.status = 500  # any other server error still surfaces
+    with pytest.raises(ModelServerError):
+        run_episode(_config(screenshot_policy="on_demand"), Overflow([]), FakeBrowser(),
+                    emit=lambda *a, **k: None, stop=threading.Event(), trajectory=TrajectoryWriter(tmp_path, "t2"))

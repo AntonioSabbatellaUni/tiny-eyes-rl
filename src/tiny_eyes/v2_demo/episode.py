@@ -24,6 +24,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from tiny_eyes.v2_demo.generate import split_thinking
+from tiny_eyes.v2_model_client import ModelServerError
 from tiny_eyes.v2_obs import cap_history
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION,
                                  SCREENSHOT_BUDGET_ERROR, TOOLS_MODE, parse_observation_call,
@@ -35,7 +36,8 @@ MAX_SCREENSHOTS = 4       # per episode, initial one included; further requests 
 SCREENSHOT_POLICIES = ("on_demand", "initial+on_demand")
 HISTORY_TURNS = 4         # past (user, assistant) pairs kept in the prompt
 REPEAT_LIMIT = 3          # the same action this many times in a row ends the episode
-HISTORY_CHAR_BUDGET = 32_000  # tools mode: above this, older observations become one-line summaries
+HISTORY_CHAR_BUDGET = 16_000  # tools mode: above this, older observations become one-line summaries.
+# 16k chars of history + a ~12k-char new page + system/tools + one image + the reply stays under vLLM's 16384 tokens
 OMITTED_TREE = "[accessibility tree omitted; see the current observation]"
 
 Emit = Callable[..., None]
@@ -148,8 +150,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         try:
             raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
                                      seed=cfg.seed * 1000 + step)
-        except Exception as exc:
-            if "context length" not in str(exc):
+        except ModelServerError as exc:
+            if exc.status != 400 or "maximum context length" not in str(exc):
                 raise
             summary["outcome"] = "prompt too long for the model's context window"
             break
