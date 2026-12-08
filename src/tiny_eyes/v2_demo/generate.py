@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import urllib.request
 from typing import Any
 
@@ -151,6 +152,26 @@ class OpenAIGenerator:
         self.timeout = timeout
         self.remote: RemoteGenerator | None = None
         self.tools: list[dict] | None = None  # tools mode: set by the episode (tool_contract)
+
+    def wait_ready(self, on_wait, *, stop=None, interval: float = 5, limit: float = 900) -> None:
+        """Poll GET <base>/models until it answers 200, calling on_wait(elapsed_s, attempt, error)
+        while it does not (cold start: Modal is booting the container and vLLM)."""
+        headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        began, attempt = time.monotonic(), 0
+        while not (stop and stop.is_set()):
+            attempt += 1
+            try:
+                request = urllib.request.Request(self.base_url + "/models", headers=headers)
+                left = max(1.0, limit - (time.monotonic() - began))
+                with urllib.request.urlopen(request, timeout=min(30.0, left)):
+                    return
+            except Exception as exc:  # 503/404 while booting, connect refused, timeout
+                error = getattr(exc, "code", None) or type(exc).__name__
+            elapsed = time.monotonic() - began
+            if elapsed > limit:
+                return  # give up waiting; the generate call reports the real error
+            on_wait(elapsed, attempt, error)
+            stop.wait(interval) if stop else time.sleep(interval)  # Stop ends the wait at once
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
         if self.enable_thinking or TOOLS_MODE:  # tools: ModelClient sends them (vLLM + thinking)
