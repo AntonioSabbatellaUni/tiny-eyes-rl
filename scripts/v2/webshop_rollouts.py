@@ -117,6 +117,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
             result = None
             messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
         reply, gen_tokens, prompt_tokens = sampler(messages, sample_seed + d)
+        if TOOLS_MODE:  # full transcript for scripts/v2/build_sft_data.py
+            episode["messages"], episode["tools"] = [*messages, {"role": "assistant", "content": reply}], TOOLS
         if started is not None:
             started.append(True)  # env and model both answered: a later outage gets a fresh retry budget
         thought_tokens = int(getattr(sampler, "last_thinking_tokens", 0))

@@ -1,0 +1,58 @@
+import importlib.util
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("build_sft_data", ROOT / "scripts/v2/build_sft_data.py")
+sft = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sft)
+
+TOOL = {"type": "function", "function": {"name": "click", "parameters": {"type": "object"}}}
+CALL = "<think>\nok\n</think>\n\n<tool_call>\n<function=click>\n<parameter=bid>\n[{bid}]\n</parameter>\n</function>\n</tool_call>"
+
+
+def _traj(task: str, seed: int, reward: float, bid: int = 20) -> dict:
+    text = ("<|im_start|>system\n# Tools\n\n<tools>\n" + json.dumps(TOOL) + "\n</tools>\n\nboilerplate\n</IMPORTANT>\n\n"
+            "You are a browser task agent.<|im_end|>\n<|im_start|>user\nGoal: g\n[20] button<|im_end|>\n"
+            f"<|im_start|>assistant\n{CALL.format(bid=bid)}<|im_end|>\n"
+            "<|im_start|>user\n<tool_response>\nAction executed.\n\nGoal: g\n</tool_response><|im_end|>\n"
+            f"<|im_start|>assistant\n{CALL.format(bid=bid)}<|im_end|>")
+    return {"task": task, "seed": seed, "split": "train", "reward": reward, "text": text}
+
+
+def test_build_keeps_only_successful_train_episodes(tmp_path):
+    shop_goal = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())["train"][0]["task_id"]
+    msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": [{"type": "text", "text": "Goal"}]},
+            {"role": "assistant", "content": CALL.format(bid=3)}]
+    recs = [
+        _traj("browsergym/miniwob.click-widget", 1, 1.0),
+        _traj("browsergym/miniwob.click-widget", 2, 1.0),             # same replies: duplicate
+        _traj("browsergym/miniwob.click-widget", 3, 1.0, bid=21),     # second distinct: kept
+        _traj("browsergym/miniwob.click-widget", 4, 1.0, bid=22),     # third distinct: capped
+        _traj("browsergym/miniwob.enter-text-2", 5, 0.0),             # failure
+        _traj("browsergym/miniwob.click-tab", 6, 1.0),                # test family
+        _traj("browsergym/miniwob.click-dialog", 7, 1.0),             # validation family
+        _traj("browsergym/miniwob.enter-text-2", 300_001, 1.0),       # dev seed of the val panel
+        {**_traj("browsergym/miniwob.guess-number", 8, 1.0), "text": "<|vision_start|>"},  # image
+        {**_traj("browsergym/miniwob.guess-number", 9, 1.0, bid=30), "text": _traj("t", 9, 1, bid=30)["text"].replace(
+            "</think>\n\n<tool_call>", "</think>more thought\n\n<tool_call>", 1)},  # forced-close spill
+        {"task": "browsergym/miniwob.phone-book", "seed": 1000, "result": {"reward": 1.0},
+         "messages": msgs, "tools": [TOOL]},                             # miniwob_screen.py
+        {"env": "webshop-small", "task_id": shop_goal, "reward": 1.0, "messages": msgs, "tools": [TOOL]},
+        {"env": "webshop-small", "task_id": shop_goal, "reward": 0.8, "messages": msgs[:2] + [
+            {"role": "assistant", "content": CALL.format(bid=4)}], "tools": [TOOL]},   # not perfect
+        {"env": "webshop-small", "task_id": 0, "reward": 1.0, "messages": msgs, "tools": [TOOL]},  # test goal
+    ]
+    path = tmp_path / "in.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    rows = sft.build([str(path)], per_family=2)
+    assert [r["task"] for r in rows] == ["browsergym/miniwob.click-widget", "browsergym/miniwob.click-widget",
+                                         "browsergym/miniwob.phone-book", f"webshop/goal{shop_goal}"]
+    first = rows[0]
+    assert first["tools"] == [TOOL]
+    assert [m["role"] for m in first["messages"]] == ["system", "user", "assistant", "tool", "assistant"]
+    assert first["messages"][0]["content"] == "You are a browser task agent."
+    assert first["messages"][3]["content"] == "Action executed.\n\nGoal: g"
+    assert first["messages"][2]["content"] == CALL.format(bid=20)
+    assert rows[2]["messages"][1] == {"role": "user", "content": "Goal"}
+    assert len(sft.build([str(path)], per_family=2, min_webshop=0.5)) == 5
