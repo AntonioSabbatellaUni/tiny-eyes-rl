@@ -25,7 +25,7 @@ Older runs keep their original HF name, listed in the "HF name" column. "?" mark
 | r07 | ? | v2pilot7 | ? | ? | ?, ≥10 | wide eval 51/130, WebShop 0.641 | r07@step10 |
 | r08 | 2026-12-03 | v2pilot8 | r07@step10 | WebShop perfect-purchase bonus 0.5 | Vast, 20, ~$1 | wide eval 53/130, WebShop 0.788 (13/13 buys) | **r08@step20** (reference) |
 | r09-tools | 2026-12-06 | v2tools-p1 | r08@step20 | native Qwen tool calls; envs on the GPU box | L40S, 40, ~$1 | val WebShop 0.23 → 0.75 (s30); click-button-sequence 0.92 → 0 (`dblclick`) | r09@step10 |
-| r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, cap $1 | running | — |
+| r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, ~$0.6 | val step 0 → 30: WebShop 0.40 → 0.77; click-button-sequence 0.92 → 1.0; 13 test families (dev seeds) 0.35 → 0.40 | r10@step30 (frozen eval pending) |
 
 ## Smoke and bench runs
 
