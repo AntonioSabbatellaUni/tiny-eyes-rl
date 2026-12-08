@@ -1,0 +1,37 @@
+# v2 runs
+
+One row per GRPO run, Qwen3.5-0.8B with thinking. The story behind each run is in [DIARY.md](DIARY.md).
+
+**Naming.** New runs are `r<NN>-<change>`: a sequence number and the one thing that differs from the parent
+run (for example `r11-bigbatch`). Launch with `--run <name>`: the launchers otherwise default to a timestamped `v2pilot-*` name, and `{run}` in `PILOT_HF_REPO` expands to it literally. For old runs, scripts need the HF name, not the alias. A checkpoint is `<run>@step<N>`, for example `r10-drop-dblclick@step30`.
+Weights live in the private HF repo `Antonyo/tiny-eyes-v2-<HF name>`, on branch `step<N>`.
+Older runs keep their original HF name, listed in the "HF name" column. "?" marks details not recorded in the DIARY.
+
+**Eval columns.**
+- *Wide eval* is the frozen Modal eval: 13 MiniWoB test families x seeds 200000-200009, plus 13 human WebShop goals.
+  It reports MiniWoB successes / 130, then WebShop mean reward.
+- *Val* is the in-training veRL validation, greedy, on the same rows at every validation step.
+  Until r09 the panel was 2 MiniWoB families x 12 seeds plus 24 WebShop goals.
+  From r10 it also covers 13 test families x 8 dev seeds and 100 WebShop goals (#60).
+
+| run | date | HF name | parent | change vs parent | GPU, steps, cost | result | best |
+|---|---|---|---|---|---|---|---|
+| r01 | 2026-11-25 | v2pilot1 | base | first v2 run (text BID actions) | L40, 20 | regressed: MiniWoB 9 → 2/39 (harness bugs) | — |
+| r02 | 2026-11-25 | v2pilot2 | base | r01 harness bugs fixed | L40, 20, $0.60 | train reward 0.29 → 0.51; MiniWoB test below base | — |
+| r03 | 2026-11-26 | v2pilot3 | r02@step20 | thinking on (512-token budget) | L40, 20 | MiniWoB 11/39 = base | — |
+| r04 | 2026-11-27 | v2pilot4-fast10 | r03? | ? | ?, 10 | MiniWoB 15/39, WebShop 0.63 | r04@step10 |
+| r05 | 2026-11-28 | v2pilot5 | r04@step10 | 12 turns, prompt 4096, curriculum | 6000 Ada, 20 | collapsed onto `fill()` (entropy 0.9 → 0.46) | — |
+| r06 | 2026-11-29 | v2pilot6 | ? | KL 0.01 to init, curriculum without near-solved tasks | 4090 48GB, 20 | stable, eval flat; learned empty `<think>` replies | — |
+| r07 | ? | v2pilot7 | ? | ? | ?, ≥10 | wide eval 51/130, WebShop 0.641 | r07@step10 |
+| r08 | 2026-12-03 | v2pilot8 | r07@step10 | WebShop perfect-purchase bonus 0.5 | Vast, 20, ~$1 | wide eval 53/130, WebShop 0.788 (13/13 buys) | **r08@step20** (reference) |
+| r09-tools | 2026-12-06 | v2tools-p1 | r08@step20 | native Qwen tool calls; envs on the GPU box | L40S, 40, ~$1 | val WebShop 0.23 → 0.75 (s30); click-button-sequence 0.92 → 0 (`dblclick`) | r09@step10 |
+| r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, cap $1 | running | — |
+
+## Smoke and bench runs
+
+They test the pipeline, not the model.
+
+| name | date | tested | outcome |
+|---|---|---|---|
+| v2tools-smoke | 2026-12-06 | r08@step20, native tools, envs on the box | 112/112 episodes, pipeline OK |
+| cmp-bench | 2026-12-06 | CMP 170HX hosts | never reached running |
