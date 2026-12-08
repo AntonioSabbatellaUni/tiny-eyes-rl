@@ -6,8 +6,11 @@
                                                 rows split by sampling weight: the same total as the default.
 Test families are refused in both modes (checked against the official and the proposed manifest).
 Val panel: the proposed manifest's MiniWoB validation families (click-dialog, click-button-sequence;
-form-sequence is unsolvable with BIDs) x TINY_EYES_V2_VAL_SEEDS seeds, plus the first 24 WebShop
-validation goals, one row each. split="validation" keeps rewards native.
+form-sequence is unsolvable with BIDs) x TINY_EYES_V2_VAL_SEEDS seeds, the 13 MiniWoB test families x
+TINY_EYES_V2_VAL_DEV_SEEDS development seeds (300000+, disjoint from the 200000+ frozen-eval seeds; never
+trained on) and the first TINY_EYES_V2_VAL_GOALS WebShop validation goals, one row each. Validation at
+step 0 scores the init checkpoint, so every later validation is a paired comparison on the same rows.
+split="validation" keeps rewards native.
 """
 from __future__ import annotations
 
@@ -48,12 +51,17 @@ def weighted_rows(weights: dict[str, float], total: int) -> list[dict]:
     return rows
 
 
-def validation_rows(val_tasks: list[str], webshop: dict, val_seeds: int) -> list[dict]:
-    goals = [f"webshop/goal{e['task_id']}" for e in webshop["validation"][:24]]
+DEV_SEED0 = 300_000  # = tiny_eyes.train.v2_env.DEV_SEED0 (the env guard allows test families only from here)
+
+
+def validation_rows(val_tasks: list[str], webshop: dict, val_seeds: int, dev_tasks: list[str] = (),
+                    dev_seeds: int = 0, goals: int = 24) -> list[dict]:
+    dev = build_rows(sorted(dev_tasks), range(DEV_SEED0, DEV_SEED0 + dev_seeds), "validation")
+    goals = [f"webshop/goal{e['task_id']}" for e in webshop["validation"][:goals]]
     shop = build_rows(goals, range(100_000, 100_001), "validation")
     for row in shop:  # one veRL val metric for all goals (data_source groups metrics); the goal stays in extra_info
         row["data_source"] = "webshop"
-    return build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation") + shop
+    return build_rows(val_tasks, range(100_000, 100_000 + val_seeds), "validation") + dev + shop
 
 
 def test_families(*manifests: dict) -> set[str]:
@@ -99,7 +107,9 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
                     or set(val_tasks) & test_tasks)
         train_rows = build_rows(train_tasks, range(train_seeds), "train")
         source = "manifests/v2_miniwob_tasks.json train list"
-    val_rows = validation_rows(val_tasks, webshop, val_seeds)
+    val_rows = validation_rows(val_tasks, webshop, val_seeds, sorted(test_tasks),
+                               int(os.environ.get("TINY_EYES_V2_VAL_DEV_SEEDS", "8")),
+                               int(os.environ.get("TINY_EYES_V2_VAL_GOALS", "100")))
     import pandas as pd  # only here: the checks above must run without pandas (tests, dry runs)
     train, val = pd.DataFrame(train_rows), pd.DataFrame(val_rows)
     train.to_parquet(root / "train.parquet")

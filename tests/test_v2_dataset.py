@@ -92,3 +92,15 @@ def test_validation_panel_is_solvable_and_disjoint_from_train_and_test():
                 for e in webshop[k]}
     test = mod.test_families(proposed, json.loads(mod.MANIFEST.read_text()))
     assert not set(tasks) & (reserved | test | {t["task"] for t in cur["tasks"]})
+
+
+def test_dev_panel_uses_test_families_only_on_dev_seeds():
+    mod = _load()
+    webshop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
+    test = sorted(mod.test_families(json.loads(mod.PROPOSED.read_text()), json.loads(mod.MANIFEST.read_text())))
+    rows = mod.validation_rows(["browsergym/miniwob.click-dialog"], webshop, 2, test, 8, 100)
+    dev = [r for r in rows if r["extra_info"]["task"] in test]
+    assert len(dev) == 8 * len(test) and {r["data_source"] for r in dev} == set(test)
+    assert all(300_000 <= r["extra_info"]["seed"] < 300_008 for r in dev)  # frozen eval uses 200000+
+    shop = [r for r in rows if r["data_source"] == "webshop"]
+    assert len({r["extra_info"]["task"] for r in shop}) == 100

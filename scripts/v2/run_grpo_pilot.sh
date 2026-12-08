@@ -46,7 +46,7 @@ export VERL_TRAINING_WORKER_OMP_NUM_THREADS=2 TOKENIZERS_PARALLELISM=false
 ARGS=(
   algorithm.adv_estimator=grpo
   data.train_files="$DATA/train.parquet" data.val_files="$DATA/val.parquet"
-  data.train_batch_size="$PILOT_PROMPTS_PER_UPDATE"
+  data.train_batch_size="$PILOT_PROMPTS_PER_UPDATE" data.val_batch_size="${PILOT_VAL_BATCH:-64}"  # <= env pool contexts
   data.max_prompt_length="$PILOT_MAX_PROMPT_LEN" data.max_response_length="$PILOT_MAX_RESPONSE_LEN"
   +data.apply_chat_template_kwargs.enable_thinking="$PILOT_ENABLE_THINKING"
   data.return_raw_chat=True data.filter_overlong_prompts=False

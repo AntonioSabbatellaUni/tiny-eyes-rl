@@ -41,6 +41,10 @@ def test_guard_refuses_reserved_test_tasks():
     with pytest.raises(EnvError, match="reserved test-split"):
         v2_env.guard_task("browsergym/miniwob.click-tab")
     v2_env.guard_task(TASK)  # train split passes
+    v2_env.guard_task("browsergym/miniwob.click-tab", "validation", v2_env.DEV_SEED0)  # dev panel
+    for split, seed in (("train", v2_env.DEV_SEED0), ("validation", 200_000), ("validation", None)):
+        with pytest.raises(EnvError, match="reserved test-split"):
+            v2_env.guard_task("browsergym/miniwob.click-tab", split, seed)
 
 
 def test_webshop_guard_refuses_generalization_and_test_splits():
