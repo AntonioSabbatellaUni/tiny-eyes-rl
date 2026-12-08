@@ -129,10 +129,11 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             messages = [{"role": "system", "content": system}, *history[-2 * HISTORY_TURNS:],
                         {"role": "user", "content": content}]
         if step == 1 and hasattr(generator, "wait_ready"):  # remote endpoint may be cold
+            where = " on Modal" if "modal.run" in generator.base_url else ""
             generator.wait_ready(lambda elapsed, attempt, error: emit(
-                "status", step=step, text=f"Waiting for vLLM to start on Modal (cold start) · "
+                "status", step=step, text=f"Waiting for vLLM to start{where} (cold start) · "
                 f"{elapsed:.0f} s elapsed · {generator.model} at {generator.base_url} · "
-                f"probe {attempt}: {error} (see GPU light / Modal logs)"), stop=stop)
+                f"probe {attempt}: {error}" + (" (see GPU light / Modal logs)" if where else "")), stop=stop)
         emit("status", step=step, text="thinking…")
         began = time.perf_counter()
         raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
