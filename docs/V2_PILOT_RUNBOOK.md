@@ -438,6 +438,28 @@ The 5-second GPU utilization logger is split into per-stage records under
 peak memory, peak utilization, and its samples. These are nvidia-smi sampled peaks, so a
 shorter spike between samples may not appear.
 
+## 12. SFT data (teacher + self-distillation)
+
+Successful train-split episodes in the student's exact chat format (tools mode, thinking on).
+`scripts/v2/miniwob_screen.py` and `scripts/v2/webshop_rollouts.py` record the full conversation
+(`messages` + `tools`) when `TINY_EYES_ACTION_FORMAT=tools`; GRPO trajectories already carry the rendered
+`text`. Teacher rollouts (vLLM serving the teacher at `$TEACHER_URL`), full observation history as in training,
+no initial screenshot (the SFT set is text-only), fresh seeds (not 42/43, nor 100000+ val/test/dev):
+
+```bash
+export TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full
+python scripts/v2/miniwob_screen.py --model-url "$TEACHER_URL" --thinking true --screenshot-policy on_demand \
+  --tasks $(python scripts/v2/suite_args.py miniwob-screen | tr , ' ') --seeds $(seq 1000 1003) --group-size 4 \
+  --env-url "$ENV_URL" --concurrency 8 --output runs/sft/teacher_miniwob.jsonl
+python scripts/v2/webshop_rollouts.py --model-url "$TEACHER_URL" --thinking true --split train --samples 4 \
+  --concurrency 8 --out runs/sft/teacher_webshop.jsonl
+python scripts/v2/build_sft_data.py runs/sft/sft.jsonl runs/sft/teacher_*.jsonl runs/r1*/rollouts/episodes/traj_*.jsonl
+```
+
+The builder keeps MiniWoB reward >= 1 and WebShop reward 1.0 (`--min-webshop`), drops validation/test families
+(both MiniWoB manifests), non-train WebShop goals, val/test/dev seeds and episodes with images, dedupes, and caps
+each task at `--per-family` (10).
+
 ## 13. SFT stage (optional, before GRPO)
 
 LoRA (rank 16, alpha 32, lr 5e-5, 1 epoch, batch 1 x 8 accumulation) on the SFT set built by

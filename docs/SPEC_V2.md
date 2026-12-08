@@ -17,11 +17,14 @@
 <a name="0-mandato-e-decisioni-architetturali"></a>
 ## 0. Mandate and architectural decisions
 
-Train a lightweight web agent based on Qwen3.5-0.8B that generalizes, using only RL with verifiable rewards. The project contributes the policy and training efficiency. Rebuilding the browser and creating new benchmarks are outside its scope.
+Train a lightweight web agent based on Qwen3.5-0.8B that generalizes, using RL with verifiable rewards (plus an optional SFT phase on successful train traces). The project contributes the policy and training efficiency. Rebuilding the browser and creating new benchmarks are outside its scope.
 
 **Requirements:**
 - Proposed starting point: Qwen3.5-0.8B (the original post-trained checkpoint, excluding the pretrained `-Base` model). Keep the Mirage step40 model for comparison.
-- RL-only / GRPO. No SFT, teachers, distillation, or trajectory generation for supervised training.
+- GRPO RL, plus an optional SFT phase (approved 2026-12-08): LoRA fine-tuning on rejection-sampled successful
+  traces from a teacher (Qwen3.5-35B-A3B-FP8, same system prompt, tool contract and thinking budget as the policy)
+  and on the policy's own successful train rollouts (self-distillation). Loss only on assistant tokens (thinking +
+  tool call). Only train-split families/goals and train seeds; the family-level split stays enforced.
 - Remove Mirage from the v2 pipeline and keep it in the v1 baseline.
 - Use BrowserGym as the primary interface for observations, actions, and tasks. Use Playwright to execute actions. Reuse the native implementations.
 - Use text AXTree by default. **Send no screenshot, pixel, image embedding, or visual token to the policy unless it explicitly requested `get_screenshot()`.** This also applies to resets, errors, navigation, prefill, and retries.

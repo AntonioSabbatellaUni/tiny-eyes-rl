@@ -429,6 +429,12 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
             reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+            if TOOLS_MODE:  # full transcript for scripts/v2/build_sft_data.py (images as bare markers)
+                episode["messages"] = [*({**m, "content": [{"type": "image"} if p.get("type") == "image" else p
+                                                           for p in m["content"]]}
+                                         if isinstance(m["content"], list) else m for m in messages),
+                                       {"role": "assistant", "content": reply}]
+                episode["tools"] = tools
             thinking, action_reply = split_thinking(reply, enable_thinking)
             parsed_action, dropped = select_action(
                 action_reply, "\n".join([obs["tree"], *tool_context]))
