@@ -81,7 +81,7 @@ scripts/v2/vast_pilot.sh --instance <ID> --variant axtree --run v2pilot-axtree-1
 scripts/v2/vast_pilot.sh --instance <ID> --variant mm --run v2smoke-mm --stages smoke
 ```
 
-The launcher **never rents or creates** an instance. It starts a stopped instance only if asked to through the API, and it pauses (stops; it never destroys) only after verified checkpoints. `PILOT_*` variables in the caller's environment override `pilot.env` (used for the smoke).
+The launcher **never rents or creates** an instance. When renting by hand from template `765def108d6d702f27625462802fd6f6`, pin `"image":"vastai/vllm:hy4-cuda-13.2"` (Python 3.12, vLLM 0.23.1rc): the template now defaults to `ergo-cuda-13.2` (Python 3.14), which `scripts/vast/setup.sh` rejects. It starts a stopped instance only if asked to through the API, and it pauses (stops; it never destroys) only after verified checkpoints. `PILOT_*` variables in the caller's environment override `pilot.env` (used for the smoke).
 
 ### 3.2 Steps (as printed by `--dry-run`)
 
