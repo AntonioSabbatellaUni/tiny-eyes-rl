@@ -162,7 +162,8 @@ class OpenAIGenerator:
             attempt += 1
             try:
                 request = urllib.request.Request(self.base_url + "/models", headers=headers)
-                with urllib.request.urlopen(request, timeout=30):
+                left = max(1.0, limit - (time.monotonic() - began))
+                with urllib.request.urlopen(request, timeout=min(30.0, left)):
                     return
             except Exception as exc:  # 503/404 while booting, connect refused, timeout
                 error = getattr(exc, "code", None) or type(exc).__name__
@@ -170,7 +171,7 @@ class OpenAIGenerator:
             if elapsed > limit:
                 return  # give up waiting; the generate call reports the real error
             on_wait(elapsed, attempt, error)
-            time.sleep(interval)
+            stop.wait(interval) if stop else time.sleep(interval)  # Stop ends the wait at once
 
     def generate(self, messages: list[dict[str, Any]], *, max_new_tokens: int, seed: int) -> str:
         if self.enable_thinking or TOOLS_MODE:  # tools: ModelClient sends them (vLLM + thinking)

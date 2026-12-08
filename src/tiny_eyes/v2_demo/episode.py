@@ -134,6 +134,9 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 "status", step=step, text=f"Waiting for vLLM to start{where} (cold start) · "
                 f"{elapsed:.0f} s elapsed · {generator.model} at {generator.base_url} · "
                 f"probe {attempt}: {error}" + (" (see GPU light / Modal logs)" if where else "")), stop=stop)
+            if stop.is_set():  # Stop pressed while waiting: never send the completion request
+                summary["outcome"] = "stopped"
+                break
         emit("status", step=step, text="thinking…")
         began = time.perf_counter()
         raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
