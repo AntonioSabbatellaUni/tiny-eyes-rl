@@ -16,14 +16,13 @@ for the code and paired evaluation.
 
 ## v2
 
-v2pilot2 (Qwen3.5-0.8B, 20 GRPO updates, MiniWoB + WebShop): training reward 0.29 (updates 1–10) → 0.51 (11–20).
-Held-out results so far are mixed (day-to-day 0/10 → 2/10, MiniWoB test below base); next run adds thinking.
+A Qwen3.5-0.8B agent with thinking, trained with GRPO on MiniWoB and WebShop through accessibility-tree element IDs.
 
-![v2pilot2: training reward per update](docs/figures/v2pilot2_reward.png)
-
-**Current reference checkpoint: v2pilot8 step 20** (HF `Antonyo/tiny-eyes-v2-v2pilot8@step20`). Wide eval
-(13 MiniWoB test families x 10 seeds, 13 human WebShop goals): 53/130 MiniWoB, 13/13 WebShop buys (4 perfect),
-WebShop mean reward 0.788, vs 51/130, 1/13 perfect, 0.641 for v2pilot7 step 10. History in [docs/DIARY.md](docs/DIARY.md).
+- **Reference checkpoint: r08@step20** (HF `Antonyo/tiny-eyes-v2-v2pilot8@step20`). Wide eval: 53/130 MiniWoB test,
+  WebShop mean reward 0.788 (13/13 buys).
+- **Running: r10-drop-dblclick** (from r09@step10): native tool calls without `dblclick`, validated in training on a
+  dev panel of the test families.
+- Every run, its parent and its result: [docs/RUNS.md](docs/RUNS.md). History: [docs/DIARY.md](docs/DIARY.md).
 
 Charts: `scripts/plot_progress.py train_<run>.log docs/figures` (veRL log) or the v1 CSV.
 
