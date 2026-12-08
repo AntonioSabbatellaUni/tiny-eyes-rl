@@ -1,0 +1,126 @@
+"""LoRA SFT on successful episodes, loss only on assistant tokens; writes a merged HF checkpoint.
+
+  sft_train.py --init DIR --data SFT.jsonl --out DIR [--rank 16] [--lr 5e-5] [--epochs 1]
+
+DATA: one JSON line per episode, {"messages": [...], "tools": [...]} (scripts/v2/build_sft_data.py).
+Each conversation is rendered with the init checkpoint's own chat template (tools, thinking on), so
+the SFT text is what vLLM renders for the policy. Loss tokens: every assistant turn (<think>...</think>,
+the <tool_call> and the closing <|im_end|>); system, user and tool turns are context only.
+OUT gets the merged model + processor files, the same layout as the GRPO exports (box_vllm.sh serves it).
+
+Why not veRL's SFT trainer: its multi-turn dataset reads tools from parquet (heterogeneous JSON
+schemas do not survive the struct column) and its output needs a separate merge; this script is the
+whole stage in one process on one GPU (0.8B + rank-16 LoRA, batch 1 + accumulation).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import shutil
+from pathlib import Path
+
+
+def assistant_spans(render, messages: list[dict], tools: list[dict]) -> tuple[str, list[tuple[int, int]]]:
+    """(full text, [(start, end) char span of each assistant turn incl. its <|im_end|>]).
+
+    render(messages, tools) -> str is the chat template. A prefix that does not render as a string
+    prefix of the full text (the template rewrites history) raises ValueError.
+    """
+    text = render(messages, tools)
+    spans = []
+    for i, m in enumerate(messages):
+        if m["role"] != "assistant":
+            continue
+        upto = render(messages[: i + 1], tools)
+        end = upto.rindex("<|im_end|>") + len("<|im_end|>")
+        start = upto.rindex("<|im_start|>assistant\n") + len("<|im_start|>assistant\n")
+        if not text.startswith(upto[:end]):
+            raise ValueError(f"turn {i}: chat template prefix mismatch")
+        spans.append((start, end))
+    return text, spans
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--init", required=True, help="HF checkpoint dir (e.g. r10 = hf_v2tools-p2_step30)")
+    ap.add_argument("--data", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--rank", type=int, default=16)
+    ap.add_argument("--lr", type=float, default=5e-5, help="LoRA lr (default 5e-5: mid of 1e-5..1e-4)")
+    ap.add_argument("--epochs", type=int, default=1)
+    ap.add_argument("--grad-accum", type=int, default=8)
+    ap.add_argument("--max-len", type=int, default=8192, help="longer episodes are skipped, never cut")
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+
+    torch.manual_seed(args.seed)
+    processor = AutoProcessor.from_pretrained(args.init, local_files_only=True)
+    tok = processor.tokenizer
+
+    def render(msgs, tools):
+        return tok.apply_chat_template(msgs, tools=tools or None, tokenize=False, enable_thinking=True)
+
+    examples, skipped = [], 0
+    for line in Path(args.data).read_text().splitlines():
+        row = json.loads(line)
+        try:
+            text, spans = assistant_spans(render, row["messages"], row.get("tools"))
+        except ValueError:
+            skipped += 1
+            continue
+        enc = tok(text, return_offsets_mapping=True, add_special_tokens=False)
+        if len(enc["input_ids"]) > args.max_len:
+            skipped += 1
+            continue
+        labels = [i if any(a <= s < b for a, b in spans) else -100
+                  for i, (s, _) in zip(enc["input_ids"], enc["offset_mapping"])]
+        examples.append((enc["input_ids"], labels))
+    if not examples:
+        raise SystemExit(f"no usable episode in {args.data} ({skipped} skipped)")
+    print(f"{len(examples)} episodes, {skipped} skipped, "
+          f"{sum(sum(x != -100 for x in lab) for _, lab in examples)} loss tokens", flush=True)
+
+    model = AutoModelForImageTextToText.from_pretrained(args.init, torch_dtype=torch.bfloat16,
+                                                        local_files_only=True).cuda()
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
+    model = get_peft_model(model, LoraConfig(
+        r=args.rank, lora_alpha=2 * args.rank, lora_dropout=0.0, task_type="CAUSAL_LM",
+        target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"))
+    model.print_trainable_parameters()
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=0.0)
+    total = args.epochs * len(examples) // args.grad_accum or 1
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, total // 10)))
+    model.train()
+    step, running = 0, 0.0
+    for epoch in range(args.epochs):
+        random.Random(args.seed + epoch).shuffle(examples)
+        for k, (ids, labels) in enumerate(examples, 1):
+            group = min(args.grad_accum, len(examples) - (k - 1) // args.grad_accum * args.grad_accum)
+            out = model(input_ids=torch.tensor([ids]).cuda(), labels=torch.tensor([labels]).cuda())
+            (out.loss / group).backward()  # the last, partial accumulation group is averaged over its own size
+            running += out.loss.item()
+            if k % args.grad_accum == 0 or k == len(examples):
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                opt.step()
+                sched.step()
+                opt.zero_grad()
+                step += 1
+                print(json.dumps({"epoch": epoch, "step": step, "loss": round(running / group, 4)}),
+                      flush=True)
+                running = 0.0
+    out = Path(args.out)
+    model.merge_and_unload().save_pretrained(out, safe_serialization=True)
+    processor.save_pretrained(out)
+    for f in Path(args.init).glob("*preprocessor_config.json"):  # as pull_pilot.sh: the merger skips them
+        shutil.copy(f, out)
+    print(f"merged checkpoint -> {out}")
+
+
+if __name__ == "__main__":
+    main()
