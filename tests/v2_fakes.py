@@ -77,7 +77,7 @@ class FakeBrowser:
         solved = self.slots[k]["clicks"] >= 1
         return (1.0 if solved else 0.0), solved
 
-    def screenshot_slot(self, k):
+    def screenshot_slot(self, k, props=None, shown=frozenset()):
         self._check("screenshot")
         return png_bytes()
 

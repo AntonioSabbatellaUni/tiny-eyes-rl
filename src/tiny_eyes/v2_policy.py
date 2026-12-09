@@ -49,7 +49,7 @@ TOOLS = [
     _tool("press", "Press a key on an element.", key={"type": "string", "description": "e.g. Enter"}),
     _tool("select_option", "Select an option.", value={"type": "string"}),
     _tool("done", "The task is finished."),
-    _tool("get_screenshot", "Request a real screenshot of the page."),
+    _tool("get_screenshot", "Request a real screenshot of the page; the numbers drawn on it are element bids for click etc."),
     _tool("click_xy", "Click at pixel coordinates of the latest screenshot (0,0 = top left). Use only "
           "when no BID works, e.g. a canvas or an unlabeled icon.",
           x={"type": "integer"}, y={"type": "integer"}),

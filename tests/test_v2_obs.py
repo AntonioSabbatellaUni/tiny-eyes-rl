@@ -239,3 +239,39 @@ def test_flatten_tree_keeps_clickable_generic_bid():
     assert flatten_tree(axtree, None) == flatten_axtree_to_str(axtree)
     assert {"12", "13"} <= set(bids_of(tree))
     assert compress_observation(tree, props).text.count("[12]") == 1
+
+
+def test_som_boxes_maps_css_to_image_and_ignores_overflow():
+    # 332x214 CSS viewport, 498x321 screenshot (MiniWoB zoom 1.5); an offscreen element wider
+    # than the page must neither be marked nor move the visible mark
+    rects = [("20", 100, 100, 16, 16), ("wide", 0, 50, 2000, 10), ("below", 10, 500, 16, 16)]
+    assert v2_obs.som_boxes(rects, (498, 321), (332, 214)) == {
+        "20": {"set_of_marks": True, "bbox": [150.0, 150.0, 24.0, 24.0]}}
+
+
+def test_som_png_marks_only_shown_clickable_bids(monkeypatch):
+    import numpy as np
+
+    class Page:
+        def evaluate(self, _js, arg):
+            self.asked = arg[1]
+            return [100, 60, [[b, 10, 10, 20, 20] for b in arg[1]]]
+
+    image = np.full((60, 100, 3), 255, dtype=np.uint8)
+    props = {"59": {"clickable": True, "set_of_marks": False},  # CSS icon: clickable, not flagged
+             "60": {"set_of_marks": True},  # not in the shown tree
+             "61": {"clickable": False}}  # not interactive
+    page = Page()
+    monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
+    marked = v2_obs.som_png(image, page, props, frozenset({"59", "61"}))
+    assert page.asked == ["59"]
+    monkeypatch.setenv("TINY_EYES_V2_SCREENSHOT_SOM", "0")
+    plain = v2_obs.som_png(image, Page(), props, frozenset({"59"}))
+    assert marked != plain
+
+    class Gone:  # page navigated or closed after capture: keep the plain screenshot, never raise
+        def evaluate(self, _js, _arg):
+            raise RuntimeError("Execution context was destroyed")
+
+    monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
+    assert v2_obs.som_png(image, Gone(), props, frozenset({"59"})) == plain

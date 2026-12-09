@@ -79,6 +79,7 @@ class BrowserSession:
                                                  self._obs.get("extra_element_properties")),
                                     self._obs.get("extra_element_properties"),
                                     self._obs.get("focused_element_bid"))
+        self._shown = out.kept_bids
         return Observation(url=self._obs["url"], title=self._title(), tree=out.text,
                            error=self._obs["last_action_error"], index=out.index)
 
@@ -87,14 +88,13 @@ class BrowserSession:
         return self.observe()
 
     def screenshot_png(self) -> bytes:
-        from PIL import Image
+        from tiny_eyes.v2_obs import som_png
 
         from tiny_eyes.v2_env_server import set_click_scale
 
         set_click_scale(self.env.page, self._obs["screenshot"].shape[1])  # click_xy: image px -> CSS px
-        buf = io.BytesIO()
-        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
-        return buf.getvalue()
+        return som_png(self._obs["screenshot"], self.env.page,
+                       self._obs.get("extra_element_properties"), getattr(self, "_shown", frozenset()))
 
     def view_jpeg(self, width: int = 480) -> bytes:
         """Small JPEG of the current page for the viewer only (never sent to the model)."""
