@@ -46,3 +46,25 @@ The SFT set `teacher_sft_v1.jsonl` has 28 episodes and 154 assistant turns. It i
 - Then a LoRA from r10@step30, and the frozen eval on the new split against r10.
 
 **Cost:** about 2 h of Modal GPU (one failed L40S boot plus A100 runs), roughly $3.5 of Modal credit.
+
+## Re-collection after #75/#76 (set-of-marks screenshots, click_xy in the tool list)
+
+The v1 set above has the old tool list and prompt version, so it is superseded. The collection was re-run on main
+with the same seeds and settings.
+
+| family | successes | kept (text-only) |
+|---|---|---|
+| use-autocomplete | 10/32 | 10 |
+| book-flight-nodelay | 12/48 | 10 |
+| click-menu | 6/16 | 6 |
+| social-media-some | 6/28 | 3 |
+
+- `teacher_sft_v2.jsonl` has 29 episodes and 162 assistant turns. The tool list includes `click_xy`, and the
+  URLs are rewritten to the box path.
+- social-media-some:
+  - with a screenshot request, 3/7 episodes succeed;
+  - without one, 3/21 succeed.
+  - The numbered screenshot helps, but `build_sft_data.py` drops the 3 screenshot successes, because SFT is
+    text-only.
+  - Using them needs image support in the builder and in `sft_train.py`.
+- The teacher never called `click_xy`.
