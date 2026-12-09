@@ -2,6 +2,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 import tiny_eyes.v2_policy as policy
 from tiny_eyes.v2_policy import parse_reply, tool_call_to_action
 
@@ -163,9 +165,46 @@ def test_tools_mode_contract_tool_lists_and_prompts():
         "webshop none ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         "webshop on_demand ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         f"miniwob none [{acts}'read_element', 'find_text'] False True",
-        f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot'] False True"]
+        f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot', 'click_xy'] False True"]
 
 
 def test_converter_rejects_unicode_digits_and_unsafe_bids():
     assert tool_call_to_action(call("read_element", bid="12", offset="²")) is None
     assert tool_call_to_action(call("click", bid="1'); click('2")) is None
+
+
+def test_click_xy_converts_executes_and_rejects_out_of_viewport(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from tiny_eyes import v2_env_server as S
+
+    monkeypatch.setattr(policy, "TOOLS_MODE", True)
+    action = tool_call_to_action(call("click_xy", x="40", y="200"))
+    assert action == "mouse_click(40, 200)" and parse_reply(action, TREE) == action
+    page = MagicMock(_bgym_scale_factor=1.0)
+    from browsergym.core.action.base import execute_python_code
+    execute_python_code(S._to_code(S.check_action(action, frozenset())), page,
+                        send_message_to_user=None, report_infeasible_instructions=None)
+    page.mouse.click.assert_called_once_with(40.0, 200.0, button="left")
+
+    out = tool_call_to_action(call("click_xy", x="400", y="10"))
+    assert parse_reply(out, TREE) is None
+    assert "outside the screenshot" in policy.reject_reason(out, TREE)
+    assert tool_call_to_action(call("click_xy", x="1.5", y="2")) is None  # ints only
+    with pytest.raises(S.ActionRejected):
+        S.check_action(out, frozenset())
+
+
+def test_click_xy_maps_screenshot_pixels_to_css_pixels():
+    from unittest.mock import MagicMock
+
+    from browsergym.core.action.base import execute_python_code
+
+    from tiny_eyes import v2_env_server as S
+
+    page = MagicMock()
+    page.evaluate.return_value = 332  # innerWidth; a 498 px wide screenshot (DPR 2 BrowserGym) = 1.5x
+    S.set_click_scale(page, 498)
+    execute_python_code(S._to_code("mouse_click(150, 30)"), page,
+                        send_message_to_user=None, report_infeasible_instructions=None)
+    page.mouse.click.assert_called_once_with(100.0, 20.0, button="left")

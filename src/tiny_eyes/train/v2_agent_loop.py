@@ -464,7 +464,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     continue
 
                 msgs = await env.request({"kind": "action", "action": parsed})
-                actions.append({"kind": "native_bid", "action": parsed, "turn": turn})
+                kind = "click_xy" if parsed.startswith("mouse_click") else "native_bid"
+                actions.append({"kind": kind, "action": parsed, "turn": turn})
                 final = msgs[-1]
                 action_error = any(m.get("type") == "action_error" for m in msgs)
                 invalid_actions += action_error  # also when the step limit ends the episode

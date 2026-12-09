@@ -62,9 +62,9 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tiny_eyes.v2_obs import compress_observation
-from tiny_eyes.v2_policy import parse_observation_call
+from tiny_eyes.v2_policy import MINIWOB_VIEWPORT, parse_observation_call
 
-VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
+VIEWPORT = {"width": MINIWOB_VIEWPORT[0], "height": MINIWOB_VIEWPORT[1]}  # BrowserGym MiniWoB (CSS px)
 CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                "--disable-backgrounding-occluded-windows",
                "--disable-features=OverlayScrollbars,ExtendedOverlayScrollbars",
@@ -125,11 +125,22 @@ def check_action(action, live_bids: frozenset) -> str:
         args.append(arg.value)
     if name in NON_BID_ACTIONS:
         return action.strip()
+    if name == "mouse_click":  # click_xy: two ints inside the viewport (= screenshot pixels)
+        if (len(args) != 2 or not all(type(a) is int for a in args)
+                or not (0 <= args[0] < VIEWPORT["width"] and 0 <= args[1] < VIEWPORT["height"])):
+            raise ActionRejected(f"click_xy needs integers 0 <= x < {VIEWPORT['width']}, "
+                                 f"0 <= y < {VIEWPORT['height']}")
+        return action.strip()
     if name not in BID_ACTIONS:
         raise ActionRejected(f"action {name!r} is not available in this environment")
     if not args or str(args[0]) not in live_bids:
         raise ActionRejected("unknown or stale BID; use a BID from the latest observation")
     return action.strip()
+
+
+def set_click_scale(page, image_width: int) -> None:
+    """click_xy coordinates are screenshot pixels: BrowserGym's map_coordinates divides by this."""
+    page._bgym_scale_factor = image_width / page.evaluate("window.innerWidth")
 
 
 def bids_of(axtree_text: str) -> list[str]:
@@ -141,7 +152,7 @@ def _to_code(action: str) -> str:
 
     global _ACTION_SET
     if _ACTION_SET is None:
-        _ACTION_SET = HighLevelActionSet(subsets=["bid"], strict=False, multiaction=False)
+        _ACTION_SET = HighLevelActionSet(subsets=["bid", "coord"], strict=False, multiaction=False)
     try:
         return _ACTION_SET.to_python_code(action)
     except Exception as e:
@@ -383,7 +394,9 @@ class BrowserWorker:
         s = self._slot(k)
         if s.get("kind") == "webshop":
             raise ValueError("WebShop does not provide screenshots")
-        return s["page"].screenshot(type="png")
+        png = s["page"].screenshot(type="png")
+        set_click_scale(s["page"], int.from_bytes(png[16:20], "big"))  # PNG IHDR width
+        return png
 
     def release_slot(self, k: int):
         self._close_slot(k)
@@ -706,7 +719,10 @@ class Pool:
         action = req.get("action")
         try:
             safe = check_action(action, lease.bids)
-            code = safe if lease.task_id and lease.task_id.startswith("webshop/") else _to_code(safe)
+            webshop = bool(lease.task_id and lease.task_id.startswith("webshop/"))
+            if webshop and safe.startswith("mouse_click"):
+                raise ActionRejected("click_xy is not available in WebShop (text only)")
+            code = safe if webshop else _to_code(safe)
         except ActionRejected as e:
             # Never reached the browser: obs and obs_version stay as they were, reward is 0.
             self._count("action_error")

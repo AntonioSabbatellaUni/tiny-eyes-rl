@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_model_client import ModelServerError
 from tiny_eyes.v2_obs import cap_history
-from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION,
+from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, MINIWOB_VIEWPORT, PROMPT_VERSION,
                                  SCREENSHOT_BUDGET_ERROR, TOOLS_MODE, parse_observation_call,
                                  parse_reply, tool_call_to_action, tool_reject_reason,
                                  user_message)
@@ -87,6 +87,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                                "screenshots": 0, "thinking_token_counts": [],
                                "forced_close_decisions": 0}
     obs = browser.observe()
+    viewport = getattr(browser, "viewport", MINIWOB_VIEWPORT)  # click_xy bounds
     emit("observation", step=0, **_observed(obs))
     system = system_prompt(cfg.screenshot_policy)
     # TINY_EYES_ACTION_FORMAT=tools: the training/eval contract. The full history is kept (raw
@@ -164,7 +165,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         if TOOLS_MODE:  # as training: the whole generation (thought + call) once per decision
             tool_tree = "\n".join([obs.tree, *tool_context])  # BIDs found by find_text count
             action = tool_call_to_action(reply)
-            action = parse_reply(action, tool_tree) if action else None
+            action = parse_reply(action, tool_tree, viewport) if action else None
             full = raw
             for token in CHAT_STOP_TOKENS:
                 full = full.split(token, 1)[0]
@@ -190,7 +191,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             summary["invalid"] += 1
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             if TOOLS_MODE:  # as training: generic tool feedback, the reason in the observation
-                feedback, prompt_error = BID_ERROR, tool_reject_reason(reply, tool_tree)
+                feedback, prompt_error = BID_ERROR, tool_reject_reason(reply, tool_tree, viewport)
             else:
                 prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
                                 "from the current tree")

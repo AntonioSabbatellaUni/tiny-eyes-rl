@@ -34,7 +34,7 @@ _BID = {"bid": {"type": "string", "description": (
 
 
 def _tool(name: str, description: str, **extra: dict) -> dict:
-    props = {**({} if name in {"done", "get_screenshot"} else _BID), **extra}
+    props = {**({} if name in {"done", "get_screenshot", "click_xy"} else _BID), **extra}
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
         "type": "object", "properties": props, "required": list(props)}}}
 
@@ -50,7 +50,14 @@ TOOLS = [
     _tool("select_option", "Select an option.", value={"type": "string"}),
     _tool("done", "The task is finished."),
     _tool("get_screenshot", "Request a real screenshot of the page."),
+    _tool("click_xy", "Click at pixel coordinates of the latest screenshot (0,0 = top left). Use only "
+          "when no BID works, e.g. a canvas or an unlabeled icon.",
+          x={"type": "integer"}, y={"type": "integer"}),
 ]
+# click_xy runs BrowserGym's mouse_click(x, y) in screenshot pixels; the executor sets
+# page._bgym_scale_factor = screenshot width / innerWidth so BrowserGym maps them to CSS px
+# (pool: device_scale_factor 1, factor 1; the demo's BrowserGym screenshot may differ).
+MINIWOB_VIEWPORT = (332, 214)  # pool viewport (CSS px) = its screenshot size
 # observation-only tools (see parse_observation_call); offset and limit are optional
 OBSERVATION_TOOLS = [
     {"type": "function", "function": {"name": "read_element", "description": (
@@ -110,6 +117,10 @@ def tool_call_to_action(reply: str) -> str | None:
         return None
     if name in {"done", "get_screenshot"}:
         return f"{name}()"
+    if name == "click_xy":  # the range check is in parse_reply, so reject_reason can explain it
+        x, y = args["x"].strip(), args["y"].strip()
+        ok = all(re.fullmatch(r"-?[0-9]{1,6}", v) for v in (x, y))
+        return f"mouse_click({int(x)}, {int(y)})" if ok else None
     if name == "find_text":
         query = args["query"]
         quote = "'" if "'" not in query else '"' if '"' not in query else None
@@ -138,6 +149,7 @@ _OBSERVATION = re.compile(
     r"read_element\('([A-Za-z0-9_-]+)'(?:,\s*(\d+)\s*,\s*(\d+))?\)"
     r"|find_text\((?:'([^'\n]{1,200})'|\"([^\"\n]{1,200})\")\)"
 )
+_XY = re.compile(r"mouse_click\((-?[0-9]{1,6}),\s*(-?[0-9]{1,6})\)")
 _ACTION = re.compile(
     r"(?:click|dblclick|clear|focus|hover)\('([A-Za-z0-9_-]+)'\)"
     r"|press\('([A-Za-z0-9_-]+)',\s*'[^'\n]+'\)"
@@ -169,7 +181,15 @@ def parse_observation_call(action: str) -> dict | None:
     return {"tool": "find_text", "query": query_single or query_double}
 
 
-def parse_reply(reply: str, tree: str) -> str | None:
+def _xy_outside(match, viewport: tuple[int, int]) -> str | None:
+    x, y = int(match.group(1)), int(match.group(2))
+    if 0 <= x < viewport[0] and 0 <= y < viewport[1]:
+        return None
+    return (f"click_xy({x}, {y}) is outside the screenshot; use 0 <= x < {viewport[0]} "
+            f"and 0 <= y < {viewport[1]}")
+
+
+def parse_reply(reply: str, tree: str, viewport: tuple[int, int] = MINIWOB_VIEWPORT) -> str | None:
     """Return a single permitted call, or None for prose/multiaction/stale/unknown IDs.
 
     `tree` is everything the model may name a BID from: the current observation plus the output
@@ -178,6 +198,9 @@ def parse_reply(reply: str, tree: str) -> str | None:
     candidate = reply.strip()
     if candidate in {"get_screenshot()", "done()"}:
         return candidate
+    xy = _XY.fullmatch(candidate) if TOOLS_MODE else None  # click_xy is a tools-mode-only tool
+    if xy:
+        return None if _xy_outside(xy, viewport) else candidate
     observation = parse_observation_call(candidate)
     if observation is not None:
         if observation["tool"] == "find_text":
@@ -207,13 +230,17 @@ SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a nati
 SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose a native action"
 
 
-def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
+def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS,
+                  viewport: tuple[int, int] = MINIWOB_VIEWPORT) -> str:
     """A short reason why parse_reply rejected `reply`, so the model can fix its next call.
 
     Training only: the frozen eval harnesses keep the generic error so scores stay comparable."""
     candidate = reply.strip()
     if not candidate:
         return "empty reply: write exactly one call"
+    xy = _XY.fullmatch(candidate)
+    if xy and _xy_outside(xy, viewport):
+        return _xy_outside(xy, viewport)
     observation = parse_observation_call(candidate)
     match = _FILL.fullmatch(candidate) or _ACTION.fullmatch(candidate)
     bid = (observation or {}).get("bid") or (next((g for g in match.groups() if g), None) if match else None)
@@ -224,10 +251,10 @@ def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
     return f"BID '{bid}' is not in the current tree; {label}: [{', '.join(bids[:12])}]"
 
 
-def tool_reject_reason(reply: str, tree: str) -> str:
+def tool_reject_reason(reply: str, tree: str, viewport: tuple[int, int] = MINIWOB_VIEWPORT) -> str:
     """Tools mode: reject_reason of the reply as the training loop computes it."""
     action = tool_call_to_action(reply.strip()) or ("<invalid tool call>" if reply.strip() else "")
-    return reject_reason(action, tree, TOOL_FORMS)
+    return reject_reason(action, tree, TOOL_FORMS, viewport)
 
 
 def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
