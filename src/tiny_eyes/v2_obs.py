@@ -309,7 +309,7 @@ _SOM_RECTS_JS = """([attr, bids]) => [innerWidth, innerHeight, bids.flatMap(b =>
 
 
 def som_boxes(rects, image_size: tuple[int, int], viewport: tuple[float, float]) -> dict:
-    """Pure mapping: viewport CSS rects [(bid, x, y, w, h)] -> overlay_som boxes in image pixels.
+    """Pure mapping: viewport CSS rects [(bid, x, y, w, h)] -> {bid: {"bbox"}} in image pixels.
 
     factor = image size / window.innerWidth|innerHeight (BrowserGym's screenshot scale); rects not
     fully inside the viewport are skipped.
@@ -339,14 +339,23 @@ def som_png(image, page, props: dict | None, bids) -> bytes:
                     if str(b) in bids and (p.get("clickable") or p.get("set_of_marks")))
     if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") != "0" and wanted:
         from browsergym.core.constants import BROWSERGYM_ID_ATTRIBUTE
-        from browsergym.utils.obs import overlay_som
+        from PIL import ImageDraw, ImageFont
 
         vw, vh, rects = page.evaluate(_SOM_RECTS_JS, [BROWSERGYM_ID_ATTRIBUTE, wanted])
         marks = som_boxes(rects, (image.shape[1], image.shape[0]), (vw, vh))
-        if marks:  # small labels: ~20 px icons stay visible
-            image = overlay_som(image, marks, fontsize=9, linewidth=1, tag_margin=1)
+        out = Image.fromarray(image)
+        draw, font = ImageDraw.Draw(out), ImageFont.load_default(size=9)
+        for bid, mark in marks.items():  # 1 px outline, label outside the box: pixels stay visible
+            x, y, w, h = mark["bbox"]
+            draw.rectangle((x - 1, y - 1, x + w, y + h), outline=(255, 0, 0))
+            _, top, tw, th = draw.textbbox((0, 0), bid, font=font)
+            ly = y - 2 - th if y - 2 - th >= 0 else min(y + h + 2, out.height - th)  # above, else below
+            lx = min(x, out.width - tw - 2)
+            draw.rectangle((lx, ly + top - 1, lx + tw + 1, ly + th), fill=(0, 0, 0))
+            draw.text((lx + 1, ly), bid, font=font, fill=(255, 255, 255))
+        image = out
     buf = io.BytesIO()
-    Image.fromarray(image).save(buf, format="PNG")
+    (image if isinstance(image, Image.Image) else Image.fromarray(image)).save(buf, format="PNG")
     return buf.getvalue()
 
 
