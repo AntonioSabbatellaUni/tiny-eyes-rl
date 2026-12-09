@@ -181,7 +181,6 @@ def _shown(obs: dict):
 def _browser_worker() -> None:
     import gymnasium as gym
     from browsergym.core.action.highlevel import HighLevelActionSet
-    from PIL import Image
 
     actions = HighLevelActionSet(subsets=["bid"], strict=True, multiaction=False)
     for line in sys.stdin:
@@ -207,9 +206,8 @@ def _browser_worker() -> None:
                                           "tree": tree, "url": obs.get("url", ""),
                                           "step": steps, "terminal": terminal}), flush=True)
                         continue
-                    buf = io.BytesIO()
-                    Image.fromarray(obs["screenshot"]).save(buf, format="PNG")
-                    png = som_png(buf.getvalue(), obs.get("extra_element_properties"),
+                    png = som_png(obs["screenshot"], env.unwrapped.page,
+                                  obs.get("extra_element_properties"),
                                   frozenset(_BID_IN_TEXT.findall(tree)))
                     screenshots += 1
                     print(json.dumps({"type": "screenshot", "png": base64.b64encode(png).decode(),

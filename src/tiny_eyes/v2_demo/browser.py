@@ -88,14 +88,10 @@ class BrowserSession:
         return self.observe()
 
     def screenshot_png(self) -> bytes:
-        from PIL import Image
-
         from tiny_eyes.v2_obs import som_png
 
-        buf = io.BytesIO()
-        Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
-        return som_png(buf.getvalue(), self._obs.get("extra_element_properties"),
-                       getattr(self, "_shown", frozenset()))
+        return som_png(self._obs["screenshot"], self.env.page,
+                       self._obs.get("extra_element_properties"), getattr(self, "_shown", frozenset()))
 
     def view_jpeg(self, width: int = 480) -> bytes:
         """Small JPEG of the current page for the viewer only (never sent to the model)."""

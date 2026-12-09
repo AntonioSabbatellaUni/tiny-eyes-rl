@@ -84,7 +84,7 @@ class FakeWorker:
         solved = s["clicks"] >= self.solve.get(k, 10**9)
         return (1.0 if solved else 0.0), solved
 
-    def screenshot_slot(self, k):
+    def screenshot_slot(self, k, props=None, shown=frozenset()):
         self.calls["screenshot"] += 1
         return PNG
 

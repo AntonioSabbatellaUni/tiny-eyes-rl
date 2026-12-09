@@ -300,41 +300,53 @@ class Compressed:
         return frozenset(_BID_IN_TEXT.findall(self.text))
 
 
-def som_png(png: bytes, props: dict | None, bids) -> bytes:
-    """Set-of-marks: draw the shown BIDs (BrowserGym's overlay_som) on a screenshot PNG.
+_SOM_RECTS_JS = """([attr, bids]) => [innerWidth, innerHeight, bids.flatMap(b => {
+    const e = document.querySelector(`[${attr}="${CSS.escape(b)}"]`);
+    if (!e) return [];
+    const r = e.getBoundingClientRect();
+    return [[b, r.x, r.y, r.width, r.height]];
+})]"""
 
-    Marks elements in `bids` (the BIDs in the tree the model sees) that are visible
-    (visibility >= 0.5) and clickable or flagged set_of_marks (MiniWoB's CSS icons are clickable
-    but not flagged). Bboxes are in BrowserGym's space (CSS px x devicePixelRatio x
-    _bgym_scale_factor: 2x the MiniWoB screenshot), so they are mapped to image pixels by
-    image width / widest bbox right edge (the root element spans the page); boxes outside the
-    image are skipped. TINY_EYES_V2_SCREENSHOT_SOM=0 disables it.
+
+def som_boxes(rects, image_size: tuple[int, int], viewport: tuple[float, float]) -> dict:
+    """Pure mapping: viewport CSS rects [(bid, x, y, w, h)] -> overlay_som boxes in image pixels.
+
+    factor = image size / window.innerWidth|innerHeight (BrowserGym's screenshot scale); rects not
+    fully inside the viewport are skipped.
     """
-    if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") == "0" or not props:
-        return png
+    (img_w, img_h), (vw, vh) = image_size, viewport
+    sx, sy = img_w / vw, img_h / vh
+    return {str(b): {"set_of_marks": True, "bbox": [x * sx, y * sy, w * sx, h * sy]}
+            for b, x, y, w, h in rects
+            if w > 0 and h > 0 and x >= 0 and y >= 0 and x + w <= vw and y + h <= vh}
+
+
+def som_png(image, page, props: dict | None, bids) -> bytes:
+    """Set-of-marks PNG: the screenshot (RGB array or PIL image) with the shown BIDs drawn on it.
+
+    Marks BIDs in `bids` (the tree the model sees) that props mark clickable or set_of_marks
+    (MiniWoB's CSS icons are clickable but not flagged); geometry is read fresh from `page` (sync
+    Playwright) now, as viewport CSS rects of the BrowserGym `bid` attribute, then mapped by
+    som_boxes. TINY_EYES_V2_SCREENSHOT_SOM=0 returns the plain PNG.
+    """
     import io
 
     import numpy as np
-    from browsergym.utils.obs import overlay_som
     from PIL import Image
 
-    image = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
-    height, width = image.shape[:2]
-    right = max((p["bbox"][0] + p["bbox"][2] for p in props.values() if p.get("bbox")), default=0)
-    scale = width / right if right else 1.0
-    marks = {}
-    for b, p in props.items():
-        if (str(b) in bids and p.get("bbox") and (p.get("visibility") or 0) >= 0.5
-                and (p.get("clickable") or p.get("set_of_marks"))):
-            x, y, w, h = (v * scale for v in p["bbox"])
-            if x >= 0 and y >= 0 and x + w <= width and y + h <= height:
-                marks[str(b)] = {"set_of_marks": True, "bbox": [x, y, w, h]}
-    if not marks:
-        return png
-    image = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+    image = np.asarray(image.convert("RGB") if isinstance(image, Image.Image) else image)
+    wanted = sorted(str(b) for b, p in (props or {}).items()
+                    if str(b) in bids and (p.get("clickable") or p.get("set_of_marks")))
+    if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") != "0" and wanted:
+        from browsergym.core.constants import BROWSERGYM_ID_ATTRIBUTE
+        from browsergym.utils.obs import overlay_som
+
+        vw, vh, rects = page.evaluate(_SOM_RECTS_JS, [BROWSERGYM_ID_ATTRIBUTE, wanted])
+        marks = som_boxes(rects, (image.shape[1], image.shape[0]), (vw, vh))
+        if marks:  # small labels: ~20 px icons stay visible
+            image = overlay_som(image, marks, fontsize=9, linewidth=1, tag_margin=1)
     buf = io.BytesIO()
-    marked = overlay_som(image, marks, fontsize=9, linewidth=1, tag_margin=1)  # small: icons stay visible
-    Image.fromarray(marked).save(buf, format="PNG")
+    Image.fromarray(image).save(buf, format="PNG")
     return buf.getvalue()
 
 

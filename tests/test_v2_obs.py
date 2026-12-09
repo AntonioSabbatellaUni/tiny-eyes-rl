@@ -241,27 +241,30 @@ def test_flatten_tree_keeps_clickable_generic_bid():
     assert compress_observation(tree, props).text.count("[12]") == 1
 
 
-def test_som_png_marks_only_shown_bids(monkeypatch):
-    import io
+def test_som_boxes_maps_css_to_image_and_ignores_overflow():
+    # 332x214 CSS viewport, 498x321 screenshot (MiniWoB zoom 1.5); an offscreen element wider
+    # than the page must neither be marked nor move the visible mark
+    rects = [("20", 100, 100, 16, 16), ("wide", 0, 50, 2000, 10), ("below", 10, 500, 16, 16)]
+    assert v2_obs.som_boxes(rects, (498, 321), (332, 214)) == {
+        "20": {"set_of_marks": True, "bbox": [150.0, 150.0, 24.0, 24.0]}}
 
-    from PIL import Image
 
-    buf = io.BytesIO()
-    Image.new("RGB", (100, 60), "white").save(buf, format="PNG")
-    png = buf.getvalue()
-    # bboxes in BrowserGym space, 2x the image (MiniWoB: DPR 2 vs the 1.5-zoom screenshot)
-    props = {"0": {"visibility": 1.0, "bbox": [0, 0, 200, 120], "clickable": False},
-             "59": {"visibility": 1.0, "bbox": [20, 20, 60, 60], "clickable": True,
-                    "set_of_marks": False},  # CSS icon: clickable, not flagged
-             "60": {"visibility": 1.0, "bbox": [100, 20, 60, 60], "set_of_marks": True},  # not shown
-             "61": {"visibility": 0.0, "bbox": [20, 20, 60, 60], "clickable": True},  # hidden
-             "62": {"visibility": 1.0, "bbox": [20, 200, 60, 60], "clickable": True}}  # offscreen
-    calls = []
-    real = __import__("browsergym.utils.obs", fromlist=["overlay_som"]).overlay_som
-    monkeypatch.setattr("browsergym.utils.obs.overlay_som",
-                        lambda img, marks, **kw: calls.append(marks) or real(img, marks, **kw))
+def test_som_png_marks_only_shown_clickable_bids(monkeypatch):
+    import numpy as np
+
+    class Page:
+        def evaluate(self, _js, arg):
+            self.asked = arg[1]
+            return [100, 60, [[b, 10, 10, 20, 20] for b in arg[1]]]
+
+    image = np.full((60, 100, 3), 255, dtype=np.uint8)
+    props = {"59": {"clickable": True, "set_of_marks": False},  # CSS icon: clickable, not flagged
+             "60": {"set_of_marks": True},  # not in the shown tree
+             "61": {"clickable": False}}  # not interactive
+    page = Page()
     monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
-    marked = v2_obs.som_png(png, props, frozenset({"0", "59", "61", "62"}))
-    assert calls == [{"59": {"set_of_marks": True, "bbox": [10, 10, 30, 30]}}] and marked != png
+    marked = v2_obs.som_png(image, page, props, frozenset({"59", "61"}))
+    assert page.asked == ["59"]
     monkeypatch.setenv("TINY_EYES_V2_SCREENSHOT_SOM", "0")
-    assert v2_obs.som_png(png, props, frozenset({"59"})) == png and len(calls) == 1
+    plain = v2_obs.som_png(image, Page(), props, frozenset({"59"}))
+    assert marked != plain
