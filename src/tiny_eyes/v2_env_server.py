@@ -61,7 +61,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from tiny_eyes.v2_obs import compress_observation
+from tiny_eyes.v2_obs import compress_observation, som_png
 from tiny_eyes.v2_policy import parse_observation_call
 
 VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
@@ -404,6 +404,7 @@ class Lease:
     obs_version: int = 0
     bids: frozenset = frozenset()
     index: object = None  # ObsIndex of the current observation: full texts for the tools
+    marks: tuple = (None, frozenset())  # (props, BIDs in the tree the client saw): screenshot marks
     steps: int = 0
     over: bool = False
     broken: bool = False
@@ -633,7 +634,7 @@ class Pool:
     def _public(self, lease: Lease, obs: dict) -> dict:
         """The client's view: the standard tree compressed to the budget; the index stays here."""
         out = compress_observation(obs["axtree"], obs.get("props"), obs.get("focused_bid"))
-        lease.index = out.index
+        lease.index, lease.marks = out.index, (obs.get("props"), out.kept_bids)
         public = {k: v for k, v in obs.items() if k not in ("props", "axtree", "bids")}
         public["axtree"] = out.text
         public["bids"] = sorted(out.kept_bids)
@@ -755,6 +756,7 @@ class Pool:
         self._live(lease, obs_version, need_episode=False)
         try:
             png = lease.worker.call(lease.worker.screenshot_slot, lease.slot)
+            png = som_png(png, *lease.marks)
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
         self._count("screenshots")

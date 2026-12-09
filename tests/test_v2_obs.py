@@ -239,3 +239,24 @@ def test_flatten_tree_keeps_clickable_generic_bid():
     assert flatten_tree(axtree, None) == flatten_axtree_to_str(axtree)
     assert {"12", "13"} <= set(bids_of(tree))
     assert compress_observation(tree, props).text.count("[12]") == 1
+
+
+def test_som_png_marks_only_shown_bids(monkeypatch):
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (100, 60), "white").save(buf, format="PNG")
+    png = buf.getvalue()
+    props = {"59": {"set_of_marks": True, "bbox": [10, 10, 30, 30]},
+             "60": {"set_of_marks": True, "bbox": [50, 10, 30, 30]}}
+    calls = []
+    real = __import__("browsergym.utils.obs", fromlist=["overlay_som"]).overlay_som
+    monkeypatch.setattr("browsergym.utils.obs.overlay_som",
+                        lambda img, marks: calls.append(set(marks)) or real(img, marks))
+    monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
+    marked = v2_obs.som_png(png, props, frozenset({"59"}))
+    assert calls == [{"59"}] and marked != png
+    monkeypatch.setenv("TINY_EYES_V2_SCREENSHOT_SOM", "0")
+    assert v2_obs.som_png(png, props, frozenset({"59"})) == png and len(calls) == 1

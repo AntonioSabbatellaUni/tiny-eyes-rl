@@ -300,6 +300,30 @@ class Compressed:
         return frozenset(_BID_IN_TEXT.findall(self.text))
 
 
+def som_png(png: bytes, props: dict | None, bids) -> bytes:
+    """Set-of-marks: draw the shown BIDs (BrowserGym's overlay_som) on a screenshot PNG.
+
+    Marks only elements in `bids` (the BIDs in the tree the model sees) that BrowserGym flags for
+    set-of-marks (visible, interactive) and have a bbox. TINY_EYES_V2_SCREENSHOT_SOM=0 disables it.
+    """
+    if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") == "0" or not props:
+        return png
+    import io
+
+    import numpy as np
+    from browsergym.utils.obs import overlay_som
+    from PIL import Image
+
+    marks = {str(b): p for b, p in props.items()
+             if str(b) in bids and p.get("set_of_marks") and p.get("bbox")}
+    if not marks:
+        return png
+    image = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+    buf = io.BytesIO()
+    Image.fromarray(overlay_som(image, marks)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def compress_observation(tree: str, props: dict | None = None, focused: str | None = None, *,
                          budget: int | None = None,
                          count_tokens: Callable[[str], int] | None = None,

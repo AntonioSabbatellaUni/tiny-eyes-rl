@@ -28,7 +28,7 @@ sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
 from tiny_eyes.train.v2_env import EnvInfraError, RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
-from tiny_eyes.v2_obs import HISTORY_DEFAULT, cap_history, compress_browsergym_obs
+from tiny_eyes.v2_obs import _BID_IN_TEXT, HISTORY_DEFAULT, cap_history, compress_browsergym_obs, som_png
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE,
                                  parse_observation_call, parse_reply, select_action,
                                  tool_reject_reason, user_message)
@@ -209,9 +209,10 @@ def _browser_worker() -> None:
                         continue
                     buf = io.BytesIO()
                     Image.fromarray(obs["screenshot"]).save(buf, format="PNG")
+                    png = som_png(buf.getvalue(), obs.get("extra_element_properties"),
+                                  frozenset(_BID_IN_TEXT.findall(tree)))
                     screenshots += 1
-                    print(json.dumps({"type": "screenshot", "png":
-                                      base64.b64encode(buf.getvalue()).decode(),
+                    print(json.dumps({"type": "screenshot", "png": base64.b64encode(png).decode(),
                                       "width": int(obs["screenshot"].shape[1]),
                                       "height": int(obs["screenshot"].shape[0])}), flush=True)
                     print(json.dumps({"type": "observation", "goal": obs["goal"],

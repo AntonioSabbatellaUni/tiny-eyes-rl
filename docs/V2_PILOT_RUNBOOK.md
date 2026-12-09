@@ -50,6 +50,9 @@ Task split (`manifests/v2_miniwob_tasks.json`, unchanged):
 | local (default) | `TINY_EYES_V2_ENV_PYTHON` (box: `/venv/env/bin/python`) or Docker `TINY_EYES_V2_DOCKER_IMAGE` | one BrowserGym worker process per trajectory | `TINY_EYES_V2_MAX_LOCAL_ENVS` (default 4): each worker is a Chromium, so this bounds pids and RAM (v1 hit the pids cap) |
 | remote (flag) | `TINY_EYES_V2_ENV_URL` (+ `TINY_EYES_V2_ENV_TOKEN`, the pool's bearer token) | the env pool `tiny_eyes.v2_env_server` (other workstream, 2019 Mac), reached through a tunnel | pool `--ttl-s` (default 300 s) must exceed the longest gap between calls |
 
+`TINY_EYES_V2_SCREENSHOT_SOM` (default `1`): every screenshot sent to the policy (pool, local worker, demo) gets set-of-marks,
+the BIDs of the visible interactive elements shown in the tree drawn as boxes + labels (BrowserGym `overlay_som`); `0` sends raw pixels.
+
 Remote protocol: the pool's own lease protocol, not a second one. `POST /leases`, then `/leases/<id>/reset`, `/step`, `/screenshot`, `/release`, with `request_id` on every mutation and `obs_version` checks. Errors map as follows:
 - `action_error` (200 with `error`): an action-error message. The episode goes on.
 - `infra_error` (503), a 4xx, or a timeout: `EnvError`. The trajectory fails as infra. It is **not** a zero reward, and mutations are never retried blindly.
