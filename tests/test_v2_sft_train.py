@@ -39,3 +39,67 @@ def test_run_sft_box_dry_run_pulls_r10_trains_and_seals_the_export():
     assert ("sft_train.py --init /workspace/init_Antonyo_tiny-eyes-v2-v2tools-p2_step30 --data /workspace/sft.jsonl "
             "--out /workspace/hf_r12-sft_sft.tmp --lr 1e-4") in lines[2]
     assert "SHA256SUMS" in lines[3] and len(lines) == 4  # published only after the export is sealed
+
+
+HF = Path("/Users/antoniosb/projects/tiny-eyes-rl/runs/v2-smoke/hf")
+
+
+def _image_row():
+    import base64
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 240), "white").save(buf, "PNG")
+    image = {"type": "image", "png_b64": base64.b64encode(buf.getvalue()).decode()}
+    return {"tools": [], "messages": [
+        {"role": "system", "content": "s"},
+        {"role": "user", "content": [image, {"type": "text", "text": "goal"}]},
+        {"role": "assistant", "content": "<think>\na\n</think>\n\n<tool_call>x</tool_call>"},
+        {"role": "tool", "content": [{"type": "text", "text": "Requested screenshot."}, image,
+                                     {"type": "text", "text": "obs"}]},
+        {"role": "assistant", "content": "<think>\nb\n</think>\n\n<tool_call>y</tool_call>"}]}
+
+
+class _Tok:  # one token per character; "@" is the image placeholder
+    def __call__(self, text, **_):
+        return {"input_ids": [ord(c) for c in text], "offset_mapping": [(i, i + 1) for i in range(len(text))]}
+
+    def convert_tokens_to_ids(self, token):
+        return ord(token)
+
+
+class _Proc:  # expands each "@" into 3 image tokens, like the Qwen-VL processor
+    tokenizer, image_token = _Tok(), "@"
+    image_processor = type("IP", (), {"merge_size": 2})
+
+    def apply_chat_template(self, msgs, **_):
+        return "".join(f"<|im_start|>{m['role']}\n" + (m["content"] if isinstance(m["content"], str) else "".join(
+            "@" if p["type"] == "image" else p["text"] for p in m["content"])) + "<|im_end|>\n" for m in msgs)
+
+    def __call__(self, text, images, **_):
+        import torch
+        return {"input_ids": torch.zeros(1, len(text[0]) + 2 * text[0].count("@")),
+                "image_grid_thw": torch.tensor([[1, 2, 6]] * len(images))}
+
+
+def test_encode_masks_image_tokens_and_non_assistant_turns():
+    inputs, labels = sft.encode(_Proc(), _image_row())
+    assert len(labels) == inputs["input_ids"].shape[1]
+    learned = "".join(chr(i) for i in labels if i != -100)
+    assert learned == ("<think>\na\n</think>\n\n<tool_call>x</tool_call><|im_end|>"
+                       "<think>\nb\n</think>\n\n<tool_call>y</tool_call><|im_end|>")
+
+
+@pytest.mark.skipif(not (HF / "preprocessor_config.json").exists(), reason="local Qwen3.5 processor missing")
+def test_encode_with_the_real_processor():
+    from transformers import AutoProcessor
+    processor = AutoProcessor.from_pretrained(HF, local_files_only=True)
+    inputs, labels = sft.encode(processor, _image_row())
+    ids = inputs["input_ids"][0].tolist()
+    pad = processor.tokenizer.convert_tokens_to_ids(processor.image_token)
+    assert all(lab == -100 for i, lab in zip(ids, labels) if i == pad)
+    assert all(lab in (-100, i) for i, lab in zip(ids, labels))
+    learned = processor.tokenizer.decode([lab for lab in labels if lab != -100])
+    assert learned.count("<tool_call>") == 2 and "goal" not in learned and "obs" not in learned
+    print(f"tokens={len(ids)} image={sum(i == pad for i in ids)} loss={sum(lab != -100 for lab in labels)}")

@@ -59,3 +59,16 @@ def test_build_keeps_only_successful_train_episodes(tmp_path):
     assert first["messages"][2]["content"] == CALL.format(bid=20)
     assert rows[2]["messages"][1] == {"role": "user", "content": "Goal"}
     assert len(sft.build([str(path)], per_family=2, min_webshop=0.5)) == 5
+
+
+def test_build_keeps_image_episodes_only_with_pixels(tmp_path):
+    def rec(seed, image, bid):
+        return {"task": "browsergym/miniwob.phone-book", "seed": seed, "result": {"reward": 1.0}, "tools": [TOOL],
+                "messages": [{"role": "system", "content": "sys"},
+                             {"role": "user", "content": [image, {"type": "text", "text": "Goal"}]},
+                             {"role": "assistant", "content": CALL.format(bid=bid)}]}
+    pixels = {"type": "image", "png_b64": "iVBORw0KGgo="}
+    path = tmp_path / "in.jsonl"
+    path.write_text(json.dumps(rec(1, pixels, 1)) + "\n" + json.dumps(rec(2, {"type": "image"}, 2)) + "\n")
+    rows = sft.build([str(path)])
+    assert len(rows) == 1 and rows[0]["messages"][1]["content"] == [pixels, {"type": "text", "text": "Goal"}]

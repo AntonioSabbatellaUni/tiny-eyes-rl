@@ -447,11 +447,12 @@ Successful train-split episodes in the student's exact chat format (tools mode, 
 `scripts/v2/miniwob_screen.py` and `scripts/v2/webshop_rollouts.py` record the full conversation
 (`messages` + `tools`) when `TINY_EYES_ACTION_FORMAT=tools`; GRPO trajectories already carry the rendered
 `text`. Teacher rollouts (vLLM serving the teacher at `$TEACHER_URL`), full observation history as in training,
-no initial screenshot (the SFT set is text-only), fresh seeds (not 42/43, nor 100000+ val/test/dev):
+screenshot policy `initial+on_demand` as in RL (`PILOT_VARIANT=mm`; the records keep every screenshot the
+teacher got as base64 PNG, set-of-marks labels included, and SFT trains on them), fresh seeds (not 42/43, nor 100000+ val/test/dev):
 
 ```bash
 export TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full
-python scripts/v2/miniwob_screen.py --model-url "$TEACHER_URL" --thinking true --screenshot-policy on_demand \
+python scripts/v2/miniwob_screen.py --model-url "$TEACHER_URL" --thinking true --screenshot-policy initial+on_demand \
   --tasks $(python scripts/v2/suite_args.py miniwob-screen | tr , ' ') --seeds $(seq 1000 1003) --group-size 4 \
   --env-url "$ENV_URL" --concurrency 8 --output runs/sft/teacher_miniwob.jsonl
 python scripts/v2/webshop_rollouts.py --model-url "$TEACHER_URL" --thinking true --split train --samples 4 \
@@ -460,7 +461,8 @@ python scripts/v2/build_sft_data.py runs/sft/sft.jsonl runs/sft/teacher_*.jsonl 
 ```
 
 The builder keeps MiniWoB reward >= 1 and WebShop reward 1.0 (`--min-webshop`), drops validation/test families
-(both MiniWoB manifests), non-train WebShop goals, val/test/dev seeds and episodes with images, dedupes, and caps
+(both MiniWoB manifests), non-train WebShop goals, val/test/dev seeds and episodes whose image pixels are missing
+(GRPO trajectories), dedupes, and caps
 each task at `--per-family` (10).
 
 **Teacher on Modal, envs on the Mac (no Vast box; done 2026-12-09).**
