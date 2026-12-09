@@ -395,6 +395,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             return episode
         episode["screenshot_policy"] = screenshot_policy
         pending_image = None  # the automatic screenshot, if the policy takes one
+        png_b64: dict[int, str] = {}  # id(image the model got) -> its PNG, for the SFT transcript
         seen = None  # (w, h) of the screenshot the model saw of the current page: click_xy bounds
         if screenshot_policy == "initial+on_demand":
             worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
@@ -407,8 +408,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                                      f"initial screenshot unavailable: {shot.get('error')}"}
                 episode.pop("start_time")
                 return episode
-            raw = base64.b64decode(shot.pop("png"))
+            raw = base64.b64decode(shot["png"])
             pending_image = Image.open(io.BytesIO(raw)).convert("RGB")
+            png_b64[id(pending_image)] = shot.pop("png")
             shot["sha256"] = hashlib.sha256(raw).hexdigest()
             episode["screenshots"].append({**shot, "bytes": len(raw), "initial": True})
             seen = (shot["width"], shot["height"])
@@ -440,8 +442,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
             reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
-            if TOOLS_MODE:  # full transcript for scripts/v2/build_sft_data.py (images as bare markers)
-                episode["messages"] = [*({**m, "content": [{"type": "image"} if p.get("type") == "image" else p
+            if TOOLS_MODE:  # full transcript for scripts/v2/build_sft_data.py (images as base64 PNG)
+                episode["messages"] = [*({**m, "content": [{"type": "image", "png_b64": png_b64[id(p["image"])]}
+                                                           if p.get("type") == "image" else p
                                                            for p in m["content"]]}
                                          if isinstance(m["content"], list) else m for m in messages),
                                        {"role": "assistant", "content": reply}]
@@ -467,8 +470,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     break
                 raw = None
                 if "png" in screenshot:
-                    raw = base64.b64decode(screenshot.pop("png"))
+                    raw = base64.b64decode(screenshot["png"])
                     screenshot_image = Image.open(io.BytesIO(raw)).convert("RGB")
+                    png_b64[id(screenshot_image)] = screenshot.pop("png")
                     screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
                     screenshot.update(width=screenshot["width"], height=screenshot["height"])
                     episode["screenshots"].append({**screenshot, "bytes": len(raw)})

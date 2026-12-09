@@ -3,9 +3,11 @@
   sft_train.py --init DIR --data SFT.jsonl --out DIR [--rank 16] [--lr 5e-5] [--epochs 1]
 
 DATA: one JSON line per episode, {"messages": [...], "tools": [...]} (scripts/v2/build_sft_data.py).
-Each conversation is rendered with the init checkpoint's own chat template (tools, thinking on), so
-the SFT text is what vLLM renders for the policy. Loss tokens: every assistant turn (<think>...</think>,
-the <tool_call> and the closing <|im_end|>); system, user and tool turns are context only.
+Each conversation is rendered with the init checkpoint's own processor chat template (tools, thinking
+on) and its screenshots ({"type": "image", "png_b64"} parts) go through the same processor, so the SFT
+input is what vLLM renders for the policy, images included. Loss tokens: every assistant turn
+(<think>...</think>, the <tool_call> and the closing <|im_end|>); system, user and tool turns and all
+image tokens are context only.
 OUT gets the merged model + processor files, the same layout as the GRPO exports (box_vllm.sh serves it).
 
 Why not veRL's SFT trainer: its multi-turn dataset reads tools from parquet (heterogeneous JSON
@@ -15,6 +17,8 @@ whole stage in one process on one GPU (0.8B + rank-16 LoRA, batch 1 + accumulati
 from __future__ import annotations
 
 import argparse
+import base64
+import io
 import json
 import random
 import shutil
@@ -41,6 +45,43 @@ def assistant_spans(render, messages: list[dict], tools: list[dict]) -> tuple[st
     return text, spans
 
 
+def encode(processor, row: dict) -> tuple[dict, list[int]]:
+    """One SFT row -> (processor outputs, labels) with labels -100 outside the assistant turns.
+
+    The labels come from the text before image expansion; each <|image_pad|> placeholder then
+    becomes as many -100 labels as the processor expands it into (grid t*h*w / merge_size**2)."""
+    from PIL import Image
+
+    images, messages = [], []
+    for m in row["messages"]:
+        if isinstance(m["content"], list):
+            parts = []
+            for p in m["content"]:
+                if p["type"] == "image":
+                    images.append(Image.open(io.BytesIO(base64.b64decode(p["png_b64"]))).convert("RGB"))
+                    p = {"type": "image", "image": images[-1]}
+                parts.append(p)
+            m = {**m, "content": parts}
+        messages.append(m)
+    tok = processor.tokenizer
+
+    def render(msgs, tools):
+        return processor.apply_chat_template(msgs, tools=tools or None, tokenize=False, enable_thinking=True)
+
+    text, spans = assistant_spans(render, messages, row.get("tools"))
+    enc = tok(text, return_offsets_mapping=True, add_special_tokens=False)
+    pad = tok.convert_tokens_to_ids(processor.image_token)
+    inputs = processor(text=[text], images=images or None, return_tensors="pt")
+    counts = iter((inputs["image_grid_thw"].prod(-1) // processor.image_processor.merge_size ** 2).tolist()
+                  if images else [])
+    labels = []
+    for i, (s, _) in zip(enc["input_ids"], enc["offset_mapping"]):
+        labels += [-100] * next(counts) if i == pad else [i if any(a <= s < b for a, b in spans) else -100]
+    if len(labels) != inputs["input_ids"].shape[1]:
+        raise ValueError("image token expansion mismatch")
+    return inputs, labels
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--init", required=True, help="HF checkpoint dir (e.g. r10 = hf_v2tools-p2_step30)")
@@ -60,26 +101,18 @@ def main() -> None:
 
     torch.manual_seed(args.seed)
     processor = AutoProcessor.from_pretrained(args.init, local_files_only=True)
-    tok = processor.tokenizer
-
-    def render(msgs, tools):
-        return tok.apply_chat_template(msgs, tools=tools or None, tokenize=False, enable_thinking=True)
 
     examples, skipped = [], 0
     for line in Path(args.data).read_text().splitlines():
-        row = json.loads(line)
         try:
-            text, spans = assistant_spans(render, row["messages"], row.get("tools"))
+            inputs, labels = encode(processor, json.loads(line))
         except ValueError:
             skipped += 1
             continue
-        enc = tok(text, return_offsets_mapping=True, add_special_tokens=False)
-        if len(enc["input_ids"]) > args.max_len:
+        if len(labels) > args.max_len:
             skipped += 1
             continue
-        labels = [i if any(a <= s < b for a, b in spans) else -100
-                  for i, (s, _) in zip(enc["input_ids"], enc["offset_mapping"])]
-        examples.append((enc["input_ids"], labels))
+        examples.append((inputs, labels))
     if not examples:
         raise SystemExit(f"no usable episode in {args.data} ({skipped} skipped)")
     print(f"{len(examples)} episodes, {skipped} skipped, "
@@ -100,9 +133,9 @@ def main() -> None:
     step, running = 0, 0.0
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(examples)
-        for k, (ids, labels) in enumerate(examples, 1):
+        for k, (inputs, labels) in enumerate(examples, 1):
             group = min(args.grad_accum, len(examples) - (k - 1) // args.grad_accum * args.grad_accum)
-            out = model(input_ids=torch.tensor([ids]).cuda(), labels=torch.tensor([labels]).cuda())
+            out = model(**{n: v.cuda() for n, v in inputs.items()}, labels=torch.tensor([labels]).cuda())
             (out.loss / group).backward()  # the last, partial accumulation group is averaged over its own size
             running += out.loss.item()
             if k % args.grad_accum == 0 or k == len(examples):

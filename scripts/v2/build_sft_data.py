@@ -5,18 +5,21 @@
 Inputs, any mix of (TINY_EYES_ACTION_FORMAT=tools only):
 - GRPO agent-loop trajectories (runs/<run>/rollouts/episodes/traj_*.jsonl): "text" = the rendered
   ChatML conversation, "reward", "task", "seed";
-- scripts/v2/miniwob_screen.py records: "messages" + "tools", "task", "seed", "result.reward";
+- scripts/v2/miniwob_screen.py records: "messages" + "tools", "task", "seed", "result.reward"; image parts
+  carry their pixels as {"type": "image", "png_b64": ...} (the screenshots the policy got);
 - scripts/v2/webshop_rollouts.py records: "messages" + "tools", "task_id", "reward".
 
 Kept: MiniWoB reward >= 1 on a train-side family with a train seed (< 100000: val/test/dev seeds
 start at 100000/200000/300000), WebShop reward >= --min-webshop on a manifest train goal; never a
-validation/test family of either MiniWoB manifest, never an episode with an image or a reply
-that is not one <think>...</think> followed by exactly one <tool_call>. Duplicates
+validation/test family of either MiniWoB manifest, never an episode with an image whose pixels are
+missing (GRPO trajectories, older screen records) or a reply that is not one <think>...</think>
+followed by exactly one <tool_call>. Duplicates
 (same assistant turns) are dropped; at most --per-family episodes per task, in input order.
 
 Output, one JSON line per episode (read by scripts/v2/sft_train.py):
-  {"messages": [{"role": "system"|"user"|"assistant"|"tool", "content": str}, ...],
+  {"messages": [{"role": "system"|"user"|"assistant"|"tool", "content": str | [part, ...]}, ...],
    "tools": [<OpenAI tool schema>, ...], "task": str, "reward": float, "source": str}
+A content is a list only when it holds images: [{"type": "image", "png_b64": str} | {"type": "text", "text": str}].
 Assistant contents are the raw replies (<think>...</think> + one <tool_call>), the only loss tokens.
 """
 from __future__ import annotations
@@ -69,10 +72,11 @@ def normalize(rec: dict, source: str) -> dict | None:
         messages, tools = parse_chatml(rec["text"])
         task, reward = rec.get("task"), rec.get("reward")
     elif "messages" in rec:
-        if any(isinstance(m["content"], list) and any(p.get("type") != "text" for p in m["content"])
-               for m in rec["messages"]):
+        parts = [p for m in rec["messages"] if isinstance(m["content"], list) for p in m["content"]]
+        if any(p.get("type") != "text" and not (p.get("type") == "image" and p.get("png_b64")) for p in parts):
             return None
         messages = [{"role": m["role"], "content": m["content"] if isinstance(m["content"], str)
+                     or any(p["type"] == "image" for p in m["content"])
                      else "".join(p["text"] for p in m["content"])} for m in rec["messages"]]
         tools = rec.get("tools") or []
         if "task_id" in rec and "task" not in rec:  # webshop_rollouts.py
