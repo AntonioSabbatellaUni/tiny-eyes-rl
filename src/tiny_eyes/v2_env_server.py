@@ -62,9 +62,9 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tiny_eyes.v2_obs import compress_observation
-from tiny_eyes.v2_policy import MINIWOB_VIEWPORT, parse_observation_call
+from tiny_eyes.v2_policy import parse_observation_call, xy_error
 
-VIEWPORT = {"width": MINIWOB_VIEWPORT[0], "height": MINIWOB_VIEWPORT[1]}  # BrowserGym MiniWoB (CSS px)
+VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
 CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
                "--disable-backgrounding-occluded-windows",
                "--disable-features=OverlayScrollbars,ExtendedOverlayScrollbars",
@@ -103,7 +103,7 @@ def is_infra_text(text: str) -> bool:
     return any(marker in text for marker in INFRA_MARKERS)
 
 
-def check_action(action, live_bids: frozenset) -> str:
+def check_action(action, live_bids: frozenset, shot: tuple[int, int] | None = None) -> str:
     """Accept only `name(literal, ...)` from the BID subset whose BIDs are live in the current obs.
 
     Pure string/AST check: nothing is evaluated, so a policy cannot reach page JS, Python or
@@ -125,11 +125,11 @@ def check_action(action, live_bids: frozenset) -> str:
         args.append(arg.value)
     if name in NON_BID_ACTIONS:
         return action.strip()
-    if name == "mouse_click":  # click_xy: two ints inside the viewport (= screenshot pixels)
-        if (len(args) != 2 or not all(type(a) is int for a in args)
-                or not (0 <= args[0] < VIEWPORT["width"] and 0 <= args[1] < VIEWPORT["height"])):
-            raise ActionRejected(f"click_xy needs integers 0 <= x < {VIEWPORT['width']}, "
-                                 f"0 <= y < {VIEWPORT['height']}")
+    if name == "mouse_click":  # click_xy: see v2_policy.xy_error
+        error = xy_error(action, shot) if len(args) == 2 and all(type(a) is int for a in args) \
+            else "click_xy needs two integers"
+        if error:
+            raise ActionRejected(error)
         return action.strip()
     if name not in BID_ACTIONS:
         raise ActionRejected(f"action {name!r} is not available in this environment")
@@ -416,6 +416,7 @@ class Lease:
     obs: dict | None = None
     obs_version: int = 0
     bids: frozenset = frozenset()
+    shot: tuple = (-1, None)  # (obs_version, (w, h)) of the last screenshot: click_xy bounds
     index: object = None  # ObsIndex of the current observation: full texts for the tools
     steps: int = 0
     over: bool = False
@@ -718,7 +719,8 @@ class Pool:
         budget_out = lease.steps >= self.max_steps
         action = req.get("action")
         try:
-            safe = check_action(action, lease.bids)
+            shot = lease.shot[1] if lease.shot[0] == lease.obs_version else None
+            safe = check_action(action, lease.bids, shot)
             webshop = bool(lease.task_id and lease.task_id.startswith("webshop/"))
             if webshop and safe.startswith("mouse_click"):
                 raise ActionRejected("click_xy is not available in WebShop (text only)")
@@ -774,6 +776,7 @@ class Pool:
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
         self._count("screenshots")
+        lease.shot = (lease.obs_version, (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")))
         return 200, "image/png", png, {"X-Obs-Version": str(lease.obs_version)}
 
 

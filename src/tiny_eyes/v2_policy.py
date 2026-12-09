@@ -54,10 +54,12 @@ TOOLS = [
           "when no BID works, e.g. a canvas or an unlabeled icon.",
           x={"type": "integer"}, y={"type": "integer"}),
 ]
-# click_xy runs BrowserGym's mouse_click(x, y) in screenshot pixels; the executor sets
-# page._bgym_scale_factor = screenshot width / innerWidth so BrowserGym maps them to CSS px
-# (pool: device_scale_factor 1, factor 1; the demo's BrowserGym screenshot may differ).
-MINIWOB_VIEWPORT = (332, 214)  # pool viewport (CSS px) = its screenshot size
+# click_xy -> BrowserGym mouse_click(x, y) in pixels of the model's latest screenshot. One rule on
+# every path: valid only while that screenshot shows the current page state (`shot` = its
+# (width, height); None after reset or any page-changing action), and inside it. The executor
+# sets page._bgym_scale_factor = screenshot width / innerWidth at capture (set_click_scale), so
+# BrowserGym maps the pixels to CSS px.
+XY_SHOT_FIRST = "call get_screenshot() first; click_xy uses its pixels"
 # observation-only tools (see parse_observation_call); offset and limit are optional
 OBSERVATION_TOOLS = [
     {"type": "function", "function": {"name": "read_element", "description": (
@@ -86,7 +88,7 @@ def tools_wording(text: str) -> str:
 
 
 if TOOLS_MODE:
-    PROMPT_VERSION += "-tools"
+    PROMPT_VERSION += "-tools-xy"  # -xy: click_xy offered with screenshots
     SYSTEM = tools_wording(SYSTEM)
 
 _TOOL_CALL = re.compile(r"<tool_call>\s*<function=([\w-]+)>(.*?)</function>\s*</tool_call>", re.S)
@@ -181,15 +183,20 @@ def parse_observation_call(action: str) -> dict | None:
     return {"tool": "find_text", "query": query_single or query_double}
 
 
-def _xy_outside(match, viewport: tuple[int, int]) -> str | None:
-    x, y = int(match.group(1)), int(match.group(2))
-    if 0 <= x < viewport[0] and 0 <= y < viewport[1]:
+def xy_error(action: str, shot: tuple[int, int] | None) -> str | None:
+    """Why a mouse_click action may not run now, or None (not a click_xy, or valid)."""
+    match = _XY.fullmatch(action.strip())
+    if not match:
         return None
-    return (f"click_xy({x}, {y}) is outside the screenshot; use 0 <= x < {viewport[0]} "
-            f"and 0 <= y < {viewport[1]}")
+    if shot is None:
+        return XY_SHOT_FIRST
+    x, y = int(match.group(1)), int(match.group(2))
+    if 0 <= x < shot[0] and 0 <= y < shot[1]:
+        return None
+    return f"click_xy({x}, {y}) is outside the screenshot; use 0 <= x < {shot[0]} and 0 <= y < {shot[1]}"
 
 
-def parse_reply(reply: str, tree: str, viewport: tuple[int, int] = MINIWOB_VIEWPORT) -> str | None:
+def parse_reply(reply: str, tree: str, shot: tuple[int, int] | None = None) -> str | None:
     """Return a single permitted call, or None for prose/multiaction/stale/unknown IDs.
 
     `tree` is everything the model may name a BID from: the current observation plus the output
@@ -198,9 +205,8 @@ def parse_reply(reply: str, tree: str, viewport: tuple[int, int] = MINIWOB_VIEWP
     candidate = reply.strip()
     if candidate in {"get_screenshot()", "done()"}:
         return candidate
-    xy = _XY.fullmatch(candidate) if TOOLS_MODE else None  # click_xy is a tools-mode-only tool
-    if xy:
-        return None if _xy_outside(xy, viewport) else candidate
+    if TOOLS_MODE and _XY.fullmatch(candidate):  # click_xy is a tools-mode-only tool
+        return None if xy_error(candidate, shot) else candidate
     observation = parse_observation_call(candidate)
     if observation is not None:
         if observation["tool"] == "find_text":
@@ -231,16 +237,15 @@ SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose
 
 
 def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS,
-                  viewport: tuple[int, int] = MINIWOB_VIEWPORT) -> str:
+                  shot: tuple[int, int] | None = None) -> str:
     """A short reason why parse_reply rejected `reply`, so the model can fix its next call.
 
     Training only: the frozen eval harnesses keep the generic error so scores stay comparable."""
     candidate = reply.strip()
     if not candidate:
         return "empty reply: write exactly one call"
-    xy = _XY.fullmatch(candidate)
-    if xy and _xy_outside(xy, viewport):
-        return _xy_outside(xy, viewport)
+    if xy_error(candidate, shot):
+        return xy_error(candidate, shot)
     observation = parse_observation_call(candidate)
     match = _FILL.fullmatch(candidate) or _ACTION.fullmatch(candidate)
     bid = (observation or {}).get("bid") or (next((g for g in match.groups() if g), None) if match else None)
@@ -251,13 +256,13 @@ def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS,
     return f"BID '{bid}' is not in the current tree; {label}: [{', '.join(bids[:12])}]"
 
 
-def tool_reject_reason(reply: str, tree: str, viewport: tuple[int, int] = MINIWOB_VIEWPORT) -> str:
+def tool_reject_reason(reply: str, tree: str, shot: tuple[int, int] | None = None) -> str:
     """Tools mode: reject_reason of the reply as the training loop computes it."""
     action = tool_call_to_action(reply.strip()) or ("<invalid tool call>" if reply.strip() else "")
-    return reject_reason(action, tree, TOOL_FORMS, viewport)
+    return reject_reason(action, tree, TOOL_FORMS, shot)
 
 
-def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
+def select_action(reply: str, tree: str, shot: tuple[int, int] | None = None) -> tuple[str | None, list[str]]:
     """Pick the first permitted call on its own line; report every other non-empty line as dropped.
 
     Single-line multiaction (``click('12'); click('13')``) is still rejected by parse_reply.
@@ -266,7 +271,7 @@ def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
     """
     if TOOLS_MODE:
         action = tool_call_to_action(reply)
-        action = parse_reply(action, tree) if action else None
+        action = parse_reply(action, tree, shot) if action else None
         return action, [] if action else [line.strip() for line in reply.splitlines() if line.strip()]
     lines = [line.strip() for line in reply.splitlines() if line.strip()]
     for index, line in enumerate(lines):

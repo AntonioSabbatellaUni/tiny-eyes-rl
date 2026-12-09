@@ -83,21 +83,15 @@ class BrowserSession:
                            error=self._obs["last_action_error"], index=out.index)
 
     def step(self, action: str) -> Observation:
-        if action.startswith("mouse_click"):  # click_xy: screenshot px -> CSS px
-            from tiny_eyes.v2_env_server import set_click_scale
-            set_click_scale(self.env.page, self.viewport[0])
         self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)
         return self.observe()
-
-    @property
-    def viewport(self) -> tuple[int, int]:
-        """click_xy bounds: the screenshot's pixel size (BrowserGym scale factor 1 = CSS px)."""
-        height, width = self._obs["screenshot"].shape[:2]
-        return width, height
 
     def screenshot_png(self) -> bytes:
         from PIL import Image
 
+        from tiny_eyes.v2_env_server import set_click_scale
+
+        set_click_scale(self.env.page, self._obs["screenshot"].shape[1])  # click_xy: image px -> CSS px
         buf = io.BytesIO()
         Image.fromarray(self._obs["screenshot"]).save(buf, format="PNG")
         return buf.getvalue()
