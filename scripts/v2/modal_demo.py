@@ -219,7 +219,7 @@ elif MODE == "vllm":
                   secrets=[*secrets, hf_secret],
                   scaledown_window=SCALEDOWN, max_containers=1, timeout=3600)
     @modal.concurrent(max_inputs=64)
-    @modal.web_server(8100, startup_timeout=600)
+    @modal.web_server(8100, startup_timeout=1500)  # a 35B teacher downloads and loads slowly
     def vllm():
         from huggingface_hub import snapshot_download
 

@@ -460,6 +460,24 @@ The builder keeps MiniWoB reward >= 1 and WebShop reward 1.0 (`--min-webshop`), 
 (both MiniWoB manifests), non-train WebShop goals, val/test/dev seeds and episodes with images, dedupes, and caps
 each task at `--per-family` (10).
 
+**Teacher on Modal, envs on the Mac (no Vast box; done 2026-12-09).**
+- Teacher: Qwen/Qwen3.5-35B-A3B-FP8 needs an A100-80GB. On an L40S (48 GB) only 0.4 GB is left for the KV cache, below one 16k request.
+  `modal app stop` disables the app, so the next run needs a new `deploy`.
+- MiniWoB: the env pool runs locally from a clone of miniwob-plusplus at the commit `scripts/vast/setup.sh` pins
+  (16 GB Mac: 4 workers x 4 contexts).
+- The prompt carries the local `file://` URL. Before training, rewrite it to the box path
+  `file:///opt/miniwob-plusplus/miniwob/html/miniwob/`.
+
+```bash
+MODE=vllm GPU=A100-80GB APP_NAME=tiny-eyes-teacher PILOT_INIT_MODEL=Qwen/Qwen3.5-35B-A3B-FP8 SCALEDOWN=300 \
+  modal deploy scripts/v2/modal_demo.py
+TEACHER_URL=$(MODE=vllm APP_NAME=tiny-eyes-teacher python scripts/v2/modal_demo.py)
+MINIWOB_URL=file://$HOME/.cache/tiny-eyes/miniwob-plusplus/miniwob/html/miniwob/ TINY_EYES_POOL_TOKEN=... \
+  python -m tiny_eyes.v2_env_server --port 19201 --workers 4 --contexts-per-worker 4
+# then miniwob_screen.py as above, with TINY_EYES_MODEL_TOKEN and TINY_EYES_V2_ENV_TOKEN set
+modal app stop -y tiny-eyes-teacher
+```
+
 ## 13. SFT stage (optional, before GRPO)
 
 LoRA (rank 16, alpha 32, lr 5e-5, 1 epoch, batch 1 x 8 accumulation) on the SFT set built by
