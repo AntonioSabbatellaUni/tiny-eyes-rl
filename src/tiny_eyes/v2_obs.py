@@ -303,8 +303,12 @@ class Compressed:
 def som_png(png: bytes, props: dict | None, bids) -> bytes:
     """Set-of-marks: draw the shown BIDs (BrowserGym's overlay_som) on a screenshot PNG.
 
-    Marks only elements in `bids` (the BIDs in the tree the model sees) that BrowserGym flags for
-    set-of-marks (visible, interactive) and have a bbox. TINY_EYES_V2_SCREENSHOT_SOM=0 disables it.
+    Marks elements in `bids` (the BIDs in the tree the model sees) that are visible
+    (visibility >= 0.5) and clickable or flagged set_of_marks (MiniWoB's CSS icons are clickable
+    but not flagged). Bboxes are in BrowserGym's space (CSS px x devicePixelRatio x
+    _bgym_scale_factor: 2x the MiniWoB screenshot), so they are mapped to image pixels by
+    image width / widest bbox right edge (the root element spans the page); boxes outside the
+    image are skipped. TINY_EYES_V2_SCREENSHOT_SOM=0 disables it.
     """
     if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") == "0" or not props:
         return png
@@ -314,13 +318,23 @@ def som_png(png: bytes, props: dict | None, bids) -> bytes:
     from browsergym.utils.obs import overlay_som
     from PIL import Image
 
-    marks = {str(b): p for b, p in props.items()
-             if str(b) in bids and p.get("set_of_marks") and p.get("bbox")}
+    image = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
+    height, width = image.shape[:2]
+    right = max((p["bbox"][0] + p["bbox"][2] for p in props.values() if p.get("bbox")), default=0)
+    scale = width / right if right else 1.0
+    marks = {}
+    for b, p in props.items():
+        if (str(b) in bids and p.get("bbox") and (p.get("visibility") or 0) >= 0.5
+                and (p.get("clickable") or p.get("set_of_marks"))):
+            x, y, w, h = (v * scale for v in p["bbox"])
+            if x >= 0 and y >= 0 and x + w <= width and y + h <= height:
+                marks[str(b)] = {"set_of_marks": True, "bbox": [x, y, w, h]}
     if not marks:
         return png
     image = np.asarray(Image.open(io.BytesIO(png)).convert("RGB"))
     buf = io.BytesIO()
-    Image.fromarray(overlay_som(image, marks)).save(buf, format="PNG")
+    marked = overlay_som(image, marks, fontsize=9, linewidth=1, tag_margin=1)  # small: icons stay visible
+    Image.fromarray(marked).save(buf, format="PNG")
     return buf.getvalue()
 
 

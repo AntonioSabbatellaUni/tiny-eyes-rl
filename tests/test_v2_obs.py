@@ -249,14 +249,19 @@ def test_som_png_marks_only_shown_bids(monkeypatch):
     buf = io.BytesIO()
     Image.new("RGB", (100, 60), "white").save(buf, format="PNG")
     png = buf.getvalue()
-    props = {"59": {"set_of_marks": True, "bbox": [10, 10, 30, 30]},
-             "60": {"set_of_marks": True, "bbox": [50, 10, 30, 30]}}
+    # bboxes in BrowserGym space, 2x the image (MiniWoB: DPR 2 vs the 1.5-zoom screenshot)
+    props = {"0": {"visibility": 1.0, "bbox": [0, 0, 200, 120], "clickable": False},
+             "59": {"visibility": 1.0, "bbox": [20, 20, 60, 60], "clickable": True,
+                    "set_of_marks": False},  # CSS icon: clickable, not flagged
+             "60": {"visibility": 1.0, "bbox": [100, 20, 60, 60], "set_of_marks": True},  # not shown
+             "61": {"visibility": 0.0, "bbox": [20, 20, 60, 60], "clickable": True},  # hidden
+             "62": {"visibility": 1.0, "bbox": [20, 200, 60, 60], "clickable": True}}  # offscreen
     calls = []
     real = __import__("browsergym.utils.obs", fromlist=["overlay_som"]).overlay_som
     monkeypatch.setattr("browsergym.utils.obs.overlay_som",
-                        lambda img, marks: calls.append(set(marks)) or real(img, marks))
+                        lambda img, marks, **kw: calls.append(marks) or real(img, marks, **kw))
     monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
-    marked = v2_obs.som_png(png, props, frozenset({"59"}))
-    assert calls == [{"59"}] and marked != png
+    marked = v2_obs.som_png(png, props, frozenset({"0", "59", "61", "62"}))
+    assert calls == [{"59": {"set_of_marks": True, "bbox": [10, 10, 30, 30]}}] and marked != png
     monkeypatch.setenv("TINY_EYES_V2_SCREENSHOT_SOM", "0")
     assert v2_obs.som_png(png, props, frozenset({"59"})) == png and len(calls) == 1
