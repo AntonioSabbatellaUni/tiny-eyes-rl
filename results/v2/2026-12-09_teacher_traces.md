@@ -68,3 +68,45 @@ with the same seeds and settings.
     text-only.
   - Using them needs image support in the builder and in `sft_train.py`.
 - The teacher never called `click_xy`.
+
+## v3: screenshots as in RL (2026-12-10)
+
+**Setup**
+- Collected with screenshot policy `initial+on_demand`: the RL policy always gets a first screenshot.
+- Set-of-marks labels are on the screenshots and the PNGs are kept (#78).
+- History `full`, seeds 3000+.
+- Env pool with 32 slots on the Mac.
+- Screen: 2 seeds x 4 samples. Collection: enough episodes for about 15 successes per family, at most 64.
+
+| family | r10 screen p | teacher screen | teacher collection | in SFT set |
+|---|---|---|---|---|
+| use-autocomplete | 1/10 frozen eval | 4/8 | 15/30 | 15 |
+| click-menu | 2/10 frozen eval | 4/8 | 6/30 | 10 |
+| book-flight | 0.00 | 6/8 | 5/16 | 11 |
+| book-flight-nodelay | 0.00 | 3/8 | 20/42 | 15 |
+| copy-paste | 0.00 | 1/8 | 7/64 | 8 |
+| social-media-some | 0.00 | 1/8 | 27/64 | 15 |
+| copy-paste-2 | 0.07 | 1/8 | 15/64 | 15 |
+| daily-calendar | 0.06 | 2/8 | 7/64 | 9 |
+| form-sequence-3 | 0.12 | 8/8 | 10/10 | 15 |
+| tic-tac-toe | 0.12 | 1/8 | 22/64 | 15 |
+| stock-market | 0.33 | 3/8 | 2/42 | 5 |
+| click-collapsible-2 | 0.38 | 8/8 | 10/10 | 15 |
+| guess-number | 0.38 | 8/8 | 10/10 | 15 |
+| social-media | 0.38 | 1/8 | 13/64 | 14 |
+| multi-layouts | 0.50 | 5/8 | 22/22 | 15 |
+
+- 0 everywhere: enter-date, enter-time, grid-coordinate, hot-cold, number-checkboxes, terminal, text-editor,
+  form-sequence-2.
+
+**SFT set** `teacher_sft_v3.jsonl`
+- 192 episodes, 15 families, 953 assistant turns, 140,809 loss tokens.
+- 1 to 2 images per episode.
+- With the real processor, all 192 encode. Length: p50 3351, p90 8055, max 11591 tokens.
+- 16 episodes are over the default `--max-len` 8192: raise it to 12288 or they are skipped.
+
+**Compared with v2**
+- With the first screenshot labelled, social-media-some goes from 6/28 to 27/64.
+- book-flight goes from 0 to 6/8 on the screen.
+
+**Cost:** about $1.5 of Modal A100 (about 40 min).
