@@ -300,6 +300,68 @@ class Compressed:
         return frozenset(_BID_IN_TEXT.findall(self.text))
 
 
+_SOM_RECTS_JS = """([attr, bids]) => [innerWidth, innerHeight, bids.flatMap(b => {
+    const e = document.querySelector(`[${attr}="${CSS.escape(b)}"]`);
+    if (!e) return [];
+    const r = e.getBoundingClientRect();
+    return [[b, r.x, r.y, r.width, r.height]];
+})]"""
+
+
+def som_boxes(rects, image_size: tuple[int, int], viewport: tuple[float, float]) -> dict:
+    """Pure mapping: viewport CSS rects [(bid, x, y, w, h)] -> {bid: {"bbox"}} in image pixels.
+
+    factor = image size / window.innerWidth|innerHeight (BrowserGym's screenshot scale); rects not
+    fully inside the viewport are skipped.
+    """
+    (img_w, img_h), (vw, vh) = image_size, viewport
+    sx, sy = img_w / vw, img_h / vh
+    return {str(b): {"set_of_marks": True, "bbox": [x * sx, y * sy, w * sx, h * sy]}
+            for b, x, y, w, h in rects
+            if w > 0 and h > 0 and x >= 0 and y >= 0 and x + w <= vw and y + h <= vh}
+
+
+def som_png(image, page, props: dict | None, bids) -> bytes:
+    """Set-of-marks PNG: the screenshot (RGB array or PIL image) with the shown BIDs drawn on it.
+
+    Marks BIDs in `bids` (the tree the model sees) that props mark clickable or set_of_marks
+    (MiniWoB's CSS icons are clickable but not flagged); geometry is read fresh from `page` (sync
+    Playwright) now, as viewport CSS rects of the BrowserGym `bid` attribute, then mapped by
+    som_boxes. TINY_EYES_V2_SCREENSHOT_SOM=0 returns the plain PNG.
+    """
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    image = np.asarray(image.convert("RGB") if isinstance(image, Image.Image) else image)
+    wanted = sorted(str(b) for b, p in (props or {}).items()
+                    if str(b) in bids and (p.get("clickable") or p.get("set_of_marks")))
+    if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") != "0" and wanted:
+        from browsergym.core.constants import BROWSERGYM_ID_ATTRIBUTE
+        from PIL import ImageDraw, ImageFont
+
+        try:  # best effort: a page navigating or closing after capture keeps the plain screenshot
+            vw, vh, rects = page.evaluate(_SOM_RECTS_JS, [BROWSERGYM_ID_ATTRIBUTE, wanted])
+        except Exception:  # noqa: BLE001
+            vw, vh, rects = 1, 1, []
+        marks = som_boxes(rects, (image.shape[1], image.shape[0]), (vw, vh))
+        out = Image.fromarray(image)
+        draw, font = ImageDraw.Draw(out), ImageFont.load_default(size=9)
+        for bid, mark in marks.items():  # 1 px outline, label outside the box: pixels stay visible
+            x, y, w, h = mark["bbox"]
+            draw.rectangle((x - 1, y - 1, x + w, y + h), outline=(255, 0, 0))
+            _, top, tw, th = draw.textbbox((0, 0), bid, font=font)
+            ly = y - 2 - th if y - 2 - th >= 0 else min(y + h + 2, out.height - th)  # above, else below
+            lx = min(x, out.width - tw - 2)
+            draw.rectangle((lx, ly + top - 1, lx + tw + 1, ly + th), fill=(0, 0, 0))
+            draw.text((lx + 1, ly), bid, font=font, fill=(255, 255, 255))
+        image = out
+    buf = io.BytesIO()
+    (image if isinstance(image, Image.Image) else Image.fromarray(image)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def compress_observation(tree: str, props: dict | None = None, focused: str | None = None, *,
                          budget: int | None = None,
                          count_tokens: Callable[[str], int] | None = None,

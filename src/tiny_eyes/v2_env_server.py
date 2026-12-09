@@ -46,6 +46,7 @@ import argparse
 import collections
 import ast
 import hmac
+import io
 import json
 import os
 import queue
@@ -61,7 +62,7 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from tiny_eyes.v2_obs import compress_observation
+from tiny_eyes.v2_obs import compress_observation, som_png
 from tiny_eyes.v2_policy import parse_observation_call
 
 VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
@@ -379,11 +380,17 @@ class BrowserWorker:
         reward, done, _msg, _info = s["task"].validate(s["page"], [])
         return float(reward), bool(done)
 
-    def screenshot_slot(self, k: int) -> bytes:
+    def screenshot_slot(self, k: int, props: dict | None = None, shown=frozenset()) -> bytes:
+        """PNG of the page with set-of-marks; pixels and mark geometry are read in this one call."""
         s = self._slot(k)
         if s.get("kind") == "webshop":
             raise ValueError("WebShop does not provide screenshots")
-        return s["page"].screenshot(type="png")
+        png = s["page"].screenshot(type="png")
+        if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") == "0":
+            return png
+        from PIL import Image
+
+        return som_png(Image.open(io.BytesIO(png)), s["page"], props, shown)
 
     def release_slot(self, k: int):
         self._close_slot(k)
@@ -404,6 +411,7 @@ class Lease:
     obs_version: int = 0
     bids: frozenset = frozenset()
     index: object = None  # ObsIndex of the current observation: full texts for the tools
+    shown: frozenset = frozenset()  # BIDs in the tree the client saw (set-of-marks filter)
     steps: int = 0
     over: bool = False
     broken: bool = False
@@ -633,7 +641,7 @@ class Pool:
     def _public(self, lease: Lease, obs: dict) -> dict:
         """The client's view: the standard tree compressed to the budget; the index stays here."""
         out = compress_observation(obs["axtree"], obs.get("props"), obs.get("focused_bid"))
-        lease.index = out.index
+        lease.index, lease.shown = out.index, out.kept_bids
         public = {k: v for k, v in obs.items() if k not in ("props", "axtree", "bids")}
         public["axtree"] = out.text
         public["bids"] = sorted(out.kept_bids)
@@ -754,7 +762,8 @@ class Pool:
         obs_version = req.get("obs_version")
         self._live(lease, obs_version, need_episode=False)
         try:
-            png = lease.worker.call(lease.worker.screenshot_slot, lease.slot)
+            png = lease.worker.call(lease.worker.screenshot_slot, lease.slot,
+                                    (lease.obs or {}).get("props"), lease.shown)
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
         self._count("screenshots")
