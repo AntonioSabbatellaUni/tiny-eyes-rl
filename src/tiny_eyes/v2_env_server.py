@@ -63,7 +63,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from tiny_eyes.v2_obs import compress_observation, som_png
-from tiny_eyes.v2_policy import parse_observation_call
+from tiny_eyes.v2_policy import parse_observation_call, xy_error
 
 VIEWPORT = {"width": 332, "height": 214}  # BrowserGym MiniWoB viewport (CSS px)
 CHROME_ARGS = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding",
@@ -104,7 +104,7 @@ def is_infra_text(text: str) -> bool:
     return any(marker in text for marker in INFRA_MARKERS)
 
 
-def check_action(action, live_bids: frozenset) -> str:
+def check_action(action, live_bids: frozenset, shot: tuple[int, int] | None = None) -> str:
     """Accept only `name(literal, ...)` from the BID subset whose BIDs are live in the current obs.
 
     Pure string/AST check: nothing is evaluated, so a policy cannot reach page JS, Python or
@@ -126,11 +126,24 @@ def check_action(action, live_bids: frozenset) -> str:
         args.append(arg.value)
     if name in NON_BID_ACTIONS:
         return action.strip()
+    if name == "mouse_click":  # click_xy: see v2_policy.xy_error; validate the parsed ints, run a canonical call
+        if len(args) != 2 or not all(type(a) is int for a in args):
+            raise ActionRejected("click_xy needs two integers")
+        canonical = f"mouse_click({args[0]}, {args[1]})"
+        error = xy_error(canonical, shot)
+        if error:
+            raise ActionRejected(error)
+        return canonical
     if name not in BID_ACTIONS:
         raise ActionRejected(f"action {name!r} is not available in this environment")
     if not args or str(args[0]) not in live_bids:
         raise ActionRejected("unknown or stale BID; use a BID from the latest observation")
     return action.strip()
+
+
+def set_click_scale(page, image_width: int) -> None:
+    """click_xy coordinates are screenshot pixels: BrowserGym's map_coordinates divides by this."""
+    page._bgym_scale_factor = image_width / page.evaluate("window.innerWidth")
 
 
 def bids_of(axtree_text: str) -> list[str]:
@@ -142,7 +155,7 @@ def _to_code(action: str) -> str:
 
     global _ACTION_SET
     if _ACTION_SET is None:
-        _ACTION_SET = HighLevelActionSet(subsets=["bid"], strict=False, multiaction=False)
+        _ACTION_SET = HighLevelActionSet(subsets=["bid", "coord"], strict=False, multiaction=False)
     try:
         return _ACTION_SET.to_python_code(action)
     except Exception as e:
@@ -386,6 +399,7 @@ class BrowserWorker:
         if s.get("kind") == "webshop":
             raise ValueError("WebShop does not provide screenshots")
         png = s["page"].screenshot(type="png")
+        set_click_scale(s["page"], int.from_bytes(png[16:20], "big"))  # PNG IHDR width
         if os.environ.get("TINY_EYES_V2_SCREENSHOT_SOM", "1") == "0":
             return png
         from PIL import Image
@@ -410,6 +424,7 @@ class Lease:
     obs: dict | None = None
     obs_version: int = 0
     bids: frozenset = frozenset()
+    shot: tuple = (-1, None)  # (obs_version, (w, h)) of the last screenshot: click_xy bounds
     index: object = None  # ObsIndex of the current observation: full texts for the tools
     shown: frozenset = frozenset()  # BIDs in the tree the client saw (set-of-marks filter)
     steps: int = 0
@@ -713,8 +728,12 @@ class Pool:
         budget_out = lease.steps >= self.max_steps
         action = req.get("action")
         try:
-            safe = check_action(action, lease.bids)
-            code = safe if lease.task_id and lease.task_id.startswith("webshop/") else _to_code(safe)
+            shot = lease.shot[1] if lease.shot[0] == lease.obs_version else None
+            safe = check_action(action, lease.bids, shot)
+            webshop = bool(lease.task_id and lease.task_id.startswith("webshop/"))
+            if webshop and safe.startswith("mouse_click"):
+                raise ActionRejected("click_xy is not available in WebShop (text only)")
+            code = safe if webshop else _to_code(safe)
         except ActionRejected as e:
             # Never reached the browser: obs and obs_version stay as they were, reward is 0.
             self._count("action_error")
@@ -767,6 +786,7 @@ class Pool:
         except Exception as e:  # noqa: BLE001
             return self._infra(lease, e)
         self._count("screenshots")
+        lease.shot = (lease.obs_version, (int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")))
         return 200, "image/png", png, {"X-Obs-Version": str(lease.obs_version)}
 
 

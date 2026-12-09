@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 
+
 import tiny_eyes.v2_policy as policy
 from tiny_eyes.v2_policy import parse_reply, tool_call_to_action
 
@@ -60,7 +61,7 @@ def test_tools_mode_prompt_select_action_and_budget():
     env = {**os.environ, "TINY_EYES_ACTION_FORMAT": "tools"}
     env["PILOT_ACTION_TOKENS"] = "48"  # pilot.env value: tools mode still gets its 128 floor
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
-    assert out.stdout.strip() == "browsergym-bid-v4-tools 128 False True " + repr(("fill('13', \"'\")", []))
+    assert out.stdout.strip() == "browsergym-bid-v4-tools-xy 128 False True " + repr(("fill('13', \"'\")", []))
 
 
 _CLIENT_CHECK = """
@@ -163,9 +164,37 @@ def test_tools_mode_contract_tool_lists_and_prompts():
         "webshop none ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         "webshop on_demand ['click', 'fill', 'done', 'read_element', 'find_text'] False True",
         f"miniwob none [{acts}'read_element', 'find_text'] False True",
-        f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot'] False True"]
+        f"miniwob on_demand [{acts}'read_element', 'find_text', 'get_screenshot', 'click_xy'] False True"]
 
 
 def test_converter_rejects_unicode_digits_and_unsafe_bids():
     assert tool_call_to_action(call("read_element", bid="12", offset="²")) is None
     assert tool_call_to_action(call("click", bid="1'); click('2")) is None
+
+
+
+def test_click_xy_needs_a_screenshot_and_uses_its_size(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from browsergym.core.action.base import execute_python_code
+
+    from tiny_eyes import v2_env_server as S
+
+    monkeypatch.setattr(policy, "TOOLS_MODE", True)
+    action = tool_call_to_action(call("click_xy", x="400", y="30"))
+    assert action == "mouse_click(400, 30)"
+    assert parse_reply(action, TREE) is None  # no screenshot of this page yet
+    assert policy.reject_reason(action, TREE) == policy.XY_SHOT_FIRST
+    # a 498x321 screenshot (BrowserGym at DPR 2 of a 332x214 viewport): x=400 is inside it
+    assert parse_reply(action, TREE, (498, 321)) == action
+    assert parse_reply("mouse_click(498, 30)", TREE, (498, 321)) is None
+    assert "outside the screenshot" in policy.reject_reason("mouse_click(498, 30)", TREE, shot=(498, 321))
+    assert tool_call_to_action(call("click_xy", x="1.5", y="2")) is None  # ints only
+    # the worker sets the scale at capture: image px -> CSS px through BrowserGym's mouse_click
+    page = MagicMock()
+    page.evaluate.return_value = 332  # innerWidth
+    S.set_click_scale(page, 498)
+    execute_python_code(S._to_code(S.check_action(action, frozenset(), (498, 321))), page,
+                        send_message_to_user=None, report_infeasible_instructions=None)
+    x, y = page.mouse.click.call_args.args
+    assert (round(x, 3), y) == (266.667, 20.0)

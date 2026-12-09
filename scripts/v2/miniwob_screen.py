@@ -87,6 +87,7 @@ class _RemoteWorker:
         self.url, self.token = url, token
         self.env: RemoteEnv | None = None
         self.screenshots = 0
+        self.shot = None  # (w, h) of the screenshot of the current page: click_xy bounds
         self.pending: deque[str] = deque()
         self.stdin = self
         self.stdout = self
@@ -137,6 +138,7 @@ class _RemoteWorker:
             if "task" in req:
                 self._end_episode()
                 self.screenshots = 0
+                self.shot = None
                 self.transport_failed = False
                 self.env = RemoteEnv(self.url, token=self.token)
                 asyncio.run(self.env.open())
@@ -149,12 +151,14 @@ class _RemoteWorker:
                 else:
                     self.screenshots += 1
                     msgs = asyncio.run(self.env.request({"kind": "screenshot"}))
+                    self.shot = (msgs[0]["width"], msgs[0]["height"]) if "png" in msgs[0] else self.shot
             elif req.get("kind") == "action" and req["action"] != "done()" and \
                     parse_observation_call(req["action"]) is None and \
-                    parse_reply(req["action"], self.env.obs.get("axtree", "")) != req["action"]:
+                    parse_reply(req["action"], self.env.obs.get("axtree", ""), self.shot) != req["action"]:
                 msgs = [{"type": "action_error", "error": "unsafe_or_invalid"}, self._observation()]
             else:
                 msgs = asyncio.run(self.env.request(req))
+                self.shot = self.shot if parse_observation_call(req.get("action", "")) else None
         except Exception as e:  # noqa: BLE001 - an infra failure ends the episode, as locally
             self.transport_failed = isinstance(e, (_TransportError, EnvInfraError))
             msgs = [{"type": "result", "error": f"{type(e).__name__}: {e}"}]
@@ -182,13 +186,16 @@ def _browser_worker() -> None:
     import gymnasium as gym
     from browsergym.core.action.highlevel import HighLevelActionSet
 
-    actions = HighLevelActionSet(subsets=["bid"], strict=True, multiaction=False)
+    from tiny_eyes.v2_env_server import set_click_scale
+
+    actions = HighLevelActionSet(subsets=["bid", "coord"], strict=True, multiaction=False)
     for line in sys.stdin:
         req = json.loads(line)
         env = gym.make(req["task"], action_mapping=actions.to_python_code)
         try:
             obs, _ = env.reset(seed=int(req["seed"]))
             screenshots = 0
+            shot = None  # (w, h) of the screenshot of the current page: click_xy bounds
             steps = 0
             terminal = False
             reward = 0.0
@@ -210,6 +217,8 @@ def _browser_worker() -> None:
                                   obs.get("extra_element_properties"),
                                   frozenset(_BID_IN_TEXT.findall(tree)))
                     screenshots += 1
+                    shot = (int(obs["screenshot"].shape[1]), int(obs["screenshot"].shape[0]))
+                    set_click_scale(env.unwrapped.page, shot[0])
                     print(json.dumps({"type": "screenshot", "png": base64.b64encode(png).decode(),
                                       "width": int(obs["screenshot"].shape[1]),
                                       "height": int(obs["screenshot"].shape[0])}), flush=True)
@@ -245,7 +254,7 @@ def _browser_worker() -> None:
                     print(json.dumps({"type": "tool_result", "tool": call["tool"], "text": text}),
                           flush=True)
                     continue
-                if parse_reply(action, tree) != action:
+                if parse_reply(action, tree, shot) != action:
                     print(json.dumps({"type": "action_error", "error": "unsafe_or_invalid"}),
                           flush=True)
                     print(json.dumps({"type": "observation", "goal": obs["goal"],
@@ -253,6 +262,7 @@ def _browser_worker() -> None:
                                       "step": steps, "terminal": terminal}), flush=True)
                     continue
                 obs, reward, terminated, truncated, _ = env.step(action)
+                shot = None
                 steps += 1
                 terminal = bool(terminated or truncated)
                 if terminal:
@@ -385,6 +395,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             return episode
         episode["screenshot_policy"] = screenshot_policy
         pending_image = None  # the automatic screenshot, if the policy takes one
+        seen = None  # (w, h) of the screenshot the model saw of the current page: click_xy bounds
         if screenshot_policy == "initial+on_demand":
             worker.stdin.write(json.dumps({"kind": "screenshot"}) + "\n")
             worker.stdin.flush()
@@ -400,6 +411,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
             pending_image = Image.open(io.BytesIO(raw)).convert("RGB")
             shot["sha256"] = hashlib.sha256(raw).hexdigest()
             episode["screenshots"].append({**shot, "bytes": len(raw), "initial": True})
+            seen = (shot["width"], shot["height"])
         history: list[dict] = []
         last_error = None
         tool_context: list[str] = []  # read_element/find_text output since the observation
@@ -436,7 +448,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 episode["tools"] = tools
             thinking, action_reply = split_thinking(reply, enable_thinking)
             parsed_action, dropped = select_action(
-                action_reply, "\n".join([obs["tree"], *tool_context]))
+                action_reply, "\n".join([obs["tree"], *tool_context]), seen)
             action = parsed_action if parsed_action is not None else action_reply.strip()
             item = {"reply": reply, "thinking": thinking, "action": action,
                     "generated_tokens": ntokens,
@@ -460,6 +472,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     screenshot["sha256"] = hashlib.sha256(raw).hexdigest()
                     screenshot.update(width=screenshot["width"], height=screenshot["height"])
                     episode["screenshots"].append({**screenshot, "bytes": len(raw)})
+                    seen = (screenshot["width"], screenshot["height"])
                 obs = json.loads(worker.stdout.readline())
                 tool_context = []
                 if TOOLS_MODE:  # keep the raw <tool_call>; the image comes with the next observation
@@ -501,7 +514,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 worker.stdin.flush()
                 episode["result"] = json.loads(worker.stdout.readline())
                 break
-            item["kind"] = "native_bid" if parsed_action is not None else "invalid"
+            item["kind"] = ("invalid" if parsed_action is None else
+                            "click_xy" if parsed_action.startswith("mouse_click") else "native_bid")
+            seen = None if parsed_action is not None else seen
             episode["actions"].append(item)
             if parsed_action is None:  # never send an unvalidated reply: same feedback as the worker's
                 response = {"type": "action_error", "error": "unsafe_or_invalid"}

@@ -80,6 +80,10 @@ def _observed(obs) -> dict[str, Any]:
             "ax_chars": len(obs.tree)}
 
 
+def _png_size(png: bytes) -> tuple[int, int]:
+    return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")  # PNG IHDR
+
+
 def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 stop: threading.Event, trajectory) -> dict[str, Any]:
     started = time.perf_counter()
@@ -87,6 +91,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                                "screenshots": 0, "thinking_token_counts": [],
                                "forced_close_decisions": 0}
     obs = browser.observe()
+    shot = None  # (w, h) of the screenshot the model saw of the current page: click_xy bounds
     emit("observation", step=0, **_observed(obs))
     system = system_prompt(cfg.screenshot_policy)
     # TINY_EYES_ACTION_FORMAT=tools: the training/eval contract. The full history is kept (raw
@@ -102,6 +107,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     last_action, repeats = None, 0
     if cfg.screenshot_policy == "initial+on_demand":
         pending_png = browser.screenshot_png()
+        shot = _png_size(pending_png)
         pending_initial = True
         summary["screenshots"] += 1
         path = trajectory.save_png(0, pending_png)
@@ -164,7 +170,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         if TOOLS_MODE:  # as training: the whole generation (thought + call) once per decision
             tool_tree = "\n".join([obs.tree, *tool_context])  # BIDs found by find_text count
             action = tool_call_to_action(reply)
-            action = parse_reply(action, tool_tree) if action else None
+            action = parse_reply(action, tool_tree, shot) if action else None
             full = raw
             for token in CHAT_STOP_TOKENS:
                 full = full.split(token, 1)[0]
@@ -190,7 +196,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             summary["invalid"] += 1
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             if TOOLS_MODE:  # as training: generic tool feedback, the reason in the observation
-                feedback, prompt_error = BID_ERROR, tool_reject_reason(reply, tool_tree)
+                feedback, prompt_error = BID_ERROR, tool_reject_reason(reply, tool_tree, shot)
             else:
                 prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
                                 "from the current tree")
@@ -218,6 +224,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 emit("screenshot", step=step, bytes=len(png),
                      image=base64.b64encode(png).decode())
                 pending_png, prompt_error = png, None
+                shot = _png_size(png)
                 feedback = "Requested screenshot."
         elif action == "done()":
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
@@ -231,6 +238,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             else:
                 before = obs.url
                 obs = browser.step(action)
+                shot = None
                 summary["actions"] += 1
                 record["action_error"] = obs.error or None
                 history.extend(_past_turn(cfg.goal, before, prompt_error, reply))

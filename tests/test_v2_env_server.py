@@ -13,9 +13,10 @@ from collections import Counter
 import pytest
 
 from tiny_eyes import v2_env_server as S
+from tiny_eyes.v2_policy import XY_SHOT_FIRST
 
 TASK = "miniwob.click-button"
-PNG = b"\x89PNG\r\n\x1a\nfake"
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + (332).to_bytes(4, "big") + (214).to_bytes(4, "big")  # header only
 
 
 def test_webshop_rollouts_share_goal_but_not_session(monkeypatch):
@@ -159,6 +160,15 @@ def test_gate_rejects_everything_else(action):
         S.check_action(action, frozenset({"3"}))
 
 
+@pytest.mark.parametrize("action", ["mouse_click( 900, 900)", "mouse_click(900,900,)", "mouse_click(900 , 900)"])
+def test_gate_checks_click_xy_bounds_whatever_the_spacing(action):
+    with pytest.raises(S.ActionRejected):
+        S.check_action(action, frozenset(), None)  # no screenshot yet
+    with pytest.raises(S.ActionRejected):
+        S.check_action(action, frozenset(), (332, 214))  # outside it
+    assert S.check_action("mouse_click( 30,40 ,)", frozenset(), (332, 214)) == "mouse_click(30, 40)"
+
+
 def test_bids_come_from_axtree_lines_only():
     tree = '[12] button "Go"\n  [a7] textbox "x"\nText [99] not a bid at line start'
     assert S.bids_of(tree) == ["12", "a7"]
@@ -248,6 +258,26 @@ def test_reset_infra_failure_is_not_a_reward():
     worker.fail["reset"] = TimeoutError("page.goto timed out")
     status, body, _ = _reset(pool, lease)
     assert status == 503 and body["error"]["class"] == "infra_error"
+
+
+def test_click_xy_needs_a_screenshot_of_the_current_page():
+    pool, worker = _pool(1)
+    lease = _open(pool)
+    _call(pool, "POST", f"/leases/{lease}/screenshot", {"request_id": _rid(1), "obs_version": 0})
+    _reset(pool, lease, i=2)  # a screenshot before reset does not count
+    status, body, _ = _step(pool, lease, 1, "mouse_click(40, 30)", 3)
+    assert body["error"]["message"] == XY_SHOT_FIRST and worker.calls["act"] == 0
+    _call(pool, "POST", f"/leases/{lease}/screenshot", {"request_id": _rid(4), "obs_version": 1})
+    status, body, _ = _step(pool, lease, 1, "mouse_click(400, 30)", 5)
+    assert "outside the screenshot" in body["error"]["message"]
+    status, body, _ = _step(pool, lease, 1, "mouse_click(40, 30)", 6)
+    assert status == 200 and body.get("error") is None and worker.calls["act"] == 1
+    status, body, _ = _step(pool, lease, 2, "mouse_click(40, 30)", 7)  # the page may have changed
+    assert body["error"]["message"] == XY_SHOT_FIRST
+    pool._leases[lease].task_id = "webshop/1"
+    _call(pool, "POST", f"/leases/{lease}/screenshot", {"request_id": _rid(8), "obs_version": 2})
+    status, body, _ = _step(pool, lease, 2, "mouse_click(40, 30)", 9)
+    assert "not available in WebShop" in body["error"]["message"] and worker.calls["act"] == 1
 
 
 def test_action_timeout_is_a_wasted_step_not_infra():

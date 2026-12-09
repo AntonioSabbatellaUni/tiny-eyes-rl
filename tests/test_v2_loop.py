@@ -850,7 +850,7 @@ def test_tools_mode_episode(tools_mod, monkeypatch, env_type, tmp_path):
     assert out.response_logprobs[-2] == -0.5  # sampled tokens keep their logprobs
     assert len(out.response_logprobs) == len(out.response_mask)
     rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
-    assert rec["action_format"] == "tools" and rec["prompt_version"].endswith("-tools")
+    assert rec["action_format"] == "tools" and rec["prompt_version"].endswith("-tools-xy")
     assert rec["action_tokens"] >= 128 and "click" in rec["tool_names"]
     assert ("fill" in rec["tool_names"]) and (("hover" in rec["tool_names"]) == (env_type == "miniwob"))
 

@@ -285,6 +285,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
         traj_screenshots: list[dict] = []
         actions: list[dict] = []
         extra: dict = {}
+        shot = None  # (w, h) of the screenshot the model saw of the current page: click_xy bounds
         step_limit = False  # an env result that truncated the episode (step limit), not a task ending
         try:
             obs = _observation(await env.reset(task, seed, split))
@@ -293,6 +294,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 shot_msgs = await env.request({"kind": "screenshot"})
                 obs = _observation(shot_msgs)
                 first_image = _decode_png(shot_msgs[0], "initial screenshot")
+                shot = first_image.size
                 screenshot_requests += 1
                 screenshots_delivered += 1
             if log_shots:
@@ -407,17 +409,18 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         continue
                     screenshot_requests += 1
                     shot_msgs = await env.request({"kind": "screenshot"})
-                    shot = shot_msgs[0]
+                    resp = shot_msgs[0]  # `shot` stays the last delivered size unless a new image arrives
                     obs = _observation(shot_msgs)
-                    if "png" in shot:
-                        raw = base64.b64decode(shot["png"], validate=True)
+                    if "png" in resp:
+                        raw = base64.b64decode(resp["png"], validate=True)
                         image = Image.open(io.BytesIO(raw)).convert("RGB")
                         st.image_data.append(image)
+                        shot = image.size
                         screenshots_delivered += 1
                         self._feedback(st, [{"type": "text", "text": "Requested screenshot."},
                                             {"type": "image", "image": image}], _user_prompt(obs))
                     else:
-                        self._feedback(st, str(shot.get("error", "unavailable")), _user_prompt(obs))
+                        self._feedback(st, str(resp.get("error", "unavailable")), _user_prompt(obs))
                     tool_context.clear()
                     actions.append({"kind": "screenshot", "turn": turn})
                     if not await self._merge_context(st, previous):
@@ -450,7 +453,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 if reply == "get_screenshot()":  # screenshots disabled for this run
                     parsed, error = None, SCREENSHOT_OFF_ERROR
                 else:
-                    parsed, error = _parse_safe_reply(reply, tree), BID_ERROR
+                    parsed, error = parse_reply(reply, tree, shot), BID_ERROR
                 if parsed is None:
                     invalid_actions += 1
                     empty_replies += not reply
@@ -458,13 +461,15 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     if MAX_EMPTY_STREAK and empty_streak >= MAX_EMPTY_STREAK:
                         break  # recovery after empties is rare: stop like a turn limit
                     self._feedback(st, error, _user_prompt(
-                        obs, reject_reason(reply, tree, forms) if error == BID_ERROR else error))
+                        obs, reject_reason(reply, tree, forms, shot) if error == BID_ERROR else error))
                     if not await self._merge_context(st, previous):
                         break
                     continue
 
                 msgs = await env.request({"kind": "action", "action": parsed})
-                actions.append({"kind": "native_bid", "action": parsed, "turn": turn})
+                kind = "click_xy" if parsed.startswith("mouse_click") else "native_bid"
+                actions.append({"kind": kind, "action": parsed, "turn": turn})
+                shot = None  # the page may have changed: a new click_xy needs a new screenshot
                 final = msgs[-1]
                 action_error = any(m.get("type") == "action_error" for m in msgs)
                 invalid_actions += action_error  # also when the step limit ends the episode

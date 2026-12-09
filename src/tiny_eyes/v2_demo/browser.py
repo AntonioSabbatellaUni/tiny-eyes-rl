@@ -54,7 +54,7 @@ class BrowserSession:
         from browsergym.core.env import BrowserEnv
         from browsergym.core.task import OpenEndedTask
 
-        self.actions = HighLevelActionSet(subsets=["bid"], strict=True, multiaction=False)
+        self.actions = HighLevelActionSet(subsets=["bid", "coord"], strict=True, multiaction=False)
         if chromium_path:
             ensure_playwright_alias(chromium_path)
         pw_kwargs = {"executable_path": chromium_path} if chromium_path else {}
@@ -90,6 +90,9 @@ class BrowserSession:
     def screenshot_png(self) -> bytes:
         from tiny_eyes.v2_obs import som_png
 
+        from tiny_eyes.v2_env_server import set_click_scale
+
+        set_click_scale(self.env.page, self._obs["screenshot"].shape[1])  # click_xy: image px -> CSS px
         return som_png(self._obs["screenshot"], self.env.page,
                        self._obs.get("extra_element_properties"), getattr(self, "_shown", frozenset()))
 

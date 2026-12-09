@@ -60,7 +60,7 @@ def tool_contract(env_type: str, policy: str) -> tuple[str, list[dict]]:
     """(system prompt, ordered tool schemas) for one env, shared by training and eval.
 
     Text mode returns the training prompt unchanged and no tools. Tools mode: WebShop offers
-    click, fill, done, read_element, find_text; other envs every action tool, read_element, find_text, and get_screenshot
+    click, fill, done, read_element, find_text; other envs every action tool, read_element, find_text, and get_screenshot + click_xy
     only when the screenshot policy offers it.
     """
     prompt = system_prompt("none" if env_type == "webshop" else policy)
@@ -69,9 +69,10 @@ def tool_contract(env_type: str, policy: str) -> tuple[str, list[dict]]:
         if env_type == "webshop":
             return prompt + _OBSERVATION_TOOLS_TEXT, [
                 t for t in TOOLS if t["function"]["name"] in _WEBSHOP_TOOLS] + OBSERVATION_TOOLS
-        tools = [t for t in TOOLS if t["function"]["name"] != "get_screenshot"] + OBSERVATION_TOOLS
+        visual = {"get_screenshot", "click_xy"}  # click_xy needs a screenshot to read coordinates from
+        tools = [t for t in TOOLS if t["function"]["name"] not in visual] + OBSERVATION_TOOLS
         return prompt + _OBSERVATION_TOOLS_TEXT, tools + [t for t in TOOLS if policy != "none"
-                                                          and t["function"]["name"] == "get_screenshot"]
+                                                          and t["function"]["name"] in visual]
     prompt += _OBSERVATION_TEXT
     if env_type == "webshop":
         prompt = prompt.replace("native BrowserGym BID action", "native BID action")

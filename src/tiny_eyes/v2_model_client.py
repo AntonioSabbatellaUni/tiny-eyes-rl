@@ -197,7 +197,7 @@ class ModelClient:
             system = str(body["messages"][0].get("content", ""))
             body.update(tool_choice="none", tools=self.tools if self.tools is not None else [
                 t for t in TOOLS  # no screenshot tool when the prompt offers none
-                if t["function"]["name"] != "get_screenshot" or "get_screenshot" in system])
+                if t["function"]["name"] not in {"get_screenshot", "click_xy"} or "get_screenshot" in system])
         think = self._request("POST", "/v1/chat/completions",
                               {**body, "stop": ["</think>"], "include_stop_str_in_output": True})
         text = think["choices"][0]["message"]["content"] or ""

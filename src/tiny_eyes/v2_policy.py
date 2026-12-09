@@ -34,7 +34,7 @@ _BID = {"bid": {"type": "string", "description": (
 
 
 def _tool(name: str, description: str, **extra: dict) -> dict:
-    props = {**({} if name in {"done", "get_screenshot"} else _BID), **extra}
+    props = {**({} if name in {"done", "get_screenshot", "click_xy"} else _BID), **extra}
     return {"type": "function", "function": {"name": name, "description": description, "parameters": {
         "type": "object", "properties": props, "required": list(props)}}}
 
@@ -50,7 +50,16 @@ TOOLS = [
     _tool("select_option", "Select an option.", value={"type": "string"}),
     _tool("done", "The task is finished."),
     _tool("get_screenshot", "Request a real screenshot of the page; the numbers drawn on it are element bids for click etc."),
+    _tool("click_xy", "Click at pixel coordinates of the latest screenshot (0,0 = top left). Use only "
+          "when no BID works, e.g. a canvas or an unlabeled icon.",
+          x={"type": "integer"}, y={"type": "integer"}),
 ]
+# click_xy -> BrowserGym mouse_click(x, y) in pixels of the model's latest screenshot. One rule on
+# every path: valid only while that screenshot shows the current page state (`shot` = its
+# (width, height); None after reset or any page-changing action), and inside it. The executor
+# sets page._bgym_scale_factor = screenshot width / innerWidth at capture (set_click_scale), so
+# BrowserGym maps the pixels to CSS px.
+XY_SHOT_FIRST = "call get_screenshot() first; click_xy uses its pixels"
 # observation-only tools (see parse_observation_call); offset and limit are optional
 OBSERVATION_TOOLS = [
     {"type": "function", "function": {"name": "read_element", "description": (
@@ -79,7 +88,7 @@ def tools_wording(text: str) -> str:
 
 
 if TOOLS_MODE:
-    PROMPT_VERSION += "-tools"
+    PROMPT_VERSION += "-tools-xy"  # -xy: click_xy offered with screenshots
     SYSTEM = tools_wording(SYSTEM)
 
 _TOOL_CALL = re.compile(r"<tool_call>\s*<function=([\w-]+)>(.*?)</function>\s*</tool_call>", re.S)
@@ -110,6 +119,10 @@ def tool_call_to_action(reply: str) -> str | None:
         return None
     if name in {"done", "get_screenshot"}:
         return f"{name}()"
+    if name == "click_xy":  # the range check is in parse_reply, so reject_reason can explain it
+        x, y = args["x"].strip(), args["y"].strip()
+        ok = all(re.fullmatch(r"-?[0-9]{1,6}", v) for v in (x, y))
+        return f"mouse_click({int(x)}, {int(y)})" if ok else None
     if name == "find_text":
         query = args["query"]
         quote = "'" if "'" not in query else '"' if '"' not in query else None
@@ -138,6 +151,7 @@ _OBSERVATION = re.compile(
     r"read_element\('([A-Za-z0-9_-]+)'(?:,\s*(\d+)\s*,\s*(\d+))?\)"
     r"|find_text\((?:'([^'\n]{1,200})'|\"([^\"\n]{1,200})\")\)"
 )
+_XY = re.compile(r"mouse_click\((-?[0-9]{1,6}),\s*(-?[0-9]{1,6})\)")
 _ACTION = re.compile(
     r"(?:click|dblclick|clear|focus|hover)\('([A-Za-z0-9_-]+)'\)"
     r"|press\('([A-Za-z0-9_-]+)',\s*'[^'\n]+'\)"
@@ -169,7 +183,20 @@ def parse_observation_call(action: str) -> dict | None:
     return {"tool": "find_text", "query": query_single or query_double}
 
 
-def parse_reply(reply: str, tree: str) -> str | None:
+def xy_error(action: str, shot: tuple[int, int] | None) -> str | None:
+    """Why a mouse_click action may not run now, or None (not a click_xy, or valid)."""
+    match = _XY.fullmatch(action.strip())
+    if not match:
+        return None
+    if shot is None:
+        return XY_SHOT_FIRST
+    x, y = int(match.group(1)), int(match.group(2))
+    if 0 <= x < shot[0] and 0 <= y < shot[1]:
+        return None
+    return f"click_xy({x}, {y}) is outside the screenshot; use 0 <= x < {shot[0]} and 0 <= y < {shot[1]}"
+
+
+def parse_reply(reply: str, tree: str, shot: tuple[int, int] | None = None) -> str | None:
     """Return a single permitted call, or None for prose/multiaction/stale/unknown IDs.
 
     `tree` is everything the model may name a BID from: the current observation plus the output
@@ -178,6 +205,8 @@ def parse_reply(reply: str, tree: str) -> str | None:
     candidate = reply.strip()
     if candidate in {"get_screenshot()", "done()"}:
         return candidate
+    if TOOLS_MODE and _XY.fullmatch(candidate):  # click_xy is a tools-mode-only tool
+        return None if xy_error(candidate, shot) else candidate
     observation = parse_observation_call(candidate)
     if observation is not None:
         if observation["tool"] == "find_text":
@@ -207,13 +236,16 @@ SCREENSHOT_OFF_ERROR = "screenshots are not available in this run; choose a nati
 SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose a native action"
 
 
-def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
+def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS,
+                  shot: tuple[int, int] | None = None) -> str:
     """A short reason why parse_reply rejected `reply`, so the model can fix its next call.
 
     Training only: the frozen eval harnesses keep the generic error so scores stay comparable."""
     candidate = reply.strip()
     if not candidate:
         return "empty reply: write exactly one call"
+    if xy_error(candidate, shot):
+        return xy_error(candidate, shot)
     observation = parse_observation_call(candidate)
     match = _FILL.fullmatch(candidate) or _ACTION.fullmatch(candidate)
     bid = (observation or {}).get("bid") or (next((g for g in match.groups() if g), None) if match else None)
@@ -224,13 +256,13 @@ def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS) -> str:
     return f"BID '{bid}' is not in the current tree; {label}: [{', '.join(bids[:12])}]"
 
 
-def tool_reject_reason(reply: str, tree: str) -> str:
+def tool_reject_reason(reply: str, tree: str, shot: tuple[int, int] | None = None) -> str:
     """Tools mode: reject_reason of the reply as the training loop computes it."""
     action = tool_call_to_action(reply.strip()) or ("<invalid tool call>" if reply.strip() else "")
-    return reject_reason(action, tree, TOOL_FORMS)
+    return reject_reason(action, tree, TOOL_FORMS, shot)
 
 
-def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
+def select_action(reply: str, tree: str, shot: tuple[int, int] | None = None) -> tuple[str | None, list[str]]:
     """Pick the first permitted call on its own line; report every other non-empty line as dropped.
 
     Single-line multiaction (``click('12'); click('13')``) is still rejected by parse_reply.
@@ -239,7 +271,7 @@ def select_action(reply: str, tree: str) -> tuple[str | None, list[str]]:
     """
     if TOOLS_MODE:
         action = tool_call_to_action(reply)
-        action = parse_reply(action, tree) if action else None
+        action = parse_reply(action, tree, shot) if action else None
         return action, [] if action else [line.strip() for line in reply.splitlines() if line.strip()]
     lines = [line.strip() for line in reply.splitlines() if line.strip()]
     for index, line in enumerate(lines):
