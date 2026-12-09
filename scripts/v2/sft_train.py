@@ -17,6 +17,7 @@ whole stage in one process on one GPU (0.8B + rank-16 LoRA, batch 1 + accumulati
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import base64
 import io
 import json
@@ -76,7 +77,13 @@ def encode(processor, row: dict) -> tuple[dict, list[int]]:
                   if images else [])
     labels = []
     for i, (s, _) in zip(enc["input_ids"], enc["offset_mapping"]):
-        labels += [-100] * next(counts) if i == pad else [i if any(a <= s < b for a, b in spans) else -100]
+        if i == pad:
+            n = next(counts, None)
+            if n is None:
+                raise ValueError("more <|image_pad|> than images")
+            labels += [-100] * n
+        else:
+            labels.append(i if any(a <= s < b for a, b in spans) else -100)
     if len(labels) != inputs["input_ids"].shape[1]:
         raise ValueError("image token expansion mismatch")
     return inputs, labels
@@ -102,21 +109,22 @@ def main() -> None:
     torch.manual_seed(args.seed)
     processor = AutoProcessor.from_pretrained(args.init, local_files_only=True)
 
-    examples, skipped = [], 0
+    examples, skipped, loss_tokens = [], Counter(), 0  # rows only: pixels are re-encoded per step (host RAM)
     for line in Path(args.data).read_text().splitlines():
+        row = json.loads(line)
         try:
-            inputs, labels = encode(processor, json.loads(line))
-        except ValueError:
-            skipped += 1
+            _, labels = encode(processor, row)
+        except ValueError as e:  # includes bad base64 (binascii.Error)
+            skipped[str(e)[:80]] += 1
             continue
         if len(labels) > args.max_len:
-            skipped += 1
+            skipped[f"longer than --max-len {args.max_len}"] += 1
             continue
-        examples.append((inputs, labels))
+        examples.append(row)
+        loss_tokens += sum(x != -100 for x in labels)
     if not examples:
-        raise SystemExit(f"no usable episode in {args.data} ({skipped} skipped)")
-    print(f"{len(examples)} episodes, {skipped} skipped, "
-          f"{sum(sum(x != -100 for x in lab) for _, lab in examples)} loss tokens", flush=True)
+        raise SystemExit(f"no usable episode in {args.data} (skipped: {dict(skipped)})")
+    print(f"{len(examples)} episodes, {loss_tokens} loss tokens, skipped: {dict(skipped)}", flush=True)
 
     model = AutoModelForImageTextToText.from_pretrained(args.init, torch_dtype=torch.bfloat16,
                                                         local_files_only=True).cuda()
@@ -133,7 +141,8 @@ def main() -> None:
     step, running = 0, 0.0
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(examples)
-        for k, (inputs, labels) in enumerate(examples, 1):
+        for k, row in enumerate(examples, 1):
+            inputs, labels = encode(processor, row)
             group = min(args.grad_accum, len(examples) - (k - 1) // args.grad_accum * args.grad_accum)
             out = model(**{n: v.cuda() for n, v in inputs.items()}, labels=torch.tensor([labels]).cuda())
             (out.loss / group).backward()  # the last, partial accumulation group is averaged over its own size
