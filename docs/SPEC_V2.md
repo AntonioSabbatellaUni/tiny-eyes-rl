@@ -130,7 +130,7 @@ Expose only one custom tool, `get_screenshot()`, with no page mutation. Return a
 | Group | Primitives |
 |---|---|
 | BID | click, dblclick (text mode only), fill, clear, focus, hover, press, select_option |
-| Coordinate (fallback, tools mode, not WebShop) | click_xy(x, y) → BrowserGym `mouse_click`; screenshot pixels = viewport CSS px (scale 1, not resized), out-of-viewport rejected |
+| Coordinate (fallback, tools mode, not WebShop) | click_xy(x, y) → BrowserGym `mouse_click`; x, y in pixels of the latest screenshot of the current page (else rejected: get_screenshot() first); converted to CSS px at capture time (scale = screenshot width / innerWidth); outside the screenshot rejected |
 | Misc | done() (WebShop: click, fill, done only) |
 | Observation (no page change) | get_screenshot(), read_element, find_text |
 

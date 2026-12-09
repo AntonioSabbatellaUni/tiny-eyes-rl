@@ -125,12 +125,14 @@ def check_action(action, live_bids: frozenset, shot: tuple[int, int] | None = No
         args.append(arg.value)
     if name in NON_BID_ACTIONS:
         return action.strip()
-    if name == "mouse_click":  # click_xy: see v2_policy.xy_error
-        error = xy_error(action, shot) if len(args) == 2 and all(type(a) is int for a in args) \
-            else "click_xy needs two integers"
+    if name == "mouse_click":  # click_xy: see v2_policy.xy_error; validate the parsed ints, run a canonical call
+        if len(args) != 2 or not all(type(a) is int for a in args):
+            raise ActionRejected("click_xy needs two integers")
+        canonical = f"mouse_click({args[0]}, {args[1]})"
+        error = xy_error(canonical, shot)
         if error:
             raise ActionRejected(error)
-        return action.strip()
+        return canonical
     if name not in BID_ACTIONS:
         raise ActionRejected(f"action {name!r} is not available in this environment")
     if not args or str(args[0]) not in live_bids:

@@ -160,6 +160,15 @@ def test_gate_rejects_everything_else(action):
         S.check_action(action, frozenset({"3"}))
 
 
+@pytest.mark.parametrize("action", ["mouse_click( 900, 900)", "mouse_click(900,900,)", "mouse_click(900 , 900)"])
+def test_gate_checks_click_xy_bounds_whatever_the_spacing(action):
+    with pytest.raises(S.ActionRejected):
+        S.check_action(action, frozenset(), None)  # no screenshot yet
+    with pytest.raises(S.ActionRejected):
+        S.check_action(action, frozenset(), (332, 214))  # outside it
+    assert S.check_action("mouse_click( 30,40 ,)", frozenset(), (332, 214)) == "mouse_click(30, 40)"
+
+
 def test_bids_come_from_axtree_lines_only():
     tree = '[12] button "Go"\n  [a7] textbox "x"\nText [99] not a bid at line start'
     assert S.bids_of(tree) == ["12", "a7"]

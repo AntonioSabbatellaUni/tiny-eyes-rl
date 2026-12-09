@@ -409,10 +409,10 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         continue
                     screenshot_requests += 1
                     shot_msgs = await env.request({"kind": "screenshot"})
-                    shot = shot_msgs[0]
+                    resp = shot_msgs[0]  # `shot` stays the last delivered size unless a new image arrives
                     obs = _observation(shot_msgs)
-                    if "png" in shot:
-                        raw = base64.b64decode(shot["png"], validate=True)
+                    if "png" in resp:
+                        raw = base64.b64decode(resp["png"], validate=True)
                         image = Image.open(io.BytesIO(raw)).convert("RGB")
                         st.image_data.append(image)
                         shot = image.size
@@ -420,7 +420,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                         self._feedback(st, [{"type": "text", "text": "Requested screenshot."},
                                             {"type": "image", "image": image}], _user_prompt(obs))
                     else:
-                        self._feedback(st, str(shot.get("error", "unavailable")), _user_prompt(obs))
+                        self._feedback(st, str(resp.get("error", "unavailable")), _user_prompt(obs))
                     tool_context.clear()
                     actions.append({"kind": "screenshot", "turn": turn})
                     if not await self._merge_context(st, previous):
