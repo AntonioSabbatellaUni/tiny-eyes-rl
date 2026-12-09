@@ -341,7 +341,10 @@ def som_png(image, page, props: dict | None, bids) -> bytes:
         from browsergym.core.constants import BROWSERGYM_ID_ATTRIBUTE
         from PIL import ImageDraw, ImageFont
 
-        vw, vh, rects = page.evaluate(_SOM_RECTS_JS, [BROWSERGYM_ID_ATTRIBUTE, wanted])
+        try:  # best effort: a page navigating or closing after capture keeps the plain screenshot
+            vw, vh, rects = page.evaluate(_SOM_RECTS_JS, [BROWSERGYM_ID_ATTRIBUTE, wanted])
+        except Exception:  # noqa: BLE001
+            vw, vh, rects = 1, 1, []
         marks = som_boxes(rects, (image.shape[1], image.shape[0]), (vw, vh))
         out = Image.fromarray(image)
         draw, font = ImageDraw.Draw(out), ImageFont.load_default(size=9)

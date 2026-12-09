@@ -268,3 +268,10 @@ def test_som_png_marks_only_shown_clickable_bids(monkeypatch):
     monkeypatch.setenv("TINY_EYES_V2_SCREENSHOT_SOM", "0")
     plain = v2_obs.som_png(image, Page(), props, frozenset({"59"}))
     assert marked != plain
+
+    class Gone:  # page navigated or closed after capture: keep the plain screenshot, never raise
+        def evaluate(self, _js, _arg):
+            raise RuntimeError("Execution context was destroyed")
+
+    monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
+    assert v2_obs.som_png(image, Gone(), props, frozenset({"59"})) == plain
