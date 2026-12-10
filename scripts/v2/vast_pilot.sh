@@ -456,7 +456,7 @@ fi
 
 # ---------------------------------------------------------------------------------------------
 step "watchdogs: idle pause (idle_watchdog.sh, hard stop after ${MAX_HOURS} h) and budget guard (\$$MAX_USD or ${MAX_HOURS} h)"
-rssh "touch /workspace/KEEP_ALIVE && echo keep-alive set"
+rssh "echo $(awk -v h="$PILOT_MAX_HOURS" 'BEGIN{printf "%d", h * 60}') > /workspace/KEEP_ALIVE && echo keep-alive set for ${PILOT_MAX_HOURS} h"
 [ "$DRY" = 1 ] || KEEP_SET=1
 show "HARD_STOP_HOURS=$MAX_HOURS nohup $REPO/scripts/vast/idle_watchdog.sh $INSTANCE > $LOCAL_RUN/watchdog.log 2>&1 < /dev/null &"
 show "PILOT_MAX_USD=$MAX_USD HARD_STOP_HOURS=$MAX_HOURS nohup $REPO/scripts/vast/budget_guard.sh $INSTANCE > $LOCAL_RUN/budget.log 2>&1 < /dev/null &"
