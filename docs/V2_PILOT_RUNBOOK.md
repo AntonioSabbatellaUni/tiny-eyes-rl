@@ -359,7 +359,7 @@ Opt-in M5 eval suites (`PILOT_EVAL_M5_SUITES`, ports 3310/7780) still need the M
   `dph_total`. A real run refuses when the estimate is over `PILOT_MAX_USD` (4) or `PILOT_MAX_HOURS` (8).
 - `scripts/vast/budget_guard.sh` stops (pauses) the box at spend >= cap (elapsed h x dph_total) or at 8 h.
   Storage is not in `dph_total`: check the console disk line.
-- `scripts/vast/idle_watchdog.sh` pauses an idle box (GPU < 5 %, CPU < 50 %, no KEEP_ALIVE) and hard-stops at 8 h.
+- `scripts/vast/idle_watchdog.sh` pauses a box idle for 5 min (GPU < 5 %, CPU < 50 %, no KEEP_ALIVE) and hard-stops at 8 h.
 - Pause happens at the end only when every selected stage passed (`--keep-up` never pauses). After a failure the
   two watchdogs keep the box within the caps.
 
