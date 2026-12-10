@@ -6,10 +6,11 @@
 #
 #   nohup scripts/vast/idle_watchdog.sh 62148579 > runs/watchdog.log 2>&1 < /dev/null &
 #
-# Keep it up on purpose: `ssh <box> touch /workspace/KEEP_ALIVE` (remove the file to re-arm).
+# Keep it up on purpose for the expected job time: `ssh <box> 'echo 90 > /workspace/KEEP_ALIVE'` (minutes,
+# counted from the file's mtime; an empty file = KEEP_ALIVE_MIN). Expired or removed -> idle pause re-arms.
 # Exits when vast reports the instance exited/stopped/offline (or missing 3 reads in a row).
 ID=${1:?instance id}
-IDLE_MIN=${IDLE_MIN:-5} EVERY=${EVERY:-60} GPU_MAX=${GPU_MAX:-5} CPU_MAX=${CPU_MAX:-50}
+IDLE_MIN=${IDLE_MIN:-5} EVERY=${EVERY:-60} GPU_MAX=${GPU_MAX:-5} CPU_MAX=${CPU_MAX:-50} KEEP_ALIVE_MIN=${KEEP_ALIVE_MIN:-20}
 # Optional budget guard (vast_pilot.sh sets it): stop after HARD_STOP_HOURS even if KEEP_ALIVE
 # is present, so a crashed launcher cannot leave a rented box running. Unset = no hard stop.
 HARD_STOP_HOURS=${HARD_STOP_HOURS:-}
@@ -48,11 +49,13 @@ stop_confirmed() {
 }
 
 # prints "<max gpu util %> <container cpu % of one core over 10 s> <keep_alive 0/1>"
-PROBE='u() { v=$(awk "/usage_usec/{print \$2}" /sys/fs/cgroup/cpu.stat 2>/dev/null)
+PROBE='k() { f=/workspace/KEEP_ALIVE; [ -e $f ] || { echo 0; return; }; m=$(head -c 16 $f | tr -dc 0-9)
+  [ $(( $(date +%s) - $(stat -c %Y $f) )) -lt $(( ${m:-'"$KEEP_ALIVE_MIN"'} * 60 )) ] && echo 1 || echo 0; }
+u() { v=$(awk "/usage_usec/{print \$2}" /sys/fs/cgroup/cpu.stat 2>/dev/null)
   [ -n "$v" ] && echo $v || echo $(( $(cat /sys/fs/cgroup/cpuacct/cpuacct.usage) / 1000 )); }
 a=$(u); sleep 10; b=$(u)
 g=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | sort -n | tail -1)
-echo "$g $(( (b - a) / 100000 )) $([ -e /workspace/KEEP_ALIVE ] && echo 1 || echo 0)"'
+echo "$g $(( (b - a) / 100000 )) $(k)"'
 
 idle=0
 while true; do

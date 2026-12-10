@@ -90,7 +90,7 @@ The launcher **never rents or creates** an instance. When renting by hand from t
 
 1. **Preflight, local, read-only.** Tools present, key file present (contents never read), configs present, local checkpoint sha256 equals the pin. With HF transfer: `huggingface_hub` importable on this Mac, the repo name is not a placeholder, and `TINY_EYES_HF_WRITE_TOKEN` is set (presence only). Writes `runs/<run>/manifest.json`: git HEAD, count of uncommitted paths, sha256 of the configs, the transfer helper and the launcher, variant, instance, budget, transfer mode and HF repo name.
 2. **Instance.** Reads status. Starts it only if stopped (`PUT state=running`), then waits up to 20 min.
-3. **Keep-alive and watchdog.** `touch /workspace/KEEP_ALIVE` on the box, then the idle watchdog with `HARD_STOP_HOURS=8`. The keep-alive keeps the box up for the whole run and pull. The hard stop is the cost guard even if the launcher dies. The trap removes the keep-alive on any exit, so an idle box can still be stopped.
+3. **Keep-alive and watchdog.** `echo <minutes> > /workspace/KEEP_ALIVE` on the box (the expected job time; an empty file lasts 20 min, then the 5-minute idle pause re-arms), then the idle watchdog with `HARD_STOP_HOURS=8`. The keep-alive keeps the box up for the whole run and pull. The hard stop is the cost guard even if the launcher dies. The trap removes the keep-alive on any exit, so an idle box can still be stopped.
 4. **Sync** the repo to `/workspace/tiny-eyes-rl` (no `runs/`, `results/`, venvs or weights).
 5. **Setup once** (`scripts/vast/setup.sh`: veRL pinned at `453954b3…`, Playwright, the env venv). Then checks that `vllm` in `/venv/main` is the template build **0.23.1rc** (enforced by `vast_pilot.sh`; the header comment of `scripts/vast/setup.sh` still says 0.32). The Modal demo/eval image pins `vllm==0.32.0` (`scripts/v2/modal_demo.py`) and that veRL imports. With HF transfer it also installs `hf_transfer` on the box (optional; without it the HF copies still work, only slower).
 6. **Stage** Qwen3.5-0.8B at the pinned revision. The box's sha256 must equal the pin.
@@ -359,7 +359,7 @@ Opt-in M5 eval suites (`PILOT_EVAL_M5_SUITES`, ports 3310/7780) still need the M
   `dph_total`. A real run refuses when the estimate is over `PILOT_MAX_USD` (4) or `PILOT_MAX_HOURS` (8).
 - `scripts/vast/budget_guard.sh` stops (pauses) the box at spend >= cap (elapsed h x dph_total) or at 8 h.
   Storage is not in `dph_total`: check the console disk line.
-- `scripts/vast/idle_watchdog.sh` pauses a box idle for 5 min (GPU < 5 %, CPU < 50 %, no KEEP_ALIVE) and hard-stops at 8 h.
+- `scripts/vast/idle_watchdog.sh` pauses a box idle for 5 min (GPU < 5 %, CPU < 50 %, no unexpired KEEP_ALIVE) and hard-stops at 8 h.
 - Pause happens at the end only when every selected stage passed (`--keep-up` never pauses). After a failure the
   two watchdogs keep the box within the caps.
 
