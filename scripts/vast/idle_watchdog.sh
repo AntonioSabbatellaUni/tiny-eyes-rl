@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Pause (stop, not destroy) a vast instance once it has been idle for IDLE_MIN minutes.
+# Owner rule (2026-12-10): 5 idle minutes are enough to pause; outputs must already be saved by the job.
 # Idle = GPU util < GPU_MAX % AND container CPU < CPU_MAX % of one core (both idle, so CPU-only
 # env jobs or GPU-only jobs keep it alive). Runs on the Mac, never puts the API key on the box.
 #
@@ -8,7 +9,7 @@
 # Keep it up on purpose: `ssh <box> touch /workspace/KEEP_ALIVE` (remove the file to re-arm).
 # Exits when vast reports the instance exited/stopped/offline (or missing 3 reads in a row).
 ID=${1:?instance id}
-IDLE_MIN=${IDLE_MIN:-15} EVERY=${EVERY:-120} GPU_MAX=${GPU_MAX:-5} CPU_MAX=${CPU_MAX:-50}
+IDLE_MIN=${IDLE_MIN:-5} EVERY=${EVERY:-60} GPU_MAX=${GPU_MAX:-5} CPU_MAX=${CPU_MAX:-50}
 # Optional budget guard (vast_pilot.sh sets it): stop after HARD_STOP_HOURS even if KEEP_ALIVE
 # is present, so a crashed launcher cannot leave a rented box running. Unset = no hard stop.
 HARD_STOP_HOURS=${HARD_STOP_HOURS:-}
