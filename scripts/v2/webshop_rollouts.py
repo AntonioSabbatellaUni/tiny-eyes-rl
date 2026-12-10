@@ -280,7 +280,8 @@ def main() -> None:
                         print(json.dumps({"idx": index, "s": sample, "error": repr(exc)[:200]}), flush=True)
                         ep = {"env": "webshop-small", "task_id": index, "split": args.split, "sample": sample,
                               "reward": 0.0, "terminal_reason": "error", "decisions": [], "invalid": 0,
-                              "error": f"{type(exc).__name__}: {exc}"[:200]}
+                              "error": f"{type(exc).__name__}: {exc}"[:200],
+                              "context_overflow": bool(getattr(exc, "context_overflow", False))}
                         break
                     now = time.monotonic()
                     first_fail = None if started else first_fail  # budget per outage, not per episode

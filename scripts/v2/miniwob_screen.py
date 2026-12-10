@@ -28,6 +28,7 @@ sys.path.insert(0, "/tiny_eyes-src" if Path("/tiny_eyes-src").exists()
                 else str(_repo / "src") if _repo else "")
 from tiny_eyes.train.v2_env import EnvInfraError, RemoteEnv, _TransportError
 from tiny_eyes.v2_demo.generate import split_thinking
+from tiny_eyes.v2_model_client import ModelServerError
 from tiny_eyes.v2_obs import _BID_IN_TEXT, HISTORY_DEFAULT, cap_history, compress_browsergym_obs, som_png
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE,
                                  parse_observation_call, parse_reply, select_action,
@@ -441,7 +442,17 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 torch.manual_seed(action_seed)
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
-            reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+            try:
+                reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+            except ModelServerError as exc:  # only vLLM's context-length 400 ends the episode; the rest raise
+                if not exc.context_overflow:
+                    raise
+                worker.stdin.write(json.dumps({"kind": "stop"}) + "\n")
+                worker.stdin.flush()
+                json.loads(worker.stdout.readline())
+                episode["result"] = {"type": "result", "reward": 0.0, "terminated": False,
+                                     "truncated": True, "context_overflow": True}
+                break
             if TOOLS_MODE:  # full transcript for scripts/v2/build_sft_data.py (images as base64 PNG)
                 episode["messages"] = [*({**m, "content": [{"type": "image", "png_b64": png_b64[id(p["image"])]}
                                                            if p.get("type") == "image" else p

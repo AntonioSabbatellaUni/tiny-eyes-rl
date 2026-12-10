@@ -99,3 +99,19 @@ def test_webarena_scores_feed_the_table_from_the_label_directory(tmp_path):
          "duration_s": 3.0}) + "\n")
     eps = mod.suite_episodes(d, "base")
     assert eps["webarena_heldout"][0].success
+
+
+def test_miniwob_context_overflow_leaves_the_denominator_and_is_counted():
+    ok = {"actions": [], "result": {"reward": 1.0}, "duration_s": 1.0}
+    over = {"actions": [], "result": {"type": "result", "reward": 0.0, "terminated": False,
+                                      "truncated": True, "context_overflow": True}}
+    s = ev.summarize([ev.miniwob_episode(ok), ev.miniwob_episode(over)])
+    assert s["success_rate"] == 1.0 and s["completed"] == 1 and s["context_overflow"] == 1
+    assert "(1/2, 1 context_overflow)" in ev.cell(s, None)
+
+
+def test_webshop_context_overflow_is_counted():
+    over = {"reward": 0.0, "terminal_reason": "error", "decisions": [], "invalid": 0, "context_overflow": True}
+    s = ev.summarize([ev.webshop_episode({"reward": 1.0, "terminal_reason": "purchased", "decisions": []}),
+                      ev.webshop_episode(over)])
+    assert s["completed"] == 1 and s["context_overflow"] == 1
