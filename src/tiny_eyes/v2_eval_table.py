@@ -32,6 +32,7 @@ class Episode:
     decisions: int | None
     tokens: int | None
     latency_s: float | None
+    context_overflow: bool = False  # prompt over the model context: not counted in success_rate
 
 
 def _tokens(decisions: Iterable[Mapping]) -> int | None:
@@ -43,7 +44,9 @@ def miniwob_episode(rec: Mapping) -> Episode:
     actions = rec.get("actions") or []
     result = rec.get("result") or {}
     reward = float(result.get("reward", 0) or 0)
-    return Episode(success=reward > 0, completed=not result.get("error"),
+    overflow = bool(result.get("context_overflow"))
+    return Episode(success=reward > 0, completed=not result.get("error") and not overflow,
+                   context_overflow=overflow,
                    invalid=sum(1 for a in actions if a.get("kind") == "invalid"),
                    decisions=len(actions), tokens=_tokens(actions),
                    latency_s=_float(rec.get("duration_s")))
@@ -84,6 +87,7 @@ def summarize(episodes: Iterable[Episode]) -> dict:
         vals = [v for v in values if v is not None]
         return None if not vals or len(vals) < len(values) else sum(vals) / len(vals)
     return {"episodes": len(eps), "completed": len(done),
+            "context_overflow": sum(e.context_overflow for e in eps),
             "success_rate": (sum(e.success for e in done) / len(done)) if done else None,
             "invalid_per_episode": mean([e.invalid for e in done]),
             "tokens_per_task": mean([e.tokens for e in done]),
@@ -112,7 +116,9 @@ def cell(summary: Mapping | None, skipped: str | None) -> str:
     if summary is None or not summary["episodes"]:
         return "not run"
     rate = summary["success_rate"]
-    return (f"{_fmt(rate and 100 * rate, '{:.1f}%')} ({summary['completed']}/{summary['episodes']}) · "
+    overflow = summary.get("context_overflow")
+    overflow = f", {overflow} context_overflow" if overflow else ""
+    return (f"{_fmt(rate and 100 * rate, '{:.1f}%')} ({summary['completed']}/{summary['episodes']}{overflow}) · "
             f"inv {_fmt(summary['invalid_per_episode'], '{:.2f}')} · "
             f"tok {_fmt(summary['tokens_per_task'], '{:.0f}')} · "
             f"{_fmt(summary['latency_per_task'], '{:.1f}')} s")

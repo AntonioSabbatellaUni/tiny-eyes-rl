@@ -441,7 +441,17 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 torch.manual_seed(action_seed)
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
-            reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+            try:
+                reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+            except Exception as exc:  # only vLLM's context-length 400 ends the episode; the rest raise
+                if not getattr(exc, "context_overflow", False):
+                    raise
+                worker.stdin.write(json.dumps({"kind": "stop"}) + "\n")
+                worker.stdin.flush()
+                json.loads(worker.stdout.readline())
+                episode["result"] = {"type": "result", "reward": 0.0, "terminated": False,
+                                     "truncated": True, "context_overflow": True}
+                break
             if TOOLS_MODE:  # full transcript for scripts/v2/build_sft_data.py (images as base64 PNG)
                 episode["messages"] = [*({**m, "content": [{"type": "image", "png_b64": png_b64[id(p["image"])]}
                                                            if p.get("type") == "image" else p

@@ -114,3 +114,40 @@ def test_screen_aborts_after_eight_transport_errors(screen, monkeypatch, tmp_pat
         screen._run(None, str(output), 20, [7], 1, 1, [TASK], env_url="http://localhost",
                     model_url="http://localhost")
     assert len(output.read_text().splitlines()) == 8
+
+
+def test_context_overflow_ends_only_that_episode(screen, monkeypatch, tmp_path):
+    from tiny_eyes.v2_model_client import ModelServerError
+
+    calls = []
+
+    def generate(messages, seed=None):
+        calls.append(seed)
+        if len(calls) == 1:  # the first episode's prompt is too long for the server
+            raise ModelServerError(400, "Input length (9000) exceeds model's maximum context length (8192)")
+        return "done()", 3, 0, False
+
+    monkeypatch.setattr(screen, "_http_generator", lambda *args: (generate, "stub"))
+    output = tmp_path / "screen.jsonl"
+    with pool_server() as (url, _browser, _pool):
+        monkeypatch.setenv("TINY_EYES_V2_ENV_TOKEN", "s3cret")
+        screen._run(None, str(output), 2, [7], 3, 8, [TASK], env_url=url, model_url="http://localhost")
+    rows = [json.loads(line) for line in output.read_text().splitlines()]
+    assert len(rows) == 2
+    assert rows[0]["result"] == {"type": "result", "reward": 0.0, "terminated": False,
+                                 "truncated": True, "context_overflow": True}
+    assert not rows[1]["result"].get("context_overflow")
+
+
+def test_other_model_server_errors_still_raise(screen, monkeypatch, tmp_path):
+    from tiny_eyes.v2_model_client import ModelServerError
+
+    def generate(messages, seed=None):
+        raise ModelServerError(400, "bad request")
+
+    monkeypatch.setattr(screen, "_http_generator", lambda *args: (generate, "stub"))
+    with pool_server() as (url, _browser, _pool):
+        monkeypatch.setenv("TINY_EYES_V2_ENV_TOKEN", "s3cret")
+        with pytest.raises(ModelServerError):
+            screen._run(None, str(tmp_path / "s.jsonl"), 1, [7], 3, 8, [TASK], env_url=url,
+                        model_url="http://localhost")

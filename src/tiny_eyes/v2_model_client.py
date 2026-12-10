@@ -56,6 +56,11 @@ class ModelServerError(RuntimeError):
         super().__init__(f"model server HTTP {status}: {message}")
         self.status = status
 
+    @property
+    def context_overflow(self) -> bool:
+        """vLLM's 400 for a prompt longer than the model's context: the episode, not the server, failed."""
+        return self.status == 400 and "maximum context length" in str(self)
+
 
 def _png_bytes(image: Any) -> bytes:
     if isinstance(image, (bytes, bytearray)):
