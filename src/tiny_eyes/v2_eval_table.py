@@ -58,6 +58,7 @@ def webshop_episode(rec: Mapping) -> Episode:
     invalid = rec.get("invalid")
     return Episode(success=float(rec.get("reward", 0) or 0) > 0,
                    completed=reason not in ("error", "env_error"),
+                   context_overflow=bool(rec.get("context_overflow")),
                    invalid=int(invalid) if invalid is not None else sum(
                        1 for d in decisions if d.get("kind") == "invalid"),
                    decisions=len(decisions), tokens=_tokens(decisions),

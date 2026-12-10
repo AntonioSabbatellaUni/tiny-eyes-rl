@@ -108,3 +108,10 @@ def test_miniwob_context_overflow_leaves_the_denominator_and_is_counted():
     s = ev.summarize([ev.miniwob_episode(ok), ev.miniwob_episode(over)])
     assert s["success_rate"] == 1.0 and s["completed"] == 1 and s["context_overflow"] == 1
     assert "(1/2, 1 context_overflow)" in ev.cell(s, None)
+
+
+def test_webshop_context_overflow_is_counted():
+    over = {"reward": 0.0, "terminal_reason": "error", "decisions": [], "invalid": 0, "context_overflow": True}
+    s = ev.summarize([ev.webshop_episode({"reward": 1.0, "terminal_reason": "purchased", "decisions": []}),
+                      ev.webshop_episode(over)])
+    assert s["completed"] == 1 and s["context_overflow"] == 1
