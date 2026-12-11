@@ -392,3 +392,55 @@ def test_context_length_error_ends_episode_cleanly(tmp_path, monkeypatch):
     with pytest.raises(ModelServerError):
         run_episode(_config(screenshot_policy="on_demand"), Overflow([]), FakeBrowser(),
                     emit=lambda *a, **k: None, stop=threading.Event(), trajectory=TrajectoryWriter(tmp_path, "t2"))
+
+
+def test_recovery_hints_and_new_page_after_timeout(tmp_path, monkeypatch):
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "recovery")
+
+    class Browser(FakeBrowser):
+        def refresh(self):
+            self.url += "next"
+            return self._obs()
+
+    browser = Browser(TREE + "\n[1861] combobox 'Search' focused", ["TimeoutError"])
+    stale = "<tool_call><function=fill><parameter=bid>115</parameter><parameter=text>x</parameter></function></tool_call>"
+    click = "<tool_call><function=click><parameter=bid>12</parameter></function></tool_call>"
+    done = "<tool_call><function=done></function></tool_call>"
+    result, gen, *_ = _run(tmp_path, [stale, stale, click, click, done], browser=browser)
+    assert "1861] combobox focused" in str(gen.calls[1][-1])
+    assert "Address changed" in str(gen.calls[3][-1])
+    assert result["blocked_repeats"] == 1 and result["action_errors"] == 1
+    assert browser.actions == ["click('12')"] * 2  # same BID, different page
+
+
+def test_uncertain_mutation_is_not_replayed(tmp_path, monkeypatch):
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "recovery")
+    browser = FakeBrowser(errors=["TimeoutError"])
+    browser.refresh = browser.observe
+    click = "<tool_call><function=click><parameter=bid>12</parameter></function></tool_call>"
+    result, gen, *_ = _run(tmp_path, [click] * 4, browser=browser)
+    assert "Outcome unknown" in str(gen.calls[1][-1])
+    assert len(browser.actions) == 1 and result["outcome"].startswith("stuck")
+
+
+def test_history_keeps_page_and_read_and_ends_lookup_loop(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "history")
+    monkeypatch.setattr("tiny_eyes.v2_demo.episode.HISTORY_CHAR_BUDGET", 10)
+
+    class Browser(FakeBrowser):
+        def _obs(self, error=""):
+            return Observation(self.url, "Page", self.tree, error,
+                               SimpleNamespace(run_tool=lambda c: "[44] button 'Submit'"))
+
+    read = "<tool_call><function=find_text><parameter=query>x</parameter></function></tool_call>"
+    bad = "<tool_call><function=click><parameter=bid>88</parameter></function></tool_call>"
+    result, gen, *_ = _run(tmp_path, [read, bad, read, bad], browser=Browser())
+    assert result["lookups"] == 1 and result["outcome"].startswith("stuck")
+    for request in gen.calls[1:]:
+        assert TREE in str(request[1]["content"][1]["text"]) and _images(request)
+        assert "Goal:" in str(request)  # budget 10: only the goal and the latest observation stay
+    assert "Submit" in str(gen.calls[1])

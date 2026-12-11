@@ -30,7 +30,7 @@ screen._http_generator = fake_http_generator
 with pool_server(token="t") as (url, _b, _p):
     import os; os.environ["TINY_EYES_V2_ENV_TOKEN"] = "t"
     screen._run(None, {out!r}, 1, [7], 4, 8, ["browsergym/miniwob.click-button"], env_url=url,
-                screenshot_policy="on_demand", model_url="http://model")
+                screenshot_policy="on_demand", model_url="http://model", stale_probe={probe!r})
 system, tools = tool_contract("miniwob", "on_demand") if TOOLS_MODE else (system_prompt("on_demand"), None)
 msgs = seen["messages"]
 print(json.dumps({{"system_ok": msgs[0]["content"] == system,
@@ -40,12 +40,12 @@ print(json.dumps({{"system_ok": msgs[0]["content"] == system,
 """
 
 
-def _miniwob(tmp_path, replies, tools_mode):
+def _miniwob(tmp_path, replies, tools_mode, probe=False):
     out = tmp_path / "screen.jsonl"
     code = _MINIWOB.format(tests=str(ROOT / "tests"), script=str(ROOT / "scripts/v2/miniwob_screen.py"),
-                           replies=replies, out=str(out))
+                           replies=replies, out=str(out), probe=probe)
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"),
-           "TINY_EYES_ACTION_FORMAT": "tools" if tools_mode else "text"}
+           "TINY_EYES_ACTION_FORMAT": "tools" if tools_mode else "text", "TINY_EYES_V2_OBS_HISTORY": "full"}
     proc = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, cwd=ROOT)
     assert proc.returncode == 0, proc.stderr[-2000:]
     rows = [json.loads(line) for line in out.read_text().splitlines()]
@@ -62,6 +62,16 @@ def test_miniwob_tools_mode_uses_the_training_contract_and_never_executes_plain_
     assert [a["kind"] for a in row["actions"]] == ["invalid", "invalid", "native_bid"]
     assert row["result"]["reward"] == 1.0  # the plain click('12') was not executed: the call was
     assert row["eval_protocol"] == "v2-2026-12-11"
+
+
+def test_stale_probe_is_rejected_and_masked_in_sft(tmp_path):
+    _, (row,) = _miniwob(tmp_path, ["<think>ok</think>" + CLICK.format(12)], True, probe=True)
+    assert row["actions"][0]["injected"] and row["actions"][0]["rejected"]
+    assert row["result"]["reward"] == 1
+    output = tmp_path / "sft.jsonl"
+    subprocess.run([sys.executable, "scripts/v2/build_sft_data.py", str(output),
+                    str(tmp_path / "screen.jsonl"), "--best-of"], cwd=ROOT, check=True)
+    assert json.loads(output.read_text())["mask_assistant"] == [0]
 
 
 def test_miniwob_text_mode_prompt_unchanged_and_stale_read_element_does_not_crash(tmp_path):

@@ -130,3 +130,26 @@ def test_webshop_context_overflow_is_counted():
                       ev.webshop_episode(over)])
     assert s["completed"] == 1 and s["context_overflow"] == 1
 
+
+def test_paired_reliability_requires_all_trials_and_perfect_shop(tmp_path):
+    import pytest
+    spec = importlib.util.spec_from_file_location("rel", ROOT / "scripts/v2/reliability.py")
+    rel = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rel)
+    path = tmp_path / "rows.jsonl"
+
+    def panel(values, **extra):
+        path.write_text("".join(json.dumps(dict(split="validation", sample=i, task_id=7,
+                                                temperature=.8, reward=r, sample_seed=i, **extra)) + "\n"
+                                for i, r in enumerate(values)))
+        return rel.read_panel([path], "webshop", 3, 1)
+
+    result = rel.compare(panel([1, .5, 0]), panel([1, 1, 1]))
+    assert result["paired_all"] == {"win": 1}
+    assert result["control"]["pass_all"] == 0 and result["control"]["pass_any"] == 1
+    assert result["control"]["mean_reward"] == .5
+    with pytest.raises(ValueError, match="expected"):
+        panel([1, 1])
+    for key, value in (("transport", "remote"), ("top_p", .9), ("generator", "local_hf")):
+        with pytest.raises(ValueError, match="incompatible protocols"):
+            rel.compare(panel([1, 1, 1]), panel([1, 1, 1], **{key: value}))

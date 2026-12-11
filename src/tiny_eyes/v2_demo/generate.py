@@ -41,6 +41,8 @@ def split_thinking(text: str, enabled: bool = False) -> tuple[str, str]:
 class HFGenerator:
     """Local transformers checkpoint. Imports torch lazily so tests need no ML stack."""
 
+    sampling = {"do_sample": True, "temperature": 0.8, "top_p": 0.95}
+
     def __init__(self, model_dir: str, *, device: str = "auto", enable_thinking: bool = False):
         import torch
         from transformers import AutoModelForImageTextToText, AutoProcessor
@@ -71,6 +73,10 @@ class HFGenerator:
         self.torch.manual_seed(seed)
         if self.device == "mps":
             self.torch.mps.manual_seed(seed)
+        self.last_prompt_tokens = int(batch.input_ids.shape[1])
+        content = messages[-1]["content"]
+        text = content if isinstance(content, str) else "".join(p.get("text", "") for p in content)
+        self.last_user_tokens = len(self.processor.tokenizer.encode(text, add_special_tokens=False))
         if self.enable_thinking:
             tokenizer = self.processor.tokenizer
             think_end = tokenizer.encode("</think>", add_special_tokens=False)
@@ -79,7 +85,7 @@ class HFGenerator:
                 raise RuntimeError("Qwen3.5 </think> must be a single token for budget forcing")
             with self.torch.inference_mode():
                 thought_out = self.model.generate(
-                    **batch, do_sample=True, temperature=0.8, top_p=0.95,
+                    **batch, **self.sampling,
                     max_new_tokens=max_new_tokens,
                     eos_token_id=sorted(set(self.stop_ids + think_end)))
             thought_ids = thought_out[0, batch.input_ids.shape[1]:].tolist()
@@ -108,13 +114,13 @@ class HFGenerator:
                 action_batch["mm_token_type_ids"] = self.torch.cat((token_types, text_types), dim=1)
             with self.torch.inference_mode():
                 action_out = self.model.generate(
-                    **action_batch, do_sample=True, temperature=0.8, top_p=0.95,
+                    **action_batch, **self.sampling,
                     max_new_tokens=ACTION_TOKENS, eos_token_id=self.stop_ids)
             action_ids = action_out[0, action_batch["input_ids"].shape[1]:].tolist()
             return self.processor.decode(thought_ids + newline + action_ids,
                                          skip_special_tokens=False)
         with self.torch.inference_mode():
-            out = self.model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
+            out = self.model.generate(**batch, **self.sampling,
                                       max_new_tokens=max_new_tokens, eos_token_id=self.stop_ids)
         self.last_thinking_tokens = 0
         self.last_forced_close = False

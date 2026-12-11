@@ -72,3 +72,15 @@ def test_build_keeps_image_episodes_only_with_pixels(tmp_path):
     path.write_text(json.dumps(rec(1, pixels, 1)) + "\n" + json.dumps(rec(2, {"type": "image"}, 2)) + "\n")
     rows = sft.build([str(path)])
     assert len(rows) == 1 and rows[0]["messages"][1]["content"] == [pixels, {"type": "text", "text": "Goal"}]
+
+
+def test_balanced_batch_has_distinct_seeds_and_does_not_backfill_shortages():
+    import pytest
+    from collections import Counter
+    recovery = [dict(task=f"train{i%4}", seed=i, fault="stale-click") for i in range(32)]
+    teacher = [dict(task=f"teacher{i%4}", seed=i, fault=None) for i in range(32)]
+    shop = [dict(task=f"webshop/goal{i}", seed=None, fault=None) for i in range(32)]
+    rows = sft.balanced_batch(recovery, teacher, shop)
+    assert Counter(r["cohort"] for r in rows) == {"teacher": 32, "shop": 32, "recovery": 32}
+    with pytest.raises(ValueError, match="31/32"):
+        sft.balanced_batch(recovery[:-1] + [recovery[0]], teacher, shop)

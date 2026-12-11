@@ -238,9 +238,7 @@ SCREENSHOT_BUDGET_ERROR = "screenshot budget for this episode is used up; choose
 
 def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS,
                   shot: tuple[int, int] | None = None) -> str:
-    """A short reason why parse_reply rejected `reply`, so the model can fix its next call.
-
-    Training only: the frozen eval harnesses keep the generic error so scores stay comparable."""
+    """Shared training and native-tool evaluation feedback for a rejected reply."""
     candidate = reply.strip()
     if not candidate:
         return "empty reply: write exactly one call"
@@ -254,6 +252,29 @@ def reject_reason(reply: str, tree: str, forms: str = ALLOWED_FORMS,
     bids = sorted(tree_bids(tree), key=lambda b: (len(b), b))
     label = "valid BIDs" if len(bids) <= 12 else "some valid BIDs"
     return f"BID '{bid}' is not in the current tree; {label}: [{', '.join(bids[:12])}]"
+
+
+def recovery_hint(reply: str, tree: str, focused: str | None, reason: str) -> str:
+    """Suggest shown controls only. Never substitute a target or execute the hint."""
+    if "is not in the current tree" not in reason:
+        return reason
+    verb = (tool_call_to_action(reply) or "").partition("(")[0]
+    roles = {
+        "fill": ("textbox", "searchbox", "combobox"),
+        "clear": ("textbox", "searchbox", "combobox"),
+        "select_option": ("combobox", "listbox"),
+        "click": ("option", "button", "link", "checkbox", "combobox", "menuitem"),
+    }.get(verb, ())
+    candidates = {}
+    for bid, role, label in re.findall(r"(?m)^[ \t]*\[([\w-]+)\]\s*([\w-]+)([^\n]*)", tree):
+        if role not in roles or re.search(r"\bdisabled\b", label):
+            continue
+        active = bid == focused or bool(re.search(r"\bfocused\b", label))
+        rank = (not active, roles.index(role))
+        candidates[bid] = (rank, f"[{bid}] {role}" + (" focused" if active else ""))
+    shown = [desc for _, desc in sorted(candidates.values())[:3]]
+    hint = "Check current controls " + ", ".join(shown) if shown else "Inspect the current tree again"
+    return reason.split(";")[0] + ". " + hint + ". Do not repeat the missing target"
 
 
 def tool_reject_reason(reply: str, tree: str, shot: tuple[int, int] | None = None) -> str:
