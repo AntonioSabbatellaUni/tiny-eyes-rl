@@ -271,7 +271,7 @@ def test_think_end_mask_matches_v1_three_endings(loop_mod, monkeypatch):
         return out.response_mask[i]
 
     assert close_mask(sampled) == 1
-    assert close_mask(stripped) == 1
+    assert close_mask(stripped) == 0  # no logprob for a reconstructed delimiter
     assert close_mask(forced) == 0
     assert sampled.metrics["forced_close_share"] == 0
     assert stripped.metrics["forced_close_share"] == 0
@@ -419,6 +419,12 @@ def test_context_overflow_stops_cleanly_instead_of_crashing(loop_mod, monkeypatc
     assert len(out.response_logprobs) == len(out.response_mask)
     assert env.payloads[-1]["kind"] == "stop"
     assert out.reward_score == 0.0
+
+
+def test_overflow_rolls_back_undelivered_image(loop_mod, monkeypatch):
+    out, _, _ = _run(loop_mod, monkeypatch, ["get_screenshot()"], response_length=40)
+    assert not out.multi_modal_data
+    assert out.extra_fields["screenshots_delivered"] == 0
 
 
 def test_worker_error_is_an_infra_failure_not_a_zero_reward(loop_mod, monkeypatch):
