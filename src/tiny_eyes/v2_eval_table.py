@@ -40,12 +40,18 @@ def _tokens(decisions: Iterable[Mapping]) -> int | None:
     return None if any(v is None for v in values) else sum(int(v) for v in values)
 
 
+def _scored(rec: Mapping) -> bool:
+    """Completed rows carry a numeric reward; None or missing means unscored."""
+    return isinstance(rec.get("reward"), (int, float)) and not isinstance(rec.get("reward"), bool)
+
+
 def miniwob_episode(rec: Mapping) -> Episode:
     actions = rec.get("actions") or []
     result = rec.get("result") or {}
     reward = float(result.get("reward", 0) or 0)
     overflow = bool(result.get("context_overflow"))
-    return Episode(success=reward > 0, completed=not result.get("error") and not overflow,
+    return Episode(success=reward > 0, completed=not rec.get("infra_error") and not result.get("error")
+                   and _scored(result) and not overflow,
                    context_overflow=overflow,
                    invalid=sum(1 for a in actions if a.get("kind") == "invalid"),
                    decisions=len(actions), tokens=_tokens(actions),
@@ -57,7 +63,8 @@ def webshop_episode(rec: Mapping) -> Episode:
     reason = rec.get("terminal_reason") or ""
     invalid = rec.get("invalid")
     return Episode(success=float(rec.get("reward", 0) or 0) > 0,
-                   completed=reason not in ("error", "env_error"),
+                   completed=reason not in ("error", "env_error") and not rec.get("infra_error")
+                   and _scored(rec) and not rec.get("context_overflow"),
                    context_overflow=bool(rec.get("context_overflow")),
                    invalid=int(invalid) if invalid is not None else sum(
                        1 for d in decisions if d.get("kind") == "invalid"),
@@ -76,7 +83,8 @@ def webarena_episode(rec: Mapping, score: float | None) -> Episode:
 def daytoday_episode(rec: Mapping) -> Episode:
     # day-to-day rows carry no per-decision token counts and no invalid-reply count: both n/a
     return Episode(success=bool(rec.get("success")),
-                   completed=rec.get("tag") not in DAYTODAY_INFRA_TAGS,
+                   completed=rec.get("tag") not in DAYTODAY_INFRA_TAGS and rec.get("tag") != "context-overflow",
+                   context_overflow=rec.get("tag") == "context-overflow",
                    invalid=None, decisions=_int(rec.get("decisions")), tokens=None,
                    latency_s=_float(rec.get("wall_s")))
 

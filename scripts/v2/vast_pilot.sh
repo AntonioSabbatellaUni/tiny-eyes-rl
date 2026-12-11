@@ -52,7 +52,7 @@ done
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$REPO"
-OVERRIDES=$(env | grep -E '^(PILOT_|TINY_EYES_ACTION_FORMAT=)' || true)
+OVERRIDES=$(env | grep -E '^(PILOT_|TINY_EYES_ACTION_FORMAT=|TINY_EYES_V2_OBS_HISTORY=)' || true)
 set -a; . "$REPO/configs/v2/pilot.env"; set +a   # exported: pull_pilot.sh reads the PILOT_* values
 while IFS= read -r kv; do [ -n "$kv" ] && export "$kv"; done <<< "$OVERRIDES"
 PILOT_ENV_SLOTS=${PILOT_ENV_SLOTS:-16}

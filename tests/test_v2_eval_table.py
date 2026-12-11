@@ -45,6 +45,20 @@ def test_daytoday_reports_tokens_and_invalid_as_not_recorded_and_excludes_infra_
     assert s["tokens_per_task"] is None and s["invalid_per_episode"] is None
 
 
+def test_outages_and_overflows_are_unscored():
+    summary = ev.summarize([ev.webshop_episode({"infra_error": "offline"}),
+                            ev.miniwob_episode({"infra_error": True, "result": {"reward": 0}}),
+                            ev.daytoday_episode({"tag": "context-overflow"})])
+    assert summary["completed"] == 0 and summary["context_overflow"] == 1
+
+
+def test_a_row_without_a_numeric_reward_is_not_completed():
+    eps = [ev.miniwob_episode({"result": {"reward": None}}), ev.miniwob_episode({"result": {}}),
+           ev.webshop_episode({"reward": None, "terminal_reason": "purchased"}),
+           ev.miniwob_episode({"result": {"reward": 0.0}})]
+    assert [e.completed for e in eps] == [False, False, False, True]
+
+
 def test_a_missing_value_is_never_reported_as_zero():
     s = ev.summarize([ev.Episode(True, True, None, 3, None, 2.0)])
     assert s["tokens_per_task"] is None and s["invalid_per_episode"] is None
@@ -115,3 +129,4 @@ def test_webshop_context_overflow_is_counted():
     s = ev.summarize([ev.webshop_episode({"reward": 1.0, "terminal_reason": "purchased", "decisions": []}),
                       ev.webshop_episode(over)])
     assert s["completed"] == 1 and s["context_overflow"] == 1
+

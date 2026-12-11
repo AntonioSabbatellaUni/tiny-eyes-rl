@@ -61,6 +61,7 @@ def test_miniwob_tools_mode_uses_the_training_contract_and_never_executes_plain_
     (row,) = rows
     assert [a["kind"] for a in row["actions"]] == ["invalid", "invalid", "native_bid"]
     assert row["result"]["reward"] == 1.0  # the plain click('12') was not executed: the call was
+    assert row["eval_protocol"] == "v2-2026-12-11"
 
 
 def test_miniwob_text_mode_prompt_unchanged_and_stale_read_element_does_not_crash(tmp_path):
@@ -159,3 +160,14 @@ def test_webshop_tools_mode_keeps_find_text_results_after_a_rejection_and_uses_t
     assert out["tool_turn"].startswith(out["bid_error"] + "\n\n")
     assert "not one permitted call; allowed forms: exactly one complete <tool_call> of a provided tool" \
         in out["tool_turn"]
+
+
+def test_docker_worker_gets_the_action_format_and_history():
+    code = ("import importlib.util, json; spec = importlib.util.spec_from_file_location("
+            f"'s', {str(ROOT / 'scripts/v2/miniwob_screen.py')!r}); m = importlib.util.module_from_spec(spec); "
+            "spec.loader.exec_module(m); print(json.dumps(m._docker_command()))")
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "TINY_EYES_ACTION_FORMAT": "tools",
+           "TINY_EYES_V2_OBS_HISTORY": "full"}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    cmd = json.loads(out.stdout.splitlines()[-1])
+    assert "TINY_EYES_ACTION_FORMAT=tools" in cmd and "TINY_EYES_V2_OBS_HISTORY=full" in cmd

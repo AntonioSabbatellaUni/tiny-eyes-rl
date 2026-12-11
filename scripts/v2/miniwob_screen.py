@@ -43,6 +43,7 @@ TASK_SPLITS = {entry["task_id"]: split for split in ("train", "validation", "tes
                for entry in _manifest.get(split, [])}
 
 
+EVAL_PROTOCOL = "v2-2026-12-11"  # worker protocol/metadata changed: never pool with earlier rows
 INFRA_WAIT_S = float(os.environ.get("TINY_EYES_EVAL_INFRA_WAIT_S", "90"))  # per outage: covers a ~60 s tunnel drop
 MAX_ATTEMPTS = 20  # hard cap per episode (each outage gets INFRA_WAIT_S, so bound the number of outages)
 
@@ -141,12 +142,14 @@ class _RemoteWorker:
                 self.screenshots = 0
                 self.shot = None
                 self.transport_failed = False
+                self.tool_context = []
                 self.env = RemoteEnv(self.url, token=self.token)
                 asyncio.run(self.env.open())
                 msgs = asyncio.run(self.env.reset(req["task"], int(req["seed"])))
             elif self.env is None:
                 msgs = [{"type": "result", "error": "no episode in progress"}]
             elif req.get("kind") == "screenshot":
+                self.tool_context.clear()
                 if self.screenshots >= 4:
                     msgs = [{"type": "screenshot", "error": "limit"}, self._observation()]
                 else:
@@ -155,11 +158,15 @@ class _RemoteWorker:
                     self.shot = (msgs[0]["width"], msgs[0]["height"]) if "png" in msgs[0] else self.shot
             elif req.get("kind") == "action" and req["action"] != "done()" and \
                     parse_observation_call(req["action"]) is None and \
-                    parse_reply(req["action"], self.env.obs.get("axtree", ""), self.shot) != req["action"]:
+                    parse_reply(req["action"], "\n".join([self.env.obs.get("axtree", ""), *self.tool_context]), self.shot) != req["action"]:
                 msgs = [{"type": "action_error", "error": "unsafe_or_invalid"}, self._observation()]
             else:
                 msgs = asyncio.run(self.env.request(req))
-                self.shot = self.shot if parse_observation_call(req.get("action", "")) else None
+                if msgs[-1].get("type") == "tool_result":
+                    self.tool_context.append(msgs[-1]["text"])
+                else:
+                    self.tool_context.clear()
+                    self.shot = None
         except Exception as e:  # noqa: BLE001 - an infra failure ends the episode, as locally
             self.transport_failed = isinstance(e, (_TransportError, EnvInfraError))
             msgs = [{"type": "result", "error": f"{type(e).__name__}: {e}"}]
@@ -255,7 +262,7 @@ def _browser_worker() -> None:
                     print(json.dumps({"type": "tool_result", "tool": call["tool"], "text": text}),
                           flush=True)
                     continue
-                if parse_reply(action, tree, shot) != action:
+                if parse_reply(action, "\n".join([tree, *tool_context]), shot) != action:
                     print(json.dumps({"type": "action_error", "error": "unsafe_or_invalid"}),
                           flush=True)
                     print(json.dumps({"type": "observation", "goal": obs["goal"],
@@ -266,6 +273,8 @@ def _browser_worker() -> None:
                 shot = None
                 steps += 1
                 terminal = bool(terminated or truncated)
+                if obs.get("last_action_error"):  # as the remote pool: action_error, then observation/result
+                    print(json.dumps({"type": "action_error", "error": "unsafe_or_invalid"}), flush=True)
                 if terminal:
                     print(json.dumps({"type": "result", "reward": float(reward),
                                       "terminated": bool(terminated),
@@ -282,6 +291,17 @@ def _browser_worker() -> None:
                   flush=True)
         finally:
             env.close()
+
+
+def _docker_command() -> list[str]:
+    """The local Docker browser worker; the action format and history reach it as in process mode."""
+    return ["docker", "run", "--rm", "-i", "--network", "none", "-v",
+            f"{Path(__file__).resolve()}:/screen.py:ro", "-v",
+            f"{Path(__file__).resolve().parents[2] / 'src' / 'tiny_eyes'}:/tiny_eyes-src/tiny_eyes:ro",
+            "-e", "PYTHONPATH=/tiny_eyes-src",
+            "-e", f"TINY_EYES_ACTION_FORMAT={os.environ.get('TINY_EYES_ACTION_FORMAT', 'text')}",
+            "-e", f"TINY_EYES_V2_OBS_HISTORY={os.environ.get('TINY_EYES_V2_OBS_HISTORY', HISTORY_DEFAULT)}",
+            "tiny-eyes-env", "python", "/screen.py", "--browser-worker"]
 
 
 def _http_generator(base_url: str, model_name: str | None, max_new_tokens: int,
@@ -344,7 +364,8 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                                                   enable_thinking=enable_thinking,
                                                   tools=tools).to(model.device)
             with torch.inference_mode():
-                out = model.generate(**batch, do_sample=True, temperature=0.8, top_p=0.95,
+                sampling = dict(do_sample=True, temperature=temperature, top_p=0.95) if temperature else dict(do_sample=False)
+                out = model.generate(**batch, **sampling,
                                      max_new_tokens=max_new_tokens, eos_token_id=stop_ids)
             text = processor.decode(out[0, batch.input_ids.shape[1]:],
                                     skip_special_tokens=not enable_thinking)
@@ -361,11 +382,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
     if worker_mode == "process":  # inside a tey-* container: the env stack is here, docker is not
         command = [sys.executable, str(Path(__file__).resolve()), "--browser-worker"]
     else:
-        command = ["docker", "run", "--rm", "-i", "--network", "none", "-v",
-                   f"{Path(__file__).resolve()}:/screen.py:ro", "-v",
-                   f"{Path(__file__).resolve().parents[2] / 'src' / 'tiny_eyes'}:/tiny_eyes-src/tiny_eyes:ro",
-                   "-e", "PYTHONPATH=/tiny_eyes-src", "tiny-eyes-env", "python",
-                   "/screen.py", "--browser-worker"]
+        command = _docker_command()
     out_path = Path(output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     transport_name = "remote" if env_url else "local"
@@ -378,10 +395,11 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         episode = {"task": task, "seed": seed, "group_index": group_idx,
                    "split": TASK_SPLITS.get(task, "unassigned"),
                    "transport": transport_name,
-                   "prompt_version": PROMPT_VERSION, "sample_seed": sample_seed,
-                   "temperature": temperature if model_url else 0.8, "top_p": 0.95,
+                   "prompt_version": PROMPT_VERSION, "eval_protocol": EVAL_PROTOCOL, "sample_seed": sample_seed,
+                   "temperature": temperature, "top_p": 0.95,
                    "generator": generator_name, "served_model": served_model,
-                   "enable_thinking": enable_thinking,
+                   "enable_thinking": enable_thinking, "max_new_tokens": max_new_tokens,
+                   "max_decisions": max_steps, "history": os.getenv("TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT),
                    "actions": [], "thinking_token_counts": [],
                    "forced_close_decisions": 0,
                    "screenshots": [], "start_time": time.time()}
@@ -490,6 +508,8 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     seen = (screenshot["width"], screenshot["height"])
                 obs = json.loads(worker.stdout.readline())
                 tool_context = []
+                item["rejected"] = raw is None
+                last_error = None if raw is not None else str(screenshot.get("error", "screenshot unavailable"))
                 if TOOLS_MODE:  # keep the raw <tool_call>; the image comes with the next observation
                     history.append({"role": "assistant", "content": reply})
                     feedback = ([{"type": "text", "text": "Requested screenshot."},
@@ -552,11 +572,14 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                                     {"role": "assistant", "content": reply},
                                     {"role": "tool", "content": BID_ERROR}])
                 last_error = response["error"]
-                if parsed_action is not None:  # the worker re-sends the unchanged observation
+                if parsed_action is not None:
                     obs = json.loads(worker.stdout.readline())
+                    if obs.get("type") == "result":  # rejected last step may also exhaust the budget
+                        episode["result"] = obs
+                        break
                     tool_context = []  # as training: cleared whenever the env answers
                 elif TOOLS_MODE:  # as training: the reason, and the tool results stay
-                    last_error = tool_reject_reason(action_reply, "\n".join([obs["tree"], *tool_context]))
+                    last_error = tool_reject_reason(action_reply, "\n".join([obs["tree"], *tool_context]), seen)
                 else:
                     tool_context = []
             else:
