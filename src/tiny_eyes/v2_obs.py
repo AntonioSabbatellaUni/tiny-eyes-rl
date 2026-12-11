@@ -574,6 +574,32 @@ def history_summary(url: str, title: str, action: str | None) -> str:
     return f"[earlier page omitted: {url} {shown}; action taken: {action or 'none'}]"
 
 
+def page_history(history: list[dict], page_start: int, budget: int) -> list[dict]:
+    """Keep the current page and all its lookups. Image bytes are not text tokens.
+
+    Over budget: earlier pages' observations are omitted; if still over, the oldest lookups of
+    this page too. Assistant calls, the first user message (goal) and the latest observation stay."""
+    def size(messages: list[dict]) -> int:
+        return sum(len(body) if isinstance(body, str) else sum(
+            len(part.get("text", "")) if part.get("type") == "text" else 4096 for part in body)
+            for body in (m["content"] for m in messages))
+
+    if size(history) <= budget:
+        return history
+    omitted = {"content": "[previous observation omitted]"}
+    goal = next((i for i, m in enumerate(history) if m["role"] == "user"), None)
+    latest = max((i for i, m in enumerate(history) if m["role"] != "assistant"), default=None)
+    # Keep original assistant calls exactly once. Never let a bare read replace the goal.
+    out = [m if i >= page_start or m["role"] == "assistant" or i == goal else {**m, **omitted}
+           for i, m in enumerate(history)]
+    for i, m in enumerate(out):
+        if size(out) <= budget:
+            break
+        if i >= page_start and m["role"] != "assistant" and i not in (goal, latest):
+            out[i] = {**m, **omitted}
+    return out
+
+
 def cap_history(history: list[dict], mode: str) -> list[dict]:
     """Chat history with earlier observations cut down (mode "latest"); "full" returns it unchanged.
 

@@ -275,3 +275,15 @@ def test_som_png_marks_only_shown_clickable_bids(monkeypatch):
 
     monkeypatch.delenv("TINY_EYES_V2_SCREENSHOT_SOM", raising=False)
     assert v2_obs.som_png(image, Gone(), props, frozenset({"59"})) == plain
+
+
+def test_page_history_fits_a_tiny_budget_on_a_single_page():
+    from tiny_eyes.v2_obs import page_history
+    history = [{"role": "user", "content": "goal " * 20},
+               {"role": "assistant", "content": "find_text"}, {"role": "tool", "content": "x" * 200},
+               {"role": "assistant", "content": "read_element"}, {"role": "tool", "content": "y" * 200},
+               {"role": "assistant", "content": "click"}, {"role": "tool", "content": "latest obs"}]
+    out = page_history(history, 0, 400)
+    assert out[0] == history[0] and out[-1] == history[-1]
+    assert [m["content"] for m in out[2::2][:2]] == ["[previous observation omitted]", "y" * 200]
+    assert [m["content"] for m in out[1::2]] == ["find_text", "read_element", "click"]

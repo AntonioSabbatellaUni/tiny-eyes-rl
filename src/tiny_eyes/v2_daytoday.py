@@ -127,6 +127,15 @@ def is_blocked(final_url: str | None, final_title: str | None) -> bool:
     return any(marker in text for marker in BLOCK_MARKERS)
 
 
+ANSWER_TOOL = {"type": "function", "function": {
+    "name": "answer", "description": "Finish with the requested answer only.",
+    "parameters": {"type": "object", "properties": {"text": {"type": "string"}},
+                   "required": ["text"]}}}
+_NATIVE_ANSWER = re.compile(
+    r"<tool_call>\s*<function=answer>\s*<parameter=text>([^<>]{1,1000})"
+    r"</parameter>\s*</function>\s*</tool_call>")
+
+
 class AnswerCapture:
     """Generator wrapper: a send_msg_to_user('<answer>') reply becomes done() for the episode.
 
@@ -134,7 +143,9 @@ class AnswerCapture:
     reply. ``inner`` may expose ``last_prompt_tokens`` / ``last_user_tokens`` (set per call).
     """
 
-    def __init__(self, inner, *, enable_thinking: bool = False):
+    def __init__(self, inner, *, enable_thinking: bool = False, answer_task: bool = False):
+        self.answer_task = answer_task
+        self.native = False
         self.inner = inner
         self.enable_thinking = enable_thinking
         self.answer: str | None = None
@@ -143,6 +154,17 @@ class AnswerCapture:
         self.user_tokens: list[int] = []
         self.thinking_tokens: list[int] = []
         self.forced_close_decisions = 0
+
+    @property
+    def tools(self):
+        return getattr(getattr(self.inner, "client", self.inner), "tools", None)
+
+    @tools.setter
+    def tools(self, schemas):
+        self.native = True
+        # RemoteGenerator passes its ModelClient the request. Local rendering uses inner.tools.
+        target = getattr(self.inner, "client", self.inner)
+        target.tools = [*schemas, ANSWER_TOOL] if self.answer_task else schemas
 
     def generate(self, messages, *, max_new_tokens: int, seed: int) -> str:
         raw = self.inner.generate(messages, max_new_tokens=max_new_tokens, seed=seed)
@@ -157,6 +179,12 @@ class AnswerCapture:
             self.user_tokens.append(self.inner.last_user_tokens)
         _, reply = split_thinking(raw, self.enable_thinking)
         self.replies.append(reply[:400])
+        if self.native:
+            match = _NATIVE_ANSWER.fullmatch(reply) if self.answer_task else None
+            if match and match[1].strip():
+                self.answer = match[1].strip()
+                return raw[:raw.rindex(reply)] + "<tool_call><function=done></function></tool_call>"
+            return raw
         answer = final_answer(reply)
         if answer is not None:
             self.answer = answer

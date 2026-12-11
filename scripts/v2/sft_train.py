@@ -70,6 +70,10 @@ def encode(processor, row: dict) -> tuple[dict, list[int]]:
         return processor.apply_chat_template(msgs, tools=tools or None, tokenize=False, enable_thinking=True)
 
     text, spans = assistant_spans(render, messages, row.get("tools"))
+    masked = set(row.get("mask_assistant", []))
+    if not masked.issubset(range(len(spans))) or len(masked) >= len(spans):
+        raise ValueError("invalid assistant supervision mask")
+    spans = [span for i, span in enumerate(spans) if i not in masked]
     enc = tok(text, return_offsets_mapping=True, add_special_tokens=False)
     pad = tok.convert_tokens_to_ids(processor.image_token)
     inputs = processor(text=[text], images=images or None, return_tensors="pt")
@@ -86,6 +90,8 @@ def encode(processor, row: dict) -> tuple[dict, list[int]]:
             labels.append(i if any(a <= s < b for a, b in spans) else -100)
     if len(labels) != inputs["input_ids"].shape[1]:
         raise ValueError("image token expansion mismatch")
+    if not any(label != -100 for label in labels):
+        raise ValueError("no supervised assistant tokens")
     return inputs, labels
 
 
@@ -93,18 +99,20 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--init", required=True, help="HF checkpoint dir (e.g. r10 = hf_v2tools-p2_step30)")
     ap.add_argument("--data", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out")
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--lr", type=float, default=5e-5, help="LoRA lr (default 5e-5: mid of 1e-5..1e-4)")
     ap.add_argument("--epochs", type=int, default=1)
     ap.add_argument("--grad-accum", type=int, default=8)
     ap.add_argument("--max-len", type=int, default=8192, help="longer episodes are skipped, never cut")
+    ap.add_argument("--audit-only", action="store_true", help="Encode and count labels without loading model weights")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
+    if not args.audit_only and not args.out:
+        ap.error("--out is required for training")
 
     import torch
-    from peft import LoraConfig, get_peft_model
-    from transformers import AutoModelForImageTextToText, AutoProcessor
+    from transformers import AutoProcessor
 
     torch.manual_seed(args.seed)
     processor = AutoProcessor.from_pretrained(args.init, local_files_only=True)
@@ -125,6 +133,13 @@ def main() -> None:
     if not examples:
         raise SystemExit(f"no usable episode in {args.data} (skipped: {dict(skipped)})")
     print(f"{len(examples)} episodes, {loss_tokens} loss tokens, skipped: {dict(skipped)}", flush=True)
+
+    if args.audit_only:
+        if skipped:
+            raise SystemExit("Audit found skipped rows")
+        return
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForImageTextToText
 
     model = AutoModelForImageTextToText.from_pretrained(args.init, torch_dtype=torch.bfloat16,
                                                         local_files_only=True).cuda()

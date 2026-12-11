@@ -31,7 +31,7 @@ from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_model_client import ModelServerError
 from tiny_eyes.v2_obs import _BID_IN_TEXT, HISTORY_DEFAULT, cap_history, compress_browsergym_obs, som_png
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION, TOOLS_MODE,
-                                 parse_observation_call, parse_reply, select_action,
+                                 parse_observation_call, parse_reply, recovery_hint, select_action, tree_bids,
                                  tool_reject_reason, user_message)
 from tiny_eyes.v2_prompt_variants import system_prompt, tool_contract
 
@@ -337,7 +337,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
          screenshot_policy: str = "initial+on_demand", model_url: str | None = None,
          model_name: str | None = None, worker_mode: str = "docker",
          temperature: float = 0.8, concurrency: int = 1,
-         enable_thinking: bool = False) -> None:
+         enable_thinking: bool = False, stale_probe: bool = False) -> None:
     from PIL import Image
 
     # tools mode: the training contract; text mode: the frozen eval prompt, no tools
@@ -437,7 +437,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         last_error = None
         tool_context: list[str] = []  # read_element/find_text output since the observation
         feedback = None  # tools mode: the last action's result, sent with the next observation
-        for _ in range(max_steps):
+        if stale_probe:
+            episode["fault"] = "stale-click"
+        for turn in range(max_steps + int(stale_probe)):  # equal model-decision budgets
             user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
             if tool_context and not TOOLS_MODE:  # tools mode: results are in their own tool turns
                 user += "Observation tool results:\n" + "\n".join(tool_context) + "\n"
@@ -455,13 +457,22 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                         *cap_history(history, os.environ.get(
                             "TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT)),
                         *([] if TOOLS_MODE else [{"role": "user", "content": content}])]
-            action_seed = sample_seed + len(episode["actions"])
+            action_seed = sample_seed + len(episode["actions"]) - int(stale_probe and turn > 0)
             if torch is not None:
                 torch.manual_seed(action_seed)
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
             try:
-                reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
+                if stale_probe and turn == 0:
+                    # A deterministic rejected proposal, never sent to the browser or trained on.
+                    missing = str(1000 + seed % 9000)
+                    while missing in tree_bids(obs["tree"]):
+                        missing = str(int(missing) + 1)
+                    reply = ("<think>\n</think>\n\n<tool_call>\n<function=click>\n"
+                             f"<parameter=bid>\n{missing}\n</parameter>\n</function>\n</tool_call>")
+                    ntokens, thought_tokens, forced_close = 0, 0, False
+                else:
+                    reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
             except ModelServerError as exc:  # only vLLM's context-length 400 ends the episode; the rest raise
                 if not exc.context_overflow:
                     raise
@@ -486,6 +497,10 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     "generated_tokens": ntokens,
                     "thinking_tokens": thought_tokens, "forced_close": forced_close,
                     "dropped": dropped}
+            if stale_probe and turn == 0:
+                if parsed_action is not None:
+                    raise RuntimeError("Fault injection produced a valid target")
+                item["injected"] = True
             episode["thinking_token_counts"].append(thought_tokens)
             episode["forced_close_decisions"] += int(forced_close)
             if parsed_action == "get_screenshot()":
@@ -580,6 +595,8 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     tool_context = []  # as training: cleared whenever the env answers
                 elif TOOLS_MODE:  # as training: the reason, and the tool results stay
                     last_error = tool_reject_reason(action_reply, "\n".join([obs["tree"], *tool_context]), seen)
+                    if stale_probe:
+                        last_error = recovery_hint(action_reply, obs["tree"], None, last_error)
                 else:
                     tool_context = []
             else:
@@ -660,6 +677,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("checkpoint", nargs="?")
     parser.add_argument("--output", default="results/v2/miniwob_screen.jsonl")
+    parser.add_argument("--stale-probe", action="store_true",
+                        help="Insert a masked stale click before the first decision (tools screen only)")
     parser.add_argument("--group-size", type=int, default=8)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43])
     parser.add_argument("--max-steps", type=int, default=12)
@@ -708,6 +727,9 @@ def main() -> None:
     elif not args.checkpoint and not args.model_url:
         parser.error("checkpoint path or --model-url required")
     else:
+        if args.stale_probe and (args.purpose != "screen" or not TOOLS_MODE or args.thinking != "true"
+                                 or os.getenv("TINY_EYES_V2_OBS_HISTORY") != "full"):
+            parser.error("--stale-probe requires a tools screen with thinking and full history")
         if args.purpose == "screen" and any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
             parser.error("test-split tasks are reserved and cannot be screened (use --purpose eval)")
         if args.purpose == "eval" and any(TASK_SPLITS.get(t) != "test" for t in args.tasks):
@@ -721,7 +743,7 @@ def main() -> None:
              model_url=args.model_url, model_name=args.model_name,
              screenshot_policy=args.screenshot_policy, worker_mode=args.worker,
              temperature=args.temperature, concurrency=args.concurrency,
-             enable_thinking=args.enable_thinking)
+             enable_thinking=args.enable_thinking, stale_probe=args.stale_probe)
 
 
 if __name__ == "__main__":
