@@ -33,7 +33,10 @@ graph LR
   r07 -- "@step10" --> r08[r08 v2pilot8<br/>wide eval 53/130, WebShop 0.79<br/>REFERENCE]:::ref
   r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
   r09 -- "@step10" --> r10[r10-drop-dblclick<br/>45/130, WebShop 0.72<br/>51 perfect]
-  r10 -- "@step30" --> r11["r11-more-miniwob<br/>p(1-p) curriculum<br/>no clear gain over r10<br/>entropy stop"]:::latest
+  r10 -- "@step30" --> r11["r11-more-miniwob<br/>p(1-p) curriculum<br/>no clear gain over r10<br/>entropy stop"]
+  r10 -- "@step30" --> r12sft["r12sft (SFT)<br/>teacher + WebShop traces<br/>64/130, WebShop 0.62"]
+  r12sft -- "@step32" --> r12a["r12a-sft (SFT)<br/>35B skill-family traces<br/>68/130, WebShop 0.73"]:::latest
+  r12sft -- "@step32" --> r12rl["r12-rl (GRPO)<br/>20 steps<br/>65/130, WebShop 0.74"]:::latest
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
@@ -54,6 +57,9 @@ Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does 
 | r09-tools | 2026-12-06 | v2tools-p1 | r08@step20 | native Qwen tool calls; envs on the GPU box | L40S, 40, ~$1 | val WebShop 0.23 → 0.75 (s30); click-button-sequence 0.92 → 0 (`dblclick`) | r09@step10 |
 | r10-drop-dblclick | 2026-12-08 | v2tools-p2 | r09@step10 | no `dblclick` tool (#58), dev val panel (#60) | CMP 170HX, 30, ~$0.6 | val step 0 → 30: WebShop 0.40 → 0.77; click-button-sequence 0.92 → 1.0; 13 test families (dev seeds) 0.35 → 0.40 | r10@step30: frozen 45/130, WebShop 0.722 (51 perfect) |
 | r11-more-miniwob | 2026-12-08 | r11-more-miniwob | r10@step30 | MiniWoB curriculum by learnability p(1-p), 9 new families (#65) | CMP 170HX, 14 of 30 (entropy guard 0.25), ~$0.5 | frozen 46/130, WebShop 0.695: no clear improvement over r10 | r11@step10 |
+| r12sft | 2026-12-10 | r12sft | r10@step30 | LoRA SFT: 192 teacher v3 traces + 60 r10 perfect WebShop (no RL) | CMP 170HX, 32 SFT steps, ~$2.1 with 4 evals | frozen 64/130, WebShop 0.615 (42 perfect); r10 same setup 54/130 | r12sft@step32 |
+| r12a-sft | 2026-12-10 | r12a-sft | r12sft@step32 | LoRA SFT: 210 Qwen3.5-35B traces, 14 skill-matched train families + 60 WebShop (no RL) | CMP 170HX, 34 SFT steps, ~6 min | frozen 68/130, WebShop 0.729 (52 perfect) | r12a-sft@step34 |
+| r12-rl | 2026-12-10 | r12-rl | r12sft@step32 | GRPO, curriculum from an r12sft screen (`v2_curriculum_r12-rl`), entropy guard off | CMP 170HX, 20, ~$2.05 with A (~$1.10 bandwidth) | frozen 65/130, WebShop 0.735 (53 perfect) | r12-rl@step20 |
 
 **Frozen panel change from r12.** `use-autocomplete` and `click-menu` moved from MiniWoB test to the train
 candidates (SFT/RL targets); `click-tab-2` and `click-checkboxes-large` (variants of test families, never trained)
