@@ -31,7 +31,10 @@ graph LR
   r07 -- "@step10" --> r08[r08 v2pilot8<br/>wide eval 53/130, WebShop 0.79<br/>REFERENCE]:::ref
   r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
   r09 -- "@step10" --> r10[r10-drop-dblclick<br/>45/130, WebShop 0.72<br/>51 perfect]
-  r10 -- "@step30" --> r11["r11-more-miniwob<br/>p(1-p) curriculum<br/>no clear gain over r10<br/>entropy stop"]:::latest
+  r10 -- "@step30" --> r11["r11-more-miniwob<br/>p(1-p) curriculum<br/>no clear gain over r10<br/>entropy stop"]
+  r10 -- "@step30" --> r12sft["r12sft (SFT)<br/>teacher + WebShop traces<br/>64/130, WebShop 0.62"]
+  r12sft -- "@step32" --> r12a["r12a-sft (SFT)<br/>35B skill-family traces<br/>68/130, WebShop 0.73"]:::latest
+  r12sft -- "@step32" --> r12rl["r12-rl (GRPO)<br/>20 steps<br/>65/130, WebShop 0.74"]:::latest
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
@@ -54,6 +57,22 @@ so r08 stays the reference. Details and paired tests: [results/v2/2026-12-08_fro
 ![r10-drop-dblclick: training reward per GRPO update](docs/figures/r10-drop-dblclick_reward.png)
 
 ![r11-more-miniwob: training reward per GRPO update (stopped at step 14)](docs/figures/r11-more-miniwob_reward.png)
+
+**From r12: new panel and setup** (set-of-marks screenshots, `click_xy`, full observation history; `click-tab-2`
+and `click-checkboxes-large` replace `use-autocomplete` and `click-menu` in the 13 test families), so these numbers
+are not comparable 1:1 with the table above:
+
+| checkpoint | training | MiniWoB test | WebShop mean | WebShop perfect |
+|---|---|---|---|---|
+| base Qwen3.5-0.8B | — | 45/130 | 0.077 | 0/100 |
+| r10@step30 | GRPO | 54/130 | 0.625 | 44/100 |
+| r12sft@step32 | r10 + SFT (teacher + own WebShop traces) | 64/130 | 0.615 | 42/100 |
+| **r12a-sft@step34** | r12sft + SFT on 35B traces (6 min) | **68/130** | 0.729 | 52/100 |
+| r12-rl@step20 | r12sft + 20 GRPO steps (45 min) | 65/130 | **0.735** | **53/100** |
+| Qwen3.5-35B-A3B-FP8 (teacher) | — | 100/130 | 0.469 | 39/100 |
+
+Teacher SFT on non-test families matches 20 GRPO steps at about 1/8 of the GPU time. Per-family tables and costs:
+[results/v2/2026-12-10_sft_r12_eval.md](results/v2/2026-12-10_sft_r12_eval.md).
 
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
 
