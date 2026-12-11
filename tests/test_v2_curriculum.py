@@ -19,6 +19,25 @@ def _miniwob_rows(task, seed, successes, n=8):
     return [_mw(task, seed, 1.0 if i < successes else 0.0, i) for i in range(n)]
 
 
+def test_curriculum_refuses_injected_rows():
+    with pytest.raises(ValueError, match="Re-screen"):
+        cur.screen({"webshop": [{"task_id": 0, "reward": 1}, {"task_id": 0, "reward": 0, "fault": "stale-click"}]})
+
+
+@pytest.mark.parametrize("bad", [{"infra_error": True}, {"context_overflow": True}, {"reward": None}])
+def test_unscored_rows_drop_their_group_and_are_reported(bad):
+    dropped = []
+    out = cur.screen({"webshop": [{"task_id": 0, "reward": 1}, {"task_id": 0, "reward": 0, **bad},
+                                  {"task_id": 1, "reward": 1}]}, dropped=dropped)
+    assert list(out["webshop"]) == ["webshop/goal1"]
+    assert dropped == [("webshop", "webshop/goal0", "all")]
+    rows = _miniwob_rows("browsergym/miniwob.click-a", 42, 4) + [_mw("browsergym/miniwob.click-a", 43, 1.0, 0)]
+    rows[0] = {**rows[0], "result": {"error": "boom"}}
+    dropped = []
+    out = cur.screen({"miniwob": rows}, dropped=dropped)["miniwob"]["browsergym/miniwob.click-a"]
+    assert out["rollouts"] == 1 and dropped == [("miniwob", "browsergym/miniwob.click-a", "seed42")]
+
+
 def test_groups_are_classified_per_prompt_not_per_episode():
     rows = (_miniwob_rows("browsergym/miniwob.click-a", 42, 8)      # all_success
             + _miniwob_rows("browsergym/miniwob.click-a", 43, 0)    # all_fail

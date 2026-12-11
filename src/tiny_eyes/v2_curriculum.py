@@ -19,6 +19,7 @@ manifest records that in `reallocated_from`, it is never silent. WebArena is eva
 from __future__ import annotations
 
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
@@ -68,13 +69,35 @@ def classify(outcomes: list) -> str:
     return "all_success" if outcomes and outcomes[0] else "all_fail"
 
 
-def screen(episodes: Mapping[str, Iterable[Mapping]], scores: Mapping | None = None) -> dict:
-    """{env: {task_key: {family, rollouts, success_rate, groups: {all_success, all_fail, mixed}}}}"""
+def screen(episodes: Mapping[str, Iterable[Mapping]], scores: Mapping | None = None,
+           dropped: list | None = None) -> dict:
+    """{env: {task_key: {family, rollouts, success_rate, groups: {all_success, all_fail, mixed}}}}
+
+    A (task, group) with an unscored row (infra error, overflow, error, no reward) is dropped whole
+    and its (env, task, group) appended to `dropped` (and printed) so it can be re-run.
+    Fault-injected rows raise."""
     buckets: dict[str, dict[str, dict[str, list]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+    bad: set[tuple[str, str, str]] = set()
     for env, rows in episodes.items():
         for ep in rows:
-            buckets[env][task_key(env, ep)][_group_key(env, ep)].append(
+            if env in TRAINABLE and ep.get("fault"):
+                raise ValueError(f"Fault-injected {env} row. Re-screen before building curriculum.")
+            outcome = (ep.get("result") or {}) if env == "miniwob" else ep
+            ident = (env, task_key(env, ep), _group_key(env, ep))
+            if env in TRAINABLE and (ep.get("infra_error") or outcome.get("context_overflow")
+                                     or outcome.get("error") or outcome.get("reward") is None):
+                bad.add(ident)
+                continue
+            buckets[env][ident[1]][ident[2]].append(
                 reward_key(ep.get("reward", 0)) if env == "webshop" else success(env, ep, scores))
+    for env, key, group in sorted(bad):
+        print(f"dropped unscored group: {env} {key} {group}", file=sys.stderr)
+        groups = buckets.get(env, {}).get(key, {})
+        groups.pop(group, None)
+        if not groups:
+            buckets.get(env, {}).pop(key, None)
+    if dropped is not None:
+        dropped.extend(sorted(bad))
     out: dict[str, dict] = {}
     for env, tasks in buckets.items():
         out[env] = {}
