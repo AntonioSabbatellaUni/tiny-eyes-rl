@@ -49,8 +49,9 @@ stop_confirmed() {
 }
 
 # prints "<max gpu util %> <container cpu % of one core over 10 s> <keep_alive 0/1>"
-PROBE='k() { f=/workspace/KEEP_ALIVE; [ -e $f ] || { echo 0; return; }; m=$(head -c 16 $f | tr -dc 0-9)
-  [ $(( $(date +%s) - $(stat -c %Y $f) )) -lt $(( ${m:-'"$KEEP_ALIVE_MIN"'} * 60 )) ] && echo 1 || echo 0; }
+PROBE='k() { f=/workspace/KEEP_ALIVE; t=$(stat -c %Y $f 2>/dev/null) || { echo 0; return; }
+  m=$(head -c 8 $f 2>/dev/null | tr -dc 0-9); m=$((10#${m:-'"$KEEP_ALIVE_MIN"'}))
+  [ $(( $(date +%s) - t )) -lt $(( m * 60 )) ] && echo 1 || echo 0; }
 u() { v=$(awk "/usage_usec/{print \$2}" /sys/fs/cgroup/cpu.stat 2>/dev/null)
   [ -n "$v" ] && echo $v || echo $(( $(cat /sys/fs/cgroup/cpuacct/cpuacct.usage) / 1000 )); }
 a=$(u); sleep 10; b=$(u)
@@ -71,7 +72,7 @@ while true; do
     if gone_now "$status"; then echo "$(date +%T) status=$status, watchdog exits"; exit 0; fi
     echo "$(date +%T) status=$status, still guarding"; sleep "$EVERY"; continue
   fi
-  read -r gpu cpu keep <<< "$(ssh -i ~/.ssh/vast_ai_ed25519 -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
+  read -r gpu cpu keep <<< "$(ssh -i ~/.ssh/vast_ai_ed25519 -o IdentitiesOnly=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
       -p "$port" "root@$host" "$PROBE" 2>/dev/null < /dev/null)"
   if [ -z "$gpu" ]; then
     echo "$(date +%T) probe failed (ssh), not counting"
