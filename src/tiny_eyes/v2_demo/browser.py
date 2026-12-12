@@ -22,6 +22,8 @@ class Observation:
     error: str
     index: Any = field(default=None, compare=False, repr=False)  # ObsIndex for read_element/find_text
 
+    focused: str | None = None
+
     @property
     def ax_lines(self) -> int:
         return self.tree.count("\n") + 1 if self.tree else 0
@@ -81,10 +83,23 @@ class BrowserSession:
                                     self._obs.get("focused_element_bid"))
         self._shown = out.kept_bids
         return Observation(url=self._obs["url"], title=self._title(), tree=out.text,
-                           error=self._obs["last_action_error"], index=out.index)
+                           error=self._obs["last_action_error"], index=out.index,
+                           focused=self._obs.get("focused_element_bid"))
 
     def step(self, action: str) -> Observation:
         self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)
+        return self.observe()
+
+    def refresh(self) -> Observation:
+        """One read-only snapshot after a timeout. observe() alone reads cached state."""
+        from playwright.sync_api import TimeoutError as NavigationTimeout
+
+        page = self.env.page
+        try:
+            page.wait_for_url(lambda url: url != self._obs["url"], wait_until="commit", timeout=750)
+        except NavigationTimeout:
+            pass
+        self._obs = self.env._get_obs()  # BrowserGym 0.14.3, without dispatching another action
         return self.observe()
 
     def screenshot_png(self) -> bytes:

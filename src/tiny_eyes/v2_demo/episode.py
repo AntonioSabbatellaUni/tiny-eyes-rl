@@ -16,6 +16,7 @@ Prompt rules (v2 training contract):
 from __future__ import annotations
 
 import base64
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -25,10 +26,10 @@ from urllib.parse import urlsplit
 
 from tiny_eyes.v2_demo.generate import split_thinking
 from tiny_eyes.v2_model_client import ModelServerError
-from tiny_eyes.v2_obs import cap_history
+from tiny_eyes.v2_obs import cap_history, page_history
 from tiny_eyes.v2_policy import (BID_ERROR, CHAT_STOP_TOKENS, PROMPT_VERSION,
                                  SCREENSHOT_BUDGET_ERROR, TOOLS_MODE, parse_observation_call,
-                                 parse_reply, tool_call_to_action, tool_reject_reason,
+                                 parse_reply, recovery_hint, tool_call_to_action, tool_reject_reason,
                                  user_message)
 from tiny_eyes.v2_prompt_variants import system_prompt, tool_contract
 
@@ -90,6 +91,15 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     summary: dict[str, Any] = {"outcome": None, "steps": 0, "actions": 0, "invalid": 0,
                                "screenshots": 0, "thinking_token_counts": [],
                                "forced_close_decisions": 0}
+    mode = os.getenv("TINY_EYES_RELIABILITY", "legacy")
+    if mode not in {"legacy", "recovery", "history"} or (mode != "legacy" and not TOOLS_MODE):
+        raise ValueError("Use legacy or select tools mode for recovery/history")
+    recovery = mode != "legacy"
+    summary.update(harness=mode, blocked_repeats=0, action_errors=0, lookups=0)
+    page_start = 0
+    new_page = False
+    attempts = []
+    uncertain = set()
     obs = browser.observe()
     shot = None  # (w, h) of the screenshot the model saw of the current page: click_xy bounds
     emit("observation", step=0, **_observed(obs))
@@ -129,15 +139,25 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             if not history:
                 history.append({"role": "user", "content": content})
             elif feedback is not None:  # as training: feedback, any image, then the observation
+                if new_page:
+                    page_start = len(history)
                 images = [part for part in content if part["type"] == "image"]
-                history.append({"role": "tool", "content": [
-                    {"type": "text", "text": feedback}, *images, text] if images
-                    else f"{feedback}\n\n{text['text']}"})
+                if mode == "history" and not new_page and not images:
+                    detail = f" {prompt_error}" if prompt_error and prompt_error != feedback else ""
+                    history.append({"role": "tool", "content": feedback + detail})
+                else:
+                    history.append({"role": "tool", "content": [
+                        {"type": "text", "text": feedback}, *images, text] if images
+                        else f"{feedback}\n\n{text['text']}"})
+            new_page = False
             feedback = None
             # Full history as in training (MiniWoB fits); long real pages would overflow
             # max_model_len, so then keep only the newest observation in full.
-            size = sum(len(str(m["content"])) for m in history)
-            shown = history if size <= HISTORY_CHAR_BUDGET else cap_history(history, "latest")
+            if mode == "history":
+                shown = page_history(history, page_start, HISTORY_CHAR_BUDGET)
+            else:
+                size = sum(len(str(m["content"])) for m in history)
+                shown = history if size <= HISTORY_CHAR_BUDGET else cap_history(history, "latest")
             messages = [{"role": "system", "content": system}, *shown]
         else:
             messages = [{"role": "system", "content": system}, *history[-2 * HISTORY_TURNS:],
@@ -192,16 +212,39 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
              thinking_tokens=thinking_tokens, forced_close=forced_close,
              valid=action is not None, llm_s=llm_s, **_observed(obs))
 
-        if action is None:
+        blocked = False
+        if recovery and action != "done()":
+            key = (action is None, action or tool_call_to_action(reply) or reply.strip())
+            check = (not action or parse_observation_call(action) is not None
+                     or action == "get_screenshot()" or (obs.url, action) in uncertain)
+            if check:
+                attempts = [*attempts[-3:], key]
+            cycle = len(attempts) == 4 and attempts[:2] == attempts[2:]
+            if (obs.url, action) in uncertain or (check and attempts.count(key) >= 2):
+                blocked = True
+                summary["blocked_repeats"] += 1
+                summary["invalid"] += 1
+                feedback = prompt_error = ("No new result. Inspect the current controls or change the "
+                                           "query or offset. Do not repeat the previous action.")
+                record["blocked"] = True
+                emit("blocked", step=step, action=action, reason=feedback)
+                if cycle or attempts.count(key) >= REPEAT_LIMIT:
+                    summary["outcome"] = "stuck: repeated attempts without progress"
+        if blocked:
+            pass
+        elif action is None:
             summary["invalid"] += 1
             history.extend(_past_turn(cfg.goal, obs.url, prompt_error, reply))
             if TOOLS_MODE:  # as training: generic tool feedback, the reason in the observation
                 feedback, prompt_error = BID_ERROR, tool_reject_reason(reply, tool_tree, shot)
+                if recovery:
+                    prompt_error = recovery_hint(reply, obs.tree, obs.focused, prompt_error)
             else:
                 prompt_error = (f"reply {reply[:120]!r} is not one permitted call with a BID "
                                 "from the current tree")
         elif TOOLS_MODE and (call := parse_observation_call(action)) is not None:
             # read_element / find_text: no page change; the result is its own tool turn
+            summary["lookups"] += 1
             result = obs.index.run_tool(call)
             tool_context.append(result)
             history.append({"role": "tool", "content": result})
@@ -223,6 +266,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 record["screenshot"] = trajectory.save_png(step, png)
                 emit("screenshot", step=step, bytes=len(png),
                      image=base64.b64encode(png).decode())
+                new_page = True
                 pending_png, prompt_error = png, None
                 shot = _png_size(png)
                 feedback = "Requested screenshot."
@@ -236,18 +280,40 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 summary["outcome"] = f"stuck: {action} issued {REPEAT_LIMIT} times in a row"
                 record["action_error"] = "not executed: repeat limit"
             else:
-                before = obs.url
+                new_page = True
+                before, previous_tree, focus = obs.url, obs.tree, obs.focused
                 obs = browser.step(action)
+                error = obs.error
+                if error:
+                    summary["action_errors"] += 1
+                timeout = recovery and "timeout" in (error or "").lower()
+                if timeout:
+                    uncertain.add((before, action))
+                    if before == obs.url:
+                        obs = browser.refresh()
+                if recovery:
+                    attempts.clear()
+                    if before != obs.url or previous_tree != obs.tree or focus != obs.focused:
+                        last_action, repeats = None, 0
                 shot = None
                 summary["actions"] += 1
-                record["action_error"] = obs.error or None
+                record["action_error"] = error or None
                 history.extend(_past_turn(cfg.goal, before, prompt_error, reply))
                 prompt_error = obs.error or None
                 if TOOLS_MODE:  # as training: generic wording; the step log keeps the real error
                     prompt_error = "unsafe_or_invalid" if obs.error else None
                     feedback = BID_ERROR if obs.error else "Action executed."
+                    if recovery and error and not timeout:
+                        feedback = "Browser action failed. Check the current target and state."
+                        prompt_error = "Action unavailable"
+                    if timeout:
+                        prompt_error = None
+                        feedback = ("Address changed after timeout. Inspect the destination before proceeding."
+                                    if before != obs.url else
+                                    "Outcome unknown after timeout. Check the current state. Do not resubmit.")
+                        record["timeout_state"] = "navigated" if before != obs.url else "unknown"
                     tool_context = []
-                emit("observation", step=step, action=action, error=obs.error or None,
+                emit("observation", step=step, action=action, error=error or None,
                      **_observed(obs))
                 emit("view", step=step,  # viewer-only thumbnail; the model does not get it
                      image=base64.b64encode(browser.view_jpeg()).decode())
@@ -283,7 +349,7 @@ def run_free_url(cfg: EpisodeConfig, generator, *, emit: Emit, stop: threading.E
     trajectory.write({"type": "start", "run_id": cfg.run_id, "url": cfg.url, "goal": cfg.goal,
                       "model": cfg.model, "max_steps": cfg.max_steps,
                       "max_new_tokens": cfg.max_new_tokens, "seed": cfg.seed,
-                      "prompt_version": PROMPT_VERSION,
+                      "prompt_version": PROMPT_VERSION, "harness": os.getenv("TINY_EYES_RELIABILITY", "legacy"),
                       "enable_thinking": cfg.enable_thinking})
     browser = BrowserSession(cfg.url, cfg.goal, chromium_path=chromium_path or find_chromium())
     try:

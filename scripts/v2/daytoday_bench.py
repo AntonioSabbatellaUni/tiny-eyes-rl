@@ -36,15 +36,15 @@ sys.path.insert(0, str(ROOT / "src"))
 from tiny_eyes.v2_daytoday import (AnswerCapture, goal_text, is_blocked, judge,  # noqa: E402
                                    load_manifest, tasks_for, validate_manifest)
 from tiny_eyes.v2_demo.episode import EpisodeConfig, run_free_url  # noqa: E402
-from tiny_eyes.v2_demo.generate import HFGenerator, _hf_message  # noqa: E402
-from tiny_eyes.v2_policy import PROMPT_VERSION  # noqa: E402
+from tiny_eyes.v2_demo.generate import HFGenerator  # noqa: E402
+from tiny_eyes.v2_policy import PROMPT_VERSION, TOOLS_MODE  # noqa: E402
 
 OBS_VERSION = "v2_demo v2_obs.flatten_tree (BrowserGym flatten + clickable generics) + compress_observation"
 # Every file that decides what the model sees or how an episode runs. The working tree is shared
 # with other agents, so the run records a hash of these files and a copy of them.
 PIPELINE_FILES = ["src/tiny_eyes/v2_demo/episode.py", "src/tiny_eyes/v2_demo/browser.py",
                   "src/tiny_eyes/v2_demo/generate.py", "src/tiny_eyes/v2_demo/trajectory.py",
-                  "src/tiny_eyes/v2_policy.py", "src/tiny_eyes/v2_prompt_variants.py",
+                  "src/tiny_eyes/v2_policy.py", "src/tiny_eyes/v2_model_client.py", "src/tiny_eyes/v2_prompt_variants.py",
                   "src/tiny_eyes/v2_rollouts.py", "src/tiny_eyes/v2_daytoday.py", "src/tiny_eyes/v2_obs.py",
                   "scripts/v2/daytoday_bench.py", "manifests/v2_daytoday_tasks.json"]
 
@@ -80,40 +80,9 @@ SELF_MARKERS = ("daytoday_bench",)
 
 
 class GreedyHFGenerator(HFGenerator):
-    """HFGenerator with greedy decoding (do_sample=False) and per-call token counts.
+    """Use the demo's two-stage thinking and action budget with greedy decoding."""
 
-    The seed argument is accepted for the episode loop's interface and ignored: greedy decoding
-    is deterministic.
-    """
-
-    last_prompt_tokens = 0
-    last_user_tokens = 0
-
-    def generate(self, messages, *, max_new_tokens: int, seed: int) -> str:
-        from io import BytesIO
-
-        from PIL import Image
-
-        hf_messages = [_hf_message(m, Image, BytesIO) for m in messages]
-        batch = self.processor.apply_chat_template(
-            hf_messages, tokenize=True, return_dict=True, return_tensors="pt",
-            add_generation_prompt=True, enable_thinking=self.enable_thinking,
-        ).to(self.model.device)
-        with self.torch.inference_mode():
-            out = self.model.generate(**batch, do_sample=False, max_new_tokens=max_new_tokens,
-                                      eos_token_id=self.stop_ids)
-        self.last_prompt_tokens = int(batch.input_ids.shape[1])
-        user = messages[-1]["content"]
-        text = user if isinstance(user, str) else "".join(
-            p.get("text", "") for p in user if p["type"] == "text")
-        self.last_user_tokens = len(self.processor.tokenizer(text, add_special_tokens=False)
-                                    .input_ids)
-        raw = self.processor.decode(out[0, batch.input_ids.shape[1]:], skip_special_tokens=False)
-        thought = raw.split("</think>", 1)[0].replace("<think>", "")
-        self.last_thinking_tokens = (len(self.processor.tokenizer(
-            thought, add_special_tokens=False).input_ids) if self.enable_thinking else 0)
-        self.last_forced_close = self.enable_thinking and "</think>" not in raw
-        return raw
+    sampling = {"do_sample": False}
 
 
 def busy_processes() -> list[str]:
@@ -153,7 +122,10 @@ def mean(values) -> float | None:
 
 
 def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
-    capture = AnswerCapture(generator, enable_thinking=args.enable_thinking)
+    answer_task = task["kind"] == "answer"
+    capture = AnswerCapture(generator, enable_thinking=args.enable_thinking, answer_task=answer_task)
+    goal = (task["goal"] + "\nFinish by calling answer with the requested text."
+            if TOOLS_MODE and answer_task else goal_text(task))
     seen = {"invalid": 0, "action_errors": 0, "urls": [], "actions": [], "llm_s": 0.0}
 
     def emit(kind, **data):
@@ -166,10 +138,10 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
         elif kind == "step" and data.get("action_error"):
             seen["action_errors"] += 1
 
-    cfg = EpisodeConfig(url=task["start_url"], goal=goal_text(task),
+    cfg = EpisodeConfig(url=task["start_url"], goal=goal,
                         run_id=f"daytoday-{args.run_name}-{task['id']}", model=args.model_name,
                         max_steps=args.max_decisions, max_new_tokens=args.max_new_tokens,
-                        seed=0, screenshot_policy=args.screenshot_policy,
+                        seed=args.seed, screenshot_policy=args.screenshot_policy,
                         enable_thinking=args.enable_thinking)
     started = time.perf_counter()
     error = None
@@ -186,12 +158,18 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
                     invalid=seen["invalid"], action_errors=seen["action_errors"],
                     urls_seen=seen["urls"])
     if error:
-        verdict["tag"] = "runner-error"
+        verdict.update(tag="runner-error", success=False)
+    elif is_blocked(summary.get("final_url"), summary.get("final_title")):
+        verdict.update(tag="site-blocked", success=False)
+    elif "context window" in str(summary.get("outcome")):
+        verdict.update(tag="context-overflow", success=False)
     return {"task_id": task["id"], "split": task["split"], "site": task["site"],
             "kind": task["kind"], "answer_type": task["answer_type"],
             "start_url": task["start_url"], "run": args.run_name, "model": args.model_name,
-            "model_dir": args.model_dir, "prompt_version": PROMPT_VERSION,
+            "model_dir": args.model_dir, "served_model": args.served_model, "prompt_version": PROMPT_VERSION,
             "obs_version": OBS_VERSION, "pipeline_sha": PIPELINE_SHA, "decoding": "greedy",
+            "seed": args.seed, "harness": os.getenv("TINY_EYES_RELIABILITY", "legacy"),
+            "blocked_repeats": summary.get("blocked_repeats", 0), "lookups": summary.get("lookups", 0),
             "max_decisions": args.max_decisions, "max_new_tokens": args.max_new_tokens,
             "screenshot_policy": args.screenshot_policy,
             "enable_thinking": args.enable_thinking, "answer": capture.answer,
@@ -204,7 +182,7 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
             "forced_close_decisions": capture.forced_close_decisions,
             "forced_close_share": (capture.forced_close_decisions / len(capture.thinking_tokens)
                                    if capture.thinking_tokens else 0),
-            "invalid": seen["invalid"], "action_errors": seen["action_errors"],
+            "invalid": summary.get("invalid", seen["invalid"]), "action_errors": seen["action_errors"],
             "final_url": summary.get("final_url"), "final_title": summary.get("final_title"),
             "wall_s": round(wall, 2), "llm_s": round(seen["llm_s"], 2),
             "prompt_tokens_mean": mean(capture.prompt_tokens),
@@ -249,16 +227,15 @@ def write_report(jsonl: Path, md: Path, run_name: str) -> None:
     lines = [
         f"# Day-to-day live-web bench — {run_name} — {DATE}",
         "",
-        "Protocol: v2 demo episode loop (`tiny_eyes.v2_demo.episode.run_free_url`), BrowserGym "
-        "AXTree observation, frozen v2 prompt (`" + (rows[0]["prompt_version"] if rows else "?") + "`) with the screenshot "
-        "policy `initial+on_demand`, greedy decoding, at most 15 decisions, 256 new tokens per "
-        "decision, one episode per task (seed 0), headless Chromium, live public sites. Answer "
-        "tasks get the suffix that asks for `send_msg_to_user('<answer>')`; the checker matches "
-        "the captured answer. Navigation tasks pass when the final URL matches the pattern.",
+        f"Greedy, one session per task, harness {rows[0].get('harness', 'legacy')}, "
+        f"seed {rows[0].get('seed', 0)}, screenshot policy {rows[0]['screenshot_policy']}, "
+        f"{rows[0]['max_decisions']} decisions, {rows[0]['max_new_tokens']} token budget. "
+        "Answers use the task checker. Navigation uses the final address." if rows else "No data.",
         "",
         f"Observation version: {rows[0]['obs_version'] if rows else '—'}. Pipeline fingerprint "
-        f"`{rows[0].get('pipeline_sha', '—') if rows else '—'}` (files copied next to the jsonl). Model: "
-        f"`{rows[0]['model'] if rows else '—'}` (`{rows[0]['model_dir'] if rows else '—'}`).",
+        f"`{rows[0].get('pipeline_sha', '—') if rows else '—'}`. "
+        f"Model `{rows[0]['model'] if rows else '—'}` "
+        f"(`{(rows[0].get('served_model') or rows[0]['model_dir']) if rows else '—'}`).",
         "",
         "Single trial per task: a diagnostic sample, not a success rate. Live sites can change "
         "between runs; a changed answer shows up as a failure tagged `wrong-answer`/`premature-done`.",
@@ -307,6 +284,7 @@ def main(argv=None) -> None:
     ap.add_argument("--split", choices=["dev", "test", "all"], default="all")
     ap.add_argument("--only", default="", help="comma-separated task ids (debugging)")
     ap.add_argument("--run-name", default="baseline")
+    ap.add_argument("--seed", type=int, default=0, help="session identifier for paired greedy runs")
     ap.add_argument("--model-name", default="qwen3.5-0.8b-original")
     ap.add_argument("--model-dir", default="runs/v2-smoke/hf")
     ap.add_argument("--model-url", default=None,
@@ -349,24 +327,38 @@ def main(argv=None) -> None:
         preflight_sites(manifest, args, chromium)
         return
 
-    snapshot_pipeline(out, args.run_name)
     print(f"pipeline fingerprint {PIPELINE_SHA}", flush=True)
     tasks = tasks_for(manifest, args.split)
     if args.only:
         wanted = set(args.only.split(","))
         tasks = [t for t in tasks if t["id"] in wanted]
     done_ids = set()
+    previous_models = set()
     if jsonl.exists():
-        done_ids = {json.loads(line)["task_id"] for line in jsonl.read_text().splitlines() if line}
+        expected = dict(pipeline_sha=PIPELINE_SHA, seed=args.seed, model=args.model_name,
+                        model_dir=args.model_dir, prompt_version=PROMPT_VERSION,
+                        max_new_tokens=args.max_new_tokens, max_decisions=args.max_decisions,
+                        enable_thinking=args.enable_thinking, screenshot_policy=args.screenshot_policy,
+                        harness=os.getenv("TINY_EYES_RELIABILITY", "legacy"))
+        for line in jsonl.read_text().splitlines():
+            row = json.loads(line)
+            if any(row.get(k) != v for k, v in expected.items()):
+                raise SystemExit("Existing run uses a different protocol. Choose a new --run-name.")
+            previous_models.add(row["served_model"])
+            done_ids.add(row["task_id"])
     tasks = [t for t in tasks if t["id"] not in done_ids]
     if not tasks:
         print("nothing to run (all selected tasks already recorded in this run)", flush=True)
         return
 
+    args.served_model = None
     if args.model_url:  # the shared model server: no local MPS model, so no slot to wait for
         from tiny_eyes.v2_model_client import ModelClient, RemoteGenerator, api_key_from_env
 
         client = ModelClient(args.model_url, api_key=api_key_from_env())
+        args.served_model = client.served_model()
+        if TOOLS_MODE and (not args.enable_thinking or not client._is_vllm()):
+            raise SystemExit("Native tools need --thinking true and vLLM")
         generator = RemoteGenerator(client, temperature=0.0, top_p=1.0,
                                     enable_thinking=args.enable_thinking)
         print(f"model server {client.base_url} serving {client.served_model()}; {len(tasks)} tasks",
@@ -378,6 +370,9 @@ def main(argv=None) -> None:
                                       enable_thinking=args.enable_thinking)
         print(f"model loaded: {model_dir} on {generator.device}; {len(tasks)} tasks", flush=True)
 
+    if previous_models and previous_models != {args.served_model}:
+        raise SystemExit("Existing run used a different server model")
+    snapshot_pipeline(out, args.run_name)
     started = time.time()
     last_status = started
     finished = 0

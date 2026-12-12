@@ -574,6 +574,21 @@ def history_summary(url: str, title: str, action: str | None) -> str:
     return f"[earlier page omitted: {url} {shown}; action taken: {action or 'none'}]"
 
 
+def page_history(history: list[dict], page_start: int, budget: int) -> list[dict]:
+    """Keep the current page and all its lookups. Image bytes are not text tokens."""
+    size = 0
+    for message in history:
+        body = message["content"]
+        size += len(body) if isinstance(body, str) else sum(
+            len(part.get("text", "")) if part.get("type") == "text" else 4096 for part in body)
+    if size <= budget:
+        return history
+    # Keep original assistant calls exactly once. Never let a bare read replace the goal.
+    return [m if i >= page_start or m["role"] == "assistant" else
+            {"role": m["role"], "content": "[previous observation omitted]"}
+            for i, m in enumerate(history)]
+
+
 def cap_history(history: list[dict], mode: str) -> list[dict]:
     """Chat history with earlier observations cut down (mode "latest"); "full" returns it unchanged.
 

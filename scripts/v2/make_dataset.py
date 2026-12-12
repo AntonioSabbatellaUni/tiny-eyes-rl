@@ -73,7 +73,7 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
     root.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(MANIFEST.read_text())
     webshop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
-    proposed = json.loads(PROPOSED.read_text()) if PROPOSED.exists() else {}
+    proposed = json.loads(PROPOSED.read_text())
     val_tasks = [item["task_id"] for item in (proposed or manifest)["validation"]]
     test_tasks = test_families(manifest, proposed)
     train_seeds = int(os.environ.get("TINY_EYES_V2_TRAIN_SEEDS", "128"))
@@ -95,6 +95,11 @@ def main(out_dir: str, curriculum: str | None = None) -> None:
             raise SystemExit(f"refused: test family in curriculum train list: {set(train_tasks) & test_tasks}")
         if set(train_tasks) & set(val_tasks):
             raise SystemExit("refused: validation family in curriculum train list")
+        allowed = {item["task_id"] for m in (manifest, proposed) for item in m["train"]}
+        reserved = {item["task_id"] for m in (manifest, proposed) for item in m["validation"]}
+        unknown = {t for t in train_tasks if env_of(t) == "miniwob"} - (allowed - reserved)
+        if unknown:
+            raise SystemExit(f"refused: unapproved MiniWoB families: {sorted(unknown)}")
         webshop_train = {f"webshop/goal{e['task_id']}" for e in webshop["train"]}
         bad_webshop = {t for t in train_tasks if t.startswith("webshop/")} - webshop_train
         if bad_webshop:

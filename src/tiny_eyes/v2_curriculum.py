@@ -73,6 +73,11 @@ def screen(episodes: Mapping[str, Iterable[Mapping]], scores: Mapping | None = N
     buckets: dict[str, dict[str, dict[str, list]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     for env, rows in episodes.items():
         for ep in rows:
+            outcome = (ep.get("result") or {}) if env == "miniwob" else ep
+            if env in TRAINABLE and (ep.get("infra_error") or outcome.get("context_overflow")
+                                     or outcome.get("error") or outcome.get("reward") is None
+                                     or ep.get("fault")):
+                raise ValueError(f"Unscored or fault-injected {env} row. Re-screen before building curriculum.")
             buckets[env][task_key(env, ep)][_group_key(env, ep)].append(
                 reward_key(ep.get("reward", 0)) if env == "webshop" else success(env, ep, scores))
     out: dict[str, dict] = {}

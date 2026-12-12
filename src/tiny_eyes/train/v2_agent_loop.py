@@ -162,9 +162,6 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
     def _append_context_tokens(self, st: _Traj, ids: list[int]) -> None:
         self._append_tokens(st, ids, 0)
 
-    def _append_sampled_tokens(self, st: _Traj, ids: list[int]) -> None:
-        self._append_tokens(st, ids, 1)
-
     async def _merge_context(self, st: _Traj, previous: list[dict]) -> bool:
         """Add the messages appended since `previous`. False (state reverted) on overflow."""
         saved = (list(st.prompt_ids), list(st.response_mask), list(st.response_logprobs))
@@ -355,7 +352,8 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     natural = thought_ids[-len(think_end_ids):] == think_end_ids
                     if not natural and 0 < len(thought_ids) < self.max_new_tokens \
                             and thought_ids[-1] not in eos_ids:
-                        self._append_sampled_tokens(st, think_end_ids)
+                        # The consumed delimiter has no rollout log probability.
+                        self._append_context_tokens(st, think_end_ids)
                         thought_ids += think_end_ids
                         natural = True  # some backends consume the matched stop token
                     elif not natural:
@@ -424,6 +422,9 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                     tool_context.clear()
                     actions.append({"kind": "screenshot", "turn": turn})
                     if not await self._merge_context(st, previous):
+                        if "png" in resp:  # rollback the image along with its placeholder tokens
+                            st.image_data.pop()
+                            screenshots_delivered -= 1
                         break
                     continue
 

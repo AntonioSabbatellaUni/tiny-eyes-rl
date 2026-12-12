@@ -45,6 +45,13 @@ def test_daytoday_reports_tokens_and_invalid_as_not_recorded_and_excludes_infra_
     assert s["tokens_per_task"] is None and s["invalid_per_episode"] is None
 
 
+def test_outages_and_overflows_are_unscored():
+    summary = ev.summarize([ev.webshop_episode({"infra_error": "offline"}),
+                            ev.miniwob_episode({"infra_error": True, "result": {"reward": 0}}),
+                            ev.daytoday_episode({"tag": "context-overflow"})])
+    assert summary["completed"] == 0 and summary["context_overflow"] == 1
+
+
 def test_a_missing_value_is_never_reported_as_zero():
     s = ev.summarize([ev.Episode(True, True, None, 3, None, 2.0)])
     assert s["tokens_per_task"] is None and s["invalid_per_episode"] is None
@@ -115,3 +122,24 @@ def test_webshop_context_overflow_is_counted():
     s = ev.summarize([ev.webshop_episode({"reward": 1.0, "terminal_reason": "purchased", "decisions": []}),
                       ev.webshop_episode(over)])
     assert s["completed"] == 1 and s["context_overflow"] == 1
+
+
+def test_paired_reliability_requires_all_trials_and_perfect_shop(tmp_path):
+    import pytest
+    spec = importlib.util.spec_from_file_location("rel", ROOT / "scripts/v2/reliability.py")
+    rel = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rel)
+    path = tmp_path / "rows.jsonl"
+
+    def panel(values):
+        path.write_text("".join(json.dumps(dict(split="validation", sample=i, task_id=7,
+                                                temperature=.8, reward=r, sample_seed=i)) + "\n"
+                                for i, r in enumerate(values)))
+        return rel.read_panel([path], "webshop", 3, 1)
+
+    result = rel.compare(panel([1, .5, 0]), panel([1, 1, 1]))
+    assert result["paired_all"] == {"win": 1}
+    assert result["control"]["pass_all"] == 0 and result["control"]["pass_any"] == 1
+    assert result["control"]["mean_reward"] == .5
+    with pytest.raises(ValueError, match="expected"):
+        panel([1, 1])

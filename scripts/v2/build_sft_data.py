@@ -26,11 +26,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from tiny_eyes.v2_policy import tool_call_to_action
+
 TURN = re.compile(r"<\|im_start\|>(\w+)\n(.*?)<\|im_end\|>", re.S)
 TOOL_RESPONSE = re.compile(r"<tool_response>\n?(.*?)\n?</tool_response>", re.S)
 REPLY = re.compile(r"<think>((?!</think>).)*</think>\s*<tool_call>((?!<tool_call>).)*</tool_call>\s*", re.S)
@@ -66,6 +71,10 @@ def parse_chatml(text: str) -> tuple[list[dict], list[dict]]:
 
 def normalize(rec: dict, source: str) -> dict | None:
     """One input record -> output row (before the split/reward filter), or None if unusable."""
+    result = rec.get("result") or {}
+    if (rec.get("infra_error") or rec.get("error") or result.get("error")
+            or result.get("context_overflow") or rec.get("context_overflow")):
+        return None
     if "text" in rec:
         if "<|vision_start|>" in rec["text"]:
             return None
@@ -88,7 +97,17 @@ def normalize(rec: dict, source: str) -> dict | None:
     replies = [m["content"] for m in messages if m["role"] == "assistant"]
     if not task or reward is None or not replies or not all(REPLY.fullmatch(r) for r in replies):
         return None  # every reply: one closed thought, then exactly one tool call (no forced-close spill)
+    mask = []
+    if rec.get("fault"):
+        steps = rec.get("actions", [])
+        if (rec["fault"] != "stale-click" or len(steps) != len(replies) or len(steps) < 2
+                or not steps[0].get("injected") or not steps[0].get("rejected")
+                or steps[0].get("reply") != replies[0]):
+            return None
+        mask = [0]
     return {"messages": messages, "tools": tools, "task": task, "reward": float(reward),
+            "mask_assistant": mask, "fault": rec.get("fault"), "sample_seed": rec.get("sample_seed"),
+            "prompt_version": rec.get("prompt_version"), "served_model": rec.get("served_model"),
             "source": source, "seed": rec.get("seed"), "split": rec.get("split")}
 
 
@@ -101,35 +120,100 @@ def keep(row: dict, train: set[str], shop_train: set[str], min_webshop: float) -
             and seed is not None and 0 <= int(seed) < 100_000)
 
 
-def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0) -> list[dict]:
+def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
+          best_of: bool = False) -> list[dict]:
     train, shop_train = held_out()
     out, seen, per = [], set(), Counter()
+    winners = {}
+    cohorts = set()
     for path in paths:
         for line in Path(path).read_text().splitlines():
             if not line.strip():
                 continue
-            row = normalize(json.loads(line), str(path))
+            rec = json.loads(line)
+            row = normalize(rec, str(path))
             if row is None or not keep(row, train, shop_train, min_webshop):
+                continue
+            if best_of:
+                # Only fresh screen/rollout records carry per-decision evidence.
+                steps = rec.get("actions") or rec.get("decisions") or []
+                replies = [m["content"] for m in row["messages"] if m["role"] == "assistant"]
+                if len(steps) != len(replies) or not steps:
+                    continue
+                if any(step.get("kind") == "invalid" or step.get("rejected") or step.get("error")
+                       for step in steps[len(row["mask_assistant"]):]):
+                    continue
+                actions = tuple(tool_call_to_action(r.split("</think>", 1)[1]) for r in replies)
+                if None in actions or any(a == b == c for a, b, c in zip(actions, actions[1:], actions[2:])):
+                    continue
+                cohorts.add(row["fault"])
+                if len(cohorts) > 1:
+                    raise ValueError("Select injected and clean cohorts separately")
+                group = (row["task"], None if row["task"].startswith("webshop/") else row["seed"])
+                rank = (len(actions), sum(map(len, replies)), str(row["sample_seed"]))
+                if group not in winners or rank < winners[group][0]:
+                    winners[group] = (rank, row)
                 continue
             key = (row["task"], json.dumps([m["content"] for m in row["messages"] if m["role"] == "assistant"]))
             if key in seen or per[row["task"]] >= per_family:
                 continue
             seen.add(key)
             per[row["task"]] += 1
-            row.pop("seed")
-            row.pop("split")
             out.append(row)
+    for group in sorted(winners):
+        _, row = winners[group]
+        if per[row["task"]] < per_family:
+            out.append(row)
+            per[row["task"]] += 1
     return out
+
+
+def balanced_batch(recoveries, teachers, shop):
+    """A fixed-size experiment. Never silently backfill a weak source with easy rows."""
+    rng = random.Random(0)
+    result, seen, counts = [], set(), Counter()
+    for name, rows in [("recovery", recoveries), ("teacher", teachers), ("shop", shop)]:
+        rows = list(rows)
+        rng.shuffle(rows)
+        kept = 0
+        for row in rows:
+            task = row["task"]
+            if task.startswith("webshop/") != (name == "shop"):
+                continue
+            if bool(row["fault"]) != (name == "recovery"):
+                continue
+            key = (task, row["seed"] if name != "shop" else None)
+            if key in seen or counts[task] >= 12:
+                continue
+            seen.add(key)
+            counts[task] += 1
+            result.append({**row, "cohort": name})
+            kept += 1
+            if kept == 32:
+                break
+        if kept < 32:
+            raise ValueError(f"{name} has {kept}/32 eligible distinct successes. Collect more before fitting.")
+    return result
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
     ap.add_argument("inputs", nargs="+")
+    ap.add_argument("--astra-mix", action="store_true",
+                    help="Three raw inputs in order: stale-probe, teacher screen, perfect shop rollouts")
+    ap.add_argument("--best-of", action="store_true", help="Shortest clean success per task and seed")
     ap.add_argument("--per-family", type=int, default=10)
     ap.add_argument("--min-webshop", type=float, default=1.0, help="WebShop reward to keep (default: perfect)")
     args = ap.parse_args()
-    rows = build(args.inputs, args.per_family, args.min_webshop)
+    if args.astra_mix:
+        if len(args.inputs) != 3 or args.best_of or args.min_webshop != 1.0:
+            ap.error("--astra-mix requires exactly three raw sources and default reward filter")
+        rows = balanced_batch(*(build([path], 12, best_of=True) for path in args.inputs))
+    else:
+        rows = build(args.inputs, args.per_family, args.min_webshop, best_of=args.best_of)
+    if not rows:
+        raise SystemExit("No usable episodes. No output written.")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
     print(f"{len(rows)} episodes, {len(Counter(r['task'] for r in rows))} tasks -> {args.out}")

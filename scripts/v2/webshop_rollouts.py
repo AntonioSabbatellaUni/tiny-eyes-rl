@@ -231,6 +231,8 @@ def main() -> None:
     manifest = json.loads(Path(args.manifest).read_text())
     indices = ([int(x) for x in args.indices.split(",")] if args.indices
                else [e["task_id"] for e in manifest[args.split]])
+    if len(set(indices)) != len(indices) or set(indices) - {int(e["task_id"]) for e in manifest[args.split]}:
+        raise SystemExit("--indices must be unique members of the selected split")
     enable_thinking = args.thinking == "true"
     if args.model_url:
         from tiny_eyes.v2_model_client import ModelClient, RemoteSampler, api_key_from_env
@@ -274,6 +276,9 @@ def main() -> None:
                     ep = run_episode(args.base, index, sample, index * 100000 + sample * 997,
                                      get_sampler(), args.max_decisions, args.split,
                                      enable_thinking=enable_thinking, started=started)
+                    ep.update(enable_thinking=enable_thinking, max_new_tokens=args.max_new_tokens,
+                              max_decisions=args.max_decisions, history="full" if TOOLS_MODE else "latest",
+                              served_model=getattr(client, "model", args.model_name) if args.model_url else args.checkpoint)
                     break
                 except Exception as exc:  # noqa: BLE001
                     if not is_infra(exc):  # an agent/parser bug is a scored failure, never hidden

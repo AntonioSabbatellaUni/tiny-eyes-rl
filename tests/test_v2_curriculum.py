@@ -19,6 +19,12 @@ def _miniwob_rows(task, seed, successes, n=8):
     return [_mw(task, seed, 1.0 if i < successes else 0.0, i) for i in range(n)]
 
 
+@pytest.mark.parametrize("bad", [{"infra_error": True}, {"context_overflow": True}, {"fault": "stale-click"}])
+def test_curriculum_refuses_unscored_or_injected_variance(bad):
+    with pytest.raises(ValueError, match="Re-screen"):
+        cur.screen({"webshop": [{"task_id": 0, "reward": 1}, {"task_id": 0, "reward": 0, **bad}]})
+
+
 def test_groups_are_classified_per_prompt_not_per_episode():
     rows = (_miniwob_rows("browsergym/miniwob.click-a", 42, 8)      # all_success
             + _miniwob_rows("browsergym/miniwob.click-a", 43, 0)    # all_fail

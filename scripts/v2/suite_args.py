@@ -37,6 +37,9 @@ def run(args: list[str]) -> str:
     if kind == "webshop-train":
         ids = json.loads(WS.read_text())["screen_train_goal_ids"]
         return ",".join(map(str, ids[:n]))
+    if kind == "webshop-validation":
+        ids = _ids(json.loads(WS.read_text())["validation"])
+        return ",".join(map(str, ids[:n]))
     if kind == "webshop-test":
         return ",".join(map(str, _ids(json.loads(WS.read_text())["test"])))
     if kind == "webarena-eval":

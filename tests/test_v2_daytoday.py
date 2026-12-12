@@ -280,3 +280,20 @@ def test_capture_double_quoted_answer_with_apostrophe():
     capture = AnswerCapture(FakeInner(['send_msg_to_user("Don\'t stop")']))
     capture.generate([], max_new_tokens=8, seed=0)
     assert capture.answer == "Don't stop"
+
+
+def test_native_answer_is_local_and_schemas_reach_client():
+    from types import SimpleNamespace
+    from tiny_eyes.v2_policy import tool_call_to_action
+    from tiny_eyes.v2_demo.generate import split_thinking
+    reply = "<think>x</think><tool_call><function=answer><parameter=text>Bern</parameter></function></tool_call>"
+    gen = SimpleNamespace(client=SimpleNamespace(), generate=lambda *a, **kw: reply)
+    capture = AnswerCapture(gen, answer_task=True, enable_thinking=True)
+    capture.tools = []
+    assert gen.client.tools[0]["function"]["name"] == "answer"
+    raw = capture.generate([], max_new_tokens=512, seed=0)
+    assert capture.answer == "Bern" and tool_call_to_action(split_thinking(raw, True)[1]) == "done()"
+    nav = AnswerCapture(gen, enable_thinking=True)
+    nav.tools = []
+    assert not gen.client.tools and nav.generate([], max_new_tokens=512, seed=0) == reply
+    assert nav.answer is None

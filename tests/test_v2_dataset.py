@@ -52,6 +52,15 @@ def test_a_test_family_in_a_curriculum_is_refused(tmp_path):
         mod.main(str(tmp_path / "out"), str(path))
 
 
+def test_train_rejects_unassigned_variant_even_when_absent_from_test_list(tmp_path):
+    mod = _load()
+    path = tmp_path / "cur.json"
+    path.write_text(json.dumps({"tasks": [{"task": "browsergym/miniwob.choose-date-nodelay",
+                                           "weight": 1, "status": "train"}]}))
+    with pytest.raises(SystemExit, match="unapproved"):
+        mod.main(str(tmp_path / "out"), str(path))
+
+
 def test_a_curriculum_without_train_tasks_is_refused(tmp_path):
     mod = _load()
     path = tmp_path / "cur.json"

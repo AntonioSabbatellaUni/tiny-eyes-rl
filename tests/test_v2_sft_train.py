@@ -91,6 +91,14 @@ def test_encode_masks_image_tokens_and_non_assistant_turns():
                        "<think>\nb\n</think>\n\n<tool_call>y</tool_call><|im_end|>")
 
 
+def test_injected_mistake_is_context_only():
+    row = _image_row()
+    row["mask_assistant"] = [0]
+    _, labels = sft.encode(_Proc(), row)
+    learned = "".join(chr(i) for i in labels if i != -100)
+    assert "<think>\na" not in learned and "<tool_call>x" not in learned and "<tool_call>y" in learned
+
+
 @pytest.mark.skipif(not (HF / "preprocessor_config.json").exists(), reason="local Qwen3.5 processor missing")
 def test_encode_with_the_real_processor():
     from transformers import AutoProcessor
