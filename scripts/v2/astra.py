@@ -13,7 +13,7 @@ from suite_args import run as suite
 ROOT = Path(__file__).resolve().parents[2]
 FAMILIES = ("use-autocomplete", "click-menu", "copy-paste", "multi-layouts",
             "stock-market", "login-user-popup")
-PANELS = ("live", "probe", "clean", "collect", "shop-dev", "shop-replay", "frozen", "screen")
+PANELS = ("live", "probe", "clean", "collect", "focus", "repeat-dev", "shop-dev", "shop-replay", "frozen", "screen")
 
 
 def commands(panel, run, out, model, pool, shop, workers, start):
@@ -34,6 +34,12 @@ def commands(panel, run, out, model, pool, shop, workers, start):
         if panel in {"clean", "probe"}:
             tasks = ["browsergym/miniwob.click-dialog", "browsergym/miniwob.click-button-sequence"]
             seeds, n = range(100000, 100006), 3
+        elif panel == "focus":
+            tasks = [t for t in tasks if t.rsplit(".", 1)[-1] not in {"click-menu", "stock-market"}]
+            seeds = range(7200, 7208)
+        elif panel == "repeat-dev":  # fresh seeds on train families, diagnostic only
+            tasks = ["browsergym/miniwob.enter-text", "browsergym/miniwob.login-user"]
+            seeds, n = range(100100, 100106), 3
         elif panel == "frozen":
             tasks = suite(["miniwob-test"]).split(",")
             seeds, n = range(200000, 200010), 1
@@ -44,6 +50,7 @@ def commands(panel, run, out, model, pool, shop, workers, start):
                "--temperature", "0" if n == 1 else "0.8", "--screenshot-policy", "initial+on_demand",
                "--purpose", "eval" if panel == "frozen" else "screen",
                *(["--stale-probe"] if panel in {"probe", "collect"} else []),
+               *(["--focus-probe"] if panel in {"focus", "repeat-dev"} else []),
                "--output", str(out / "miniwob.jsonl")]
     if panel in {"shop-dev", "shop-replay", "frozen", "screen"}:
         split = {"shop-dev": "validation", "frozen": "generalization_test"}.get(panel, "train")
