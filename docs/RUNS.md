@@ -37,6 +37,7 @@ graph LR
   r10 -- "@step30" --> r12sft["r12sft (SFT)<br/>teacher + WebShop traces<br/>64/130, WebShop 0.62"]
   r12sft -- "@step32" --> r12a["r12a-sft (SFT)<br/>35B skill-family traces<br/>68/130, WebShop 0.73"]:::latest
   r12sft -- "@step32" --> r12rl["r12-rl (GRPO)<br/>20 steps<br/>65/130, WebShop 0.74"]:::latest
+  r12a -- "@step34" --> r13["r13-recovery-sft (SFT)<br/>recovery traces<br/>dev only, mixed"]
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
@@ -60,6 +61,7 @@ Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does 
 | r12sft | 2026-12-10 | r12sft | r10@step30 | LoRA SFT: 192 teacher v3 traces + 60 r10 perfect WebShop (no RL) | CMP 170HX, 32 SFT steps, ~$2.1 with 4 evals | frozen 64/130, WebShop 0.615 (42 perfect); r10 same setup 54/130 | r12sft@step32 |
 | r12a-sft | 2026-12-10 | r12a-sft | r12sft@step32 | LoRA SFT: 210 Qwen3.5-35B traces, 14 skill-matched train families + 60 WebShop (no RL) | CMP 170HX, 34 SFT steps, ~6 min | frozen 68/130, WebShop 0.729 (52 perfect) | r12a-sft@step34 |
 | r12-rl | 2026-12-10 | r12-rl | r12sft@step32 | GRPO, curriculum from an r12sft screen (`v2_curriculum_r12-rl`), entropy guard off | CMP 170HX, 20, ~$2.05 with A (~$1.10 bandwidth) | frozen 65/130, WebShop 0.735 (53 perfect) | r12-rl@step20 |
+| r13-recovery-sft | 2026-12-13 | r13c_sft | r12a-sft@step34 | LoRA SFT, 96 examples: 18 rejected-click + 14 repeated-focus recoveries from A, 32 q35b teacher, 32 perfect WebShop; injected turns zero loss | Modal L40S, 12 SFT updates, ~$1.0-1.2 with dev evals | dev only: stale 32/36 (A 30), repeat 34/36 (A 35), WebShop perfect 16/30 (A 15); keep A | Modal volume `hf_r13c_sft` (not on HF) |
 
 **Frozen panel change from r12.** `use-autocomplete` and `click-menu` moved from MiniWoB test to the train
 candidates (SFT/RL targets); `click-tab-2` and `click-checkboxes-large` (variants of test families, never trained)
