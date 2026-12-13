@@ -82,6 +82,11 @@ def _observed(obs) -> dict[str, Any]:
             "ax_chars": len(obs.tree)}
 
 
+def _props(line: str) -> str:
+    """A tree line without its quoted name/value, so only properties like `focused` remain."""
+    return re.sub(r"'[^']*'|\"[^\"]*\"", "", line)
+
+
 def _progress_cue(action: str, before: str, previous_tree: str, obs) -> str | None:
     """progress harness: feedback for a click that worked but moved nothing, from the shown tree only."""
     bid = re.fullmatch(r"click\('([\w-]+)'\)", action)
@@ -91,8 +96,8 @@ def _progress_cue(action: str, before: str, previous_tree: str, obs) -> str | No
     if len(shown) != 1 or len(after) > 1:  # ambiguous or unknown target: no cue
         return None
     role, label = shown[0]
-    if role in ("searchbox", "textbox") and not re.search(r"\bdisabled\b", label) and (
-            obs.focused == bid.group(1) or (after and re.search(r"\bfocused\b", after[0][1]))):
+    if role in ("searchbox", "textbox") and not re.search(r"\bdisabled\b", _props(label)) and (
+            obs.focused == bid.group(1) or (after and re.search(r"\bfocused\b", _props(after[0][1])))):
         return "The search field is focused. If you need to enter text, use fill."
     url = re.search(r"\burl='([^']*)'", label)
     unfocused = [re.sub(r",[ \t]*focused\b", "", tree) for tree in (previous_tree, obs.tree)]

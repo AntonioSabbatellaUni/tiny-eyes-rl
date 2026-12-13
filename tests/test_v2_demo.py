@@ -493,3 +493,13 @@ def test_progress_cues_only_change_success_feedback(tmp_path, monkeypatch, case,
     assert control == (message if cue.startswith(("Action", "Outcome")) else "Action executed.")
     keys = ("outcome", "actions", "invalid", "blocked_repeats", "action_errors")
     assert [progress[k] for k in keys] == [recovery[k] for k in keys]
+
+
+def test_progress_cue_ignores_focused_in_the_name():
+    from types import SimpleNamespace
+    from tiny_eyes.v2_demo.episode import _progress_cue
+    tree = "[20] textbox 'Focused results'"
+    obs = SimpleNamespace(tree=tree, url="https://a.test/", focused=None)
+    assert _progress_cue("click('20')", "https://a.test/", tree, obs) is None
+    obs.tree = tree + ", focused"
+    assert _progress_cue("click('20')", "https://a.test/", tree, obs) == FOCUS_CUE
