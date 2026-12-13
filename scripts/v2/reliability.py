@@ -57,7 +57,8 @@ def summarize(rows):
     faults = [r for r in scored if r.get("fault")]
     # A valid page action within two decisions measures recovery of control, not task success.
     regained = sum(any(a.get("kind") in {"native_bid", "click_xy"} and not a.get("rejected")
-                       for a in r["actions"][1:3]) for r in faults)
+                       for a in [step for step in r["actions"] if not step.get("injected")][:2])
+                   for r in faults)
     return dict(faults_scored=len(faults), valid_action_within_two=regained,
                 tasks=len(rows), scheduled=len(trials), scored=len(scored),
                 first=mean(group[0][0] for group in rows.values()),
