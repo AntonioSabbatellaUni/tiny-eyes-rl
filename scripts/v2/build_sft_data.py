@@ -100,11 +100,19 @@ def normalize(rec: dict, source: str) -> dict | None:
     mask = []
     if rec.get("fault"):
         steps = rec.get("actions", [])
-        if (rec["fault"] != "stale-click" or len(steps) != len(replies) or len(steps) < 2
-                or not steps[0].get("injected") or not steps[0].get("rejected")
-                or steps[0].get("reply") != replies[0]):
+        n = {"stale-click": 1, "repeat-focus": 2}.get(rec["fault"])
+        if not n or len(steps) != len(replies) or len(steps) <= n:
             return None
-        mask = [0]
+        if any(not steps[i].get("injected") or steps[i].get("reply") != replies[i] for i in range(n)):
+            return None
+        if n == 1 and not steps[0].get("rejected"):
+            return None
+        if n == 2 and (not steps[1].get("unchanged") or steps[0].get("action") != steps[1].get("action")
+                       or not re.fullmatch(r"click\('\d+'\)", steps[0].get("action") or "")
+                       or replies[0] != replies[1]
+                       or any(s.get("rejected") for s in steps[:2])):
+            return None
+        mask = list(range(n))
     return {"messages": messages, "tools": tools, "task": task, "reward": float(reward),
             "mask_assistant": mask, "fault": rec.get("fault"), "sample_seed": rec.get("sample_seed"),
             "prompt_version": rec.get("prompt_version"), "served_model": rec.get("served_model"),
@@ -146,7 +154,7 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
                 actions = tuple(tool_call_to_action(r.split("</think>", 1)[1]) for r in replies)
                 if None in actions or any(a == b == c for a, b, c in zip(actions, actions[1:], actions[2:])):
                     continue
-                cohorts.add(row["fault"])
+                cohorts.add(bool(row["fault"]))
                 if len(cohorts) > 1:
                     raise ValueError("Select injected and clean cohorts separately")
                 group = (row["task"], None if row["task"].startswith("webshop/") else row["seed"])
@@ -201,7 +209,7 @@ def main() -> None:
     ap.add_argument("out")
     ap.add_argument("inputs", nargs="+")
     ap.add_argument("--astra-mix", action="store_true",
-                    help="Three raw inputs in order: stale-probe, teacher screen, perfect shop rollouts")
+                    help="Three raw inputs in order: recovery probes, teacher screen, perfect shop rollouts")
     ap.add_argument("--best-of", action="store_true", help="Shortest clean success per task and seed")
     ap.add_argument("--per-family", type=int, default=10)
     ap.add_argument("--min-webshop", type=float, default=1.0, help="WebShop reward to keep (default: perfect)")

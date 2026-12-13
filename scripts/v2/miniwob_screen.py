@@ -17,6 +17,7 @@ import json
 import threading
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -337,7 +338,7 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
          screenshot_policy: str = "initial+on_demand", model_url: str | None = None,
          model_name: str | None = None, worker_mode: str = "docker",
          temperature: float = 0.8, concurrency: int = 1,
-         enable_thinking: bool = False, stale_probe: bool = False) -> None:
+         enable_thinking: bool = False, stale_probe: bool = False, focus_probe: bool = False) -> None:
     from PIL import Image
 
     # tools mode: the training contract; text mode: the frozen eval prompt, no tools
@@ -437,9 +438,20 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
         last_error = None
         tool_context: list[str] = []  # read_element/find_text output since the observation
         feedback = None  # tools mode: the last action's result, sent with the next observation
-        if stale_probe:
-            episode["fault"] = "stale-click"
-        for turn in range(max_steps + int(stale_probe)):  # equal model-decision budgets
+        injected = 2 if focus_probe else int(stale_probe)
+        if injected:
+            episode["fault"] = "repeat-focus" if focus_probe else "stale-click"
+        if focus_probe:
+            field = re.search(r"(?m)^\s*\[(\d+)\] textbox\b", obs["tree"])
+            if not field:
+                worker.stdin.write(json.dumps({"kind": "stop"}) + "\n")
+                worker.stdin.flush()
+                worker.stdout.readline()
+                episode["result"] = {"type": "result", "error": "Focus probe requires a textbox"}
+                episode.pop("start_time")
+                return episode
+            target = field[1]
+        for turn in range(max_steps + injected):  # equal model-decision budgets
             user = user_message(obs["goal"], obs["tree"], obs.get("url", ""), last_error)
             if tool_context and not TOOLS_MODE:  # tools mode: results are in their own tool turns
                 user += "Observation tool results:\n" + "\n".join(tool_context) + "\n"
@@ -457,19 +469,19 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                         *cap_history(history, os.environ.get(
                             "TINY_EYES_V2_OBS_HISTORY", HISTORY_DEFAULT)),
                         *([] if TOOLS_MODE else [{"role": "user", "content": content}])]
-            action_seed = sample_seed + len(episode["actions"]) - int(stale_probe and turn > 0)
+            action_seed = sample_seed + max(0, turn - injected)
             if torch is not None:
                 torch.manual_seed(action_seed)
                 if hasattr(torch.backends, "mps"):
                     torch.mps.manual_seed(action_seed)
             try:
-                if stale_probe and turn == 0:
-                    # A deterministic rejected proposal, never sent to the browser or trained on.
-                    missing = str(1000 + seed % 9000)
-                    while missing in tree_bids(obs["tree"]):
-                        missing = str(int(missing) + 1)
+                if turn < injected:
+                    if stale_probe:
+                        target = str(1000 + seed % 9000)
+                        while target in tree_bids(obs["tree"]):
+                            target = str(int(target) + 1)
                     reply = ("<think>\n</think>\n\n<tool_call>\n<function=click>\n"
-                             f"<parameter=bid>\n{missing}\n</parameter>\n</function>\n</tool_call>")
+                             f"<parameter=bid>\n{target}\n</parameter>\n</function>\n</tool_call>")
                     ntokens, thought_tokens, forced_close = 0, 0, False
                 else:
                     reply, ntokens, thought_tokens, forced_close = generate(messages, action_seed)
@@ -497,9 +509,11 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                     "generated_tokens": ntokens,
                     "thinking_tokens": thought_tokens, "forced_close": forced_close,
                     "dropped": dropped}
-            if stale_probe and turn == 0:
-                if parsed_action is not None:
+            if turn < injected:
+                if stale_probe and parsed_action is not None:
                     raise RuntimeError("Fault injection produced a valid target")
+                if focus_probe and parsed_action != f"click('{target}')":
+                    raise RuntimeError("Invalid focus target")
                 item["injected"] = True
             episode["thinking_token_counts"].append(thought_tokens)
             episode["forced_close_decisions"] += int(forced_close)
@@ -574,6 +588,9 @@ def _run(checkpoint: str | None, output: str, group_size: int, seeds: list[int],
                 worker.stdin.write(json.dumps({"kind":"action", "action":action})+"\n")
                 worker.stdin.flush()
                 response = json.loads(worker.stdout.readline())
+            if focus_probe and turn == 1 and response["type"] == "observation":
+                item["unchanged"] = (obs["tree"] == response["tree"]
+                                     and obs.get("url") == response.get("url"))
             if response["type"] == "result":
                 episode["result"] = response
                 break
@@ -677,7 +694,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("checkpoint", nargs="?")
     parser.add_argument("--output", default="results/v2/miniwob_screen.jsonl")
-    parser.add_argument("--stale-probe", action="store_true",
+    probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--focus-probe", action="store_true", help="Click the same training textbox twice")
+    probes.add_argument("--stale-probe", action="store_true",
                         help="Insert a masked stale click before the first decision (tools screen only)")
     parser.add_argument("--group-size", type=int, default=8)
     parser.add_argument("--seeds", type=int, nargs="+", default=[42, 43])
@@ -727,9 +746,10 @@ def main() -> None:
     elif not args.checkpoint and not args.model_url:
         parser.error("checkpoint path or --model-url required")
     else:
-        if args.stale_probe and (args.purpose != "screen" or not TOOLS_MODE or args.thinking != "true"
-                                 or os.getenv("TINY_EYES_V2_OBS_HISTORY") != "full"):
-            parser.error("--stale-probe requires a tools screen with thinking and full history")
+        if (args.stale_probe or args.focus_probe) and (
+                args.purpose != "screen" or not TOOLS_MODE or args.thinking != "true"
+                or os.getenv("TINY_EYES_V2_OBS_HISTORY") != "full"):
+            parser.error("Fault injection requires a tools screen with thinking and full history")
         if args.purpose == "screen" and any(TASK_SPLITS.get(t) == "test" for t in args.tasks):
             parser.error("test-split tasks are reserved and cannot be screened (use --purpose eval)")
         if args.purpose == "eval" and any(TASK_SPLITS.get(t) != "test" for t in args.tasks):
@@ -743,7 +763,7 @@ def main() -> None:
              model_url=args.model_url, model_name=args.model_name,
              screenshot_policy=args.screenshot_policy, worker_mode=args.worker,
              temperature=args.temperature, concurrency=args.concurrency,
-             enable_thinking=args.enable_thinking, stale_probe=args.stale_probe)
+             enable_thinking=args.enable_thinking, stale_probe=args.stale_probe, focus_probe=args.focus_probe)
 
 
 if __name__ == "__main__":

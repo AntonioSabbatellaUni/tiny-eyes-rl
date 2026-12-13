@@ -153,3 +153,8 @@ def test_paired_reliability_requires_all_trials_and_perfect_shop(tmp_path):
     for key, value in (("transport", "remote"), ("top_p", .9), ("generator", "local_hf")):
         with pytest.raises(ValueError, match="incompatible protocols"):
             rel.compare(panel([1, 1, 1]), panel([1, 1, 1], **{key: value}))
+    click = {"kind": "native_bid"}
+    prefix = [{**click, "injected": True}] * 2
+    for moves, expected in [([{}, {}], 0), ([{}, click], 3)]:
+        rows, _ = panel([1, 1, 1], fault="repeat-focus", actions=prefix + moves)
+        assert rel.summarize(rows)["valid_action_within_two"] == expected
