@@ -84,3 +84,20 @@ def test_balanced_batch_has_distinct_seeds_and_does_not_backfill_shortages():
     assert Counter(r["cohort"] for r in rows) == {"teacher": 32, "shop": 32, "recovery": 32}
     with pytest.raises(ValueError, match="31/32"):
         sft.balanced_batch(recovery[:-1] + [recovery[0]], teacher, shop)
+
+
+def test_repeated_focus_requires_unchanged_page_and_masks_both_clicks():
+    clicks = [CALL.format(bid=i) for i in (17, 17, 18)]
+    steps = [{"reply": reply, "action": f"click('{bid}')", "injected": i < 2}
+             for i, (bid, reply) in enumerate(zip((17, 17, 18), clicks))]
+    record = {"task": "browsergym/miniwob.use-autocomplete", "seed": 7200,
+              "messages": [{"role": "assistant", "content": reply} for reply in clicks],
+              "tools": [TOOL], "actions": steps, "fault": "repeat-focus", "result": {"reward": 1}}
+    assert sft.normalize(record, "test") is None
+    steps[1]["unchanged"] = True
+    assert sft.normalize(record, "test")["mask_assistant"] == [0, 1]
+    steps[1]["rejected"] = True
+    assert sft.normalize(record, "test") is None
+    steps[1]["rejected"] = False
+    del steps[0]["action"]
+    assert sft.normalize(record, "test") is None
