@@ -65,7 +65,7 @@ if __name__ == "__main__":
     ap.add_argument("--shop", default="http://127.0.0.1:3301")
     ap.add_argument("--start", type=int, help="fresh block of 8 train seeds for collect")
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--harness", choices=["legacy", "recovery", "history"], default="legacy")
+    ap.add_argument("--harness", choices=["legacy", "recovery", "history", "progress"], default="legacy")
     ap.add_argument("--execute", action="store_true")
     args = ap.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.run) or args.workers < 1:
@@ -73,7 +73,7 @@ if __name__ == "__main__":
     if args.start is not None and (args.panel != "collect" or not 0 <= args.start <= 99992):
         ap.error("--start needs collect and eight seeds below 100000")
     if args.harness != "legacy" and args.panel != "live":
-        ap.error("the recovery and history switches are demo-only")
+        ap.error("the recovery, history and progress switches are demo-only")
     for url in (args.model_url, args.pool, args.shop):
         parts = urlsplit(url)
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.username is not None or parts.query or parts.fragment:

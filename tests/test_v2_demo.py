@@ -444,3 +444,52 @@ def test_history_keeps_page_and_read_and_ends_lookup_loop(tmp_path, monkeypatch)
         assert TREE in str(request[1]["content"][1]["text"]) and _images(request)
         assert "Goal:" in str(request)  # budget 10: only the goal and the latest observation stay
     assert "Submit" in str(gen.calls[1])
+
+
+FOCUS_CUE = "The search field is focused. If you need to enter text, use fill."
+LINK_CUE = "This link points here. Check whether the goal is met. Otherwise try find_text or a different control."
+
+
+@pytest.mark.parametrize("case, cue", [
+    ("focused field", FOCUS_CUE), ("same-page link", LINK_CUE), ("changed content", "Action executed."),
+    ("navigation", "Action executed."), ("timeout", "Outcome unknown after timeout."),
+])
+def test_progress_cues_only_change_success_feedback(tmp_path, monkeypatch, case, cue):
+    _tools_mode(monkeypatch)
+    here = "https://example.com/"
+    link = "[12] link 'More information', url='{}'".format(here + "next" if case == "navigation" else here)
+    field = "[20] searchbox 'Search'"
+    target = "20" if case == "focused field" else "12"
+
+    class Browser(FakeBrowser):
+        focused = None
+
+        def _obs(self, error=""):
+            return Observation(self.url, "Example", self.tree, error, focused=self.focused)
+
+        def step(self, action):
+            if case == "focused field":
+                self.focused = "20"
+                self.tree = self.tree.replace(field, field + ", focused")
+            elif case == "changed content":
+                self.tree += "\n\tStaticText 'Expanded'"
+            elif case == "navigation":
+                self.url = here + "next"
+            return super().step(action)
+
+    click = f"<tool_call><function=click><parameter=bid>{target}</parameter></function></tool_call>"
+    done = "<tool_call><function=done></function></tool_call>"
+    runs = {}
+    for mode in ("recovery", "progress"):
+        monkeypatch.setenv("TINY_EYES_RELIABILITY", mode)
+        browser = Browser(f"RootWebArea 'Example'\n\t{link}\n\t{field}",
+                          ["TimeoutError"] if case == "timeout" else [])
+        browser.refresh = browser.observe
+        summary, gen, *_ = _run(tmp_path / mode, [click, done], browser=browser,
+                                screenshot_policy="on_demand")
+        runs[mode] = (summary, gen.calls[1][-1]["content"].split("\n\n")[0], browser.actions)
+    (progress, message, actions), (recovery, control, control_actions) = runs["progress"], runs["recovery"]
+    assert message.startswith(cue) and actions == control_actions == [f"click('{target}')"]
+    assert control == (message if cue.startswith(("Action", "Outcome")) else "Action executed.")
+    keys = ("outcome", "actions", "invalid", "blocked_repeats", "action_errors")
+    assert [progress[k] for k in keys] == [recovery[k] for k in keys]
