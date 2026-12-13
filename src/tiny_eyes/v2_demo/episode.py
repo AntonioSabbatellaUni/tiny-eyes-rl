@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -81,6 +82,30 @@ def _observed(obs) -> dict[str, Any]:
             "ax_chars": len(obs.tree)}
 
 
+def _props(line: str) -> str:
+    """A tree line without its quoted name/value, so only properties like `focused` remain."""
+    return re.sub(r"'[^']*'|\"[^\"]*\"", "", line)
+
+
+def _progress_cue(action: str, before: str, previous_tree: str, obs) -> str | None:
+    """progress harness: feedback for a click that worked but moved nothing, from the shown tree only."""
+    bid = re.fullmatch(r"click\('([\w-]+)'\)", action)
+    pattern = rf"(?m)^[ \t]*\[{re.escape(bid.group(1))}\][ \t]*([\w-]+)([^\n]*)" if bid else None
+    shown = re.findall(pattern, previous_tree) if bid else []
+    after = re.findall(pattern, obs.tree) if bid else []
+    if len(shown) != 1 or len(after) > 1:  # ambiguous or unknown target: no cue
+        return None
+    role, label = shown[0]
+    if role in ("searchbox", "textbox") and not re.search(r"\bdisabled\b", _props(label)) and (
+            obs.focused == bid.group(1) or (after and re.search(r"\bfocused\b", _props(after[0][1])))):
+        return "The search field is focused. If you need to enter text, use fill."
+    url = re.search(r"\burl='([^']*)'", label)
+    unfocused = [re.sub(r",[ \t]*focused\b", "", tree) for tree in (previous_tree, obs.tree)]
+    if role == "link" and url and url.group(1) == before == obs.url and unfocused[0] == unfocused[1]:
+        return "This link points here. Check whether the goal is met. Otherwise try find_text or a different control."
+    return None
+
+
 def _png_size(png: bytes) -> tuple[int, int]:
     return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")  # PNG IHDR
 
@@ -92,8 +117,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                                "screenshots": 0, "thinking_token_counts": [],
                                "forced_close_decisions": 0}
     mode = os.getenv("TINY_EYES_RELIABILITY", "legacy")
-    if mode not in {"legacy", "recovery", "history"} or (mode != "legacy" and not TOOLS_MODE):
-        raise ValueError("Use legacy or select tools mode for recovery/history")
+    if mode not in {"legacy", "recovery", "history", "progress"} or (mode != "legacy" and not TOOLS_MODE):
+        raise ValueError("Use legacy or select tools mode for recovery/history/progress")
     recovery = mode != "legacy"
     summary.update(harness=mode, blocked_repeats=0, action_errors=0, lookups=0)
     page_start = 0
@@ -303,6 +328,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                 if TOOLS_MODE:  # as training: generic wording; the step log keeps the real error
                     prompt_error = "unsafe_or_invalid" if obs.error else None
                     feedback = BID_ERROR if obs.error else "Action executed."
+                    if mode == "progress" and not error:  # error and timeout feedback keep precedence
+                        feedback = _progress_cue(action, before, previous_tree, obs) or feedback
                     if recovery and error and not timeout:
                         feedback = "Browser action failed. Check the current target and state."
                         prompt_error = "Action unavailable"
