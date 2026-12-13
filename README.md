@@ -32,15 +32,14 @@ graph LR
   r08 -- "@step20" --> r09[r09-tools<br/>native tools<br/>dblclick bug]
   r09 -- "@step10" --> r10[r10-drop-dblclick<br/>45/130, WebShop 0.72<br/>51 perfect]
   r10 -- "@step30" --> r11["r11-more-miniwob<br/>p(1-p) curriculum<br/>no clear gain over r10<br/>entropy stop"]
-  r10 -- "@step30" --> r12sft["r12sft (SFT)<br/>teacher + WebShop traces<br/>64/130, WebShop 0.62"]
-  r12sft -- "@step32" --> r12a["r12a-sft (SFT)<br/>35B skill-family traces<br/>68/130, WebShop 0.73"]:::latest
-  r12sft -- "@step32" --> r12rl["r12-rl (GRPO)<br/>20 steps<br/>65/130, WebShop 0.74"]:::latest
+  r10 -- "@step30" --> sft[["SFT + RL runs<br/>(tree below)"]]:::latest
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
 ```
 
 Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does not record. Grey runs were dead ends.
+Every run up to r11 is GRPO only. **r10@step30 is the last pure-RL checkpoint** and the root of every SFT run below.
 
 Frozen eval, same episodes for every model (13 MiniWoB test families x 10 seeds; 100 unseen WebShop goals):
 
@@ -73,6 +72,41 @@ are not comparable 1:1 with the table above:
 
 Teacher SFT on non-test families matches 20 GRPO steps at about 1/8 of the GPU time. Per-family tables and costs:
 [results/v2/2026-12-10_sft_r12_eval.md](results/v2/2026-12-10_sft_r12_eval.md).
+
+### From r10: SFT and RL mixed
+
+From r12 the runs combine teacher SFT (imitating Qwen3.5-35B traces and the agent's own perfect WebShop purchases)
+with GRPO. Run names follow `rNN-<change>`. Results files call r12a-sft "A", r12-rl "B" and r13-recovery-sft "C".
+
+```mermaid
+graph LR
+  r10([r10@step30<br/>pure GRPO<br/>54/130, WebShop 0.625])
+  r10 -- "SFT" --> r12sft["r12sft<br/>teacher + own WebShop traces<br/>64/130, WebShop 0.615"]
+  r12sft -- "SFT @step32" --> r12a["r12a-sft (A)<br/>35B skill-family traces<br/>68/130, WebShop 0.729<br/>CONTROL"]:::ref
+  r12sft -- "GRPO @step32" --> r12rl["r12-rl (B)<br/>20 GRPO steps<br/>65/130, WebShop 0.735"]
+  r12a -- "SFT @step34" --> r13["r13-recovery-sft (C)<br/>recovery traces, 12 updates<br/>mixed: kept A"]
+  r12a -. "harness only, no training" .-> h["live harness modes<br/>recovery / history / progress<br/>no gain"]:::dead
+  classDef dead fill:#eee,stroke:#999,color:#777
+  classDef ref fill:#dff3e4,stroke:#2e8b57
+```
+
+- **Eval protocol v2-2026-12-11** ([#87](https://github.com/AntonioSabbatellaUni/tiny-eyes-rl/pull/87)): r12a-sft
+  re-evaluated at 65/130 and WebShop 0.714 (54 perfect). This is the new baseline; the r12 numbers above use the
+  older protocol. [results/v2/2026-12-12_astra_rebaseline_A.md](results/v2/2026-12-12_astra_rebaseline_A.md).
+- **Harness modes on six live sites × 3 sessions**: legacy and recovery solve 3/6 tasks at least once, history 2/6.
+  The `progress` cue (a hint after a useless click) gives 7/18 against 8/18 for recovery. The 0.8B mostly ignores
+  corrective text. [results/v2/2026-12-13_progress_cue_live.md](results/v2/2026-12-13_progress_cue_live.md).
+- **r13-recovery-sft** on dev panels (no frozen eval), with stock Qwen3.5-2B as an outside reference:
+
+| dev panel | r12a-sft (A) | r13-recovery-sft (C) | Qwen3.5-2B stock |
+|---|---|---|---|
+| MiniWoB clean, solved / 36 | 33 | 32 | 33 |
+| MiniWoB after a rejected click / 36 | 30 | 32 | 32 |
+| MiniWoB after two repeated clicks / 36 | 35 | 34 | 14 |
+| WebShop validation, perfect / 30 | 15 | 16 | 1 (4 context overflows) |
+
+  C is not a clear gain, so r12a-sft stays the control. The trained 0.8B is far ahead of the stock 2B on WebShop.
+  [results/v2/2026-12-13_r13_recovery.md](results/v2/2026-12-13_r13_recovery.md).
 
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
 
