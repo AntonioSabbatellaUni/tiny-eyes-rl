@@ -16,7 +16,7 @@ if modal.is_local():
         image = image.add_local_file(Path(__file__).with_name(name), "/repo/scripts/v2/" + name)
 
 
-@app.function(image=image, gpu="A10G", timeout=1800, volumes={"/workspace": runs, "/hf-cache": cache})
+@app.function(image=image, gpu="L40S", timeout=1500, volumes={"/workspace": runs, "/hf-cache": cache})
 def train(run: str, data: bytes):
     from huggingface_hub import snapshot_download
 
