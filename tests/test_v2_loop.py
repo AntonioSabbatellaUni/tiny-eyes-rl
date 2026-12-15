@@ -367,6 +367,30 @@ def test_invalid_penalty_shapes_train_reward_only(loop_mod, monkeypatch):
     assert out.reward_score == 1.0  # validation rollouts are never shaped
 
 
+def test_repeat_penalty_charges_failed_episodes_only(loop_mod, monkeypatch):
+    monkeypatch.setenv("TINY_EYES_V2_REPEAT_PENALTY", "0.04")
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('13')"] * 4, max_turns=4)
+    assert out.extra_fields["repeat_actions"] == 2  # the 3rd and 4th identical click
+    assert out.extra_fields["agent_done_fail"] == 0  # turn limit, not the agent's own done()
+    assert abs(out.reward_score + 0.08) < 1e-9
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('13')"] * 3 + ["click('12')"])
+    assert out.extra_fields["repeat_actions"] == 0 and out.reward_score == 1.0  # successes are never charged
+    out, _, _ = _run(loop_mod, monkeypatch, ["click('13')"] * 4, max_turns=4, split="validation")
+    assert out.reward_score == 0.0
+
+
+def test_done_penalty_charges_agent_ended_failures_once(loop_mod, monkeypatch):
+    out, _, _ = _run(loop_mod, monkeypatch, ["done()"])
+    assert out.extra_fields["agent_done_fail"] == 1 and out.reward_score == 0.0  # default 0
+    monkeypatch.setenv("TINY_EYES_V2_DONE_PENALTY", "0.1")
+    monkeypatch.setenv("TINY_EYES_V2_INVALID_PENALTY", "0.05")
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk", "done()"])
+    assert abs(out.reward_score + 0.15) < 1e-9
+    out, _, _ = _run(loop_mod, monkeypatch, ["junk"] * 3 + ["done()"])
+    assert abs(out.reward_score + 0.2) < 1e-9  # 0.15 + 0.1, capped at 0.2
+    assert out.extra_fields["native_reward"] == 0.0
+
+
 def test_empty_reply_penalty_is_charged_once_per_train_episode(loop_mod, monkeypatch):
     out, _, _ = _run(loop_mod, monkeypatch, [""] * 2 + ["click('12')"])
     assert out.extra_fields["empty_replies"] == 2 and out.reward_score == 1.0  # default 0

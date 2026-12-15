@@ -517,10 +517,23 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
             # TINY_EYES_V2_EMPTY_PENALTY, once (v2pilot6 learned empty "<think></think>" replies and
             # repeated them to the end; std-normalised GRPO makes the size matter little, and a
             # per-reply charge would reward quitting early).
+            # Failed episodes (native < 1) also pay TINY_EYES_V2_REPEAT_PENALTY per action that is the
+            # 3rd+ identical action string within the last 5 decisions (no page-progress signal here),
+            # and TINY_EYES_V2_DONE_PENALTY once when the agent ended the episode itself (done()/
+            # send_msg_to_user), not the step limit or a stop.
             # Total capped at INVALID_PENALTY_CAP. Defaults 0 = native.
+            failed = native_reward < 1
+            moves = [a.get("action", a["kind"]) for a in actions]
+            repeat_actions = sum(moves[max(0, i - 4):i + 1].count(m) >= 3
+                                 for i, m in enumerate(moves)) if failed else 0
+            last = actions[-1] if actions and not truncated else {}
+            agent_done_fail = int(failed and (last.get("kind") == "done"
+                                              or str(last.get("action", "")).startswith("send_msg_to_user")))
             penalty = min(INVALID_PENALTY_CAP,
                           float(os.getenv("TINY_EYES_V2_INVALID_PENALTY", "0")) * invalid_actions
                           + float(os.getenv("TINY_EYES_V2_EMPTY_PENALTY", "0")) * (empty_replies > 0)
+                          + float(os.getenv("TINY_EYES_V2_REPEAT_PENALTY", "0")) * repeat_actions
+                          + float(os.getenv("TINY_EYES_V2_DONE_PENALTY", "0")) * agent_done_fail
                           ) if split == "train" else 0.0
             # TINY_EYES_V2_PERFECT_BONUS (default 0): train-only bonus for a perfect WebShop purchase
             # (native >= 0.999), so groups with one exact-options buy get a stronger signal.
@@ -542,6 +555,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "min_global_steps": extra.get("min_global_steps"), "max_global_steps": extra.get("max_global_steps"),
                 "reward": native_reward, "shaped_reward": reward, "num_turns": len(actions) * 2 + 1, "actions": actions,
                 "invalid_actions": invalid_actions, "empty_replies": empty_replies, **thinking,
+                "repeat_actions": repeat_actions, "agent_done_fail": agent_done_fail,
                 "screenshots": traj_screenshots, "final_page": final_page,
                 "t_start": t_start, "t_end": time.time(), "env_s": round(timing["env"], 2),
                 "gen_s": round(timing["gen"], 2), "turn_times": turn_times,
@@ -559,6 +573,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 metrics=thinking,  # veRL's AgentLoopMetrics drops these keys; they reach extra_fields
                 extra_fields={**extra, **thinking, "task": task, "seed": seed, "actions": actions,
                               "invalid_actions": invalid_actions, "empty_replies": empty_replies,
+                              "repeat_actions": repeat_actions, "agent_done_fail": agent_done_fail,
                               "native_reward": native_reward,
                               "screenshot_policy": policy,
                               "initial_screenshot": first_image is not None,
