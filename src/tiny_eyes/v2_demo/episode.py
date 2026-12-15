@@ -117,10 +117,12 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
                                "screenshots": 0, "thinking_token_counts": [],
                                "forced_close_decisions": 0}
     mode = os.getenv("TINY_EYES_RELIABILITY", "legacy")
-    if mode not in {"legacy", "recovery", "history", "progress"} or (mode != "legacy" and not TOOLS_MODE):
-        raise ValueError("Use legacy or select tools mode for recovery/history/progress")
+    if mode not in {"legacy", "recovery", "history", "progress", "resample"} or (mode != "legacy" and not TOOLS_MODE):
+        raise ValueError("Use legacy or select tools mode for recovery/history/progress/resample")
     recovery = mode != "legacy"
     summary.update(harness=mode, blocked_repeats=0, action_errors=0, lookups=0)
+    if mode == "resample":
+        summary.update(resampled=0, resample_changed=0)
     page_start = 0
     new_page = False
     attempts = []
@@ -216,6 +218,24 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
             tool_tree = "\n".join([obs.tree, *tool_context])  # BIDs found by find_text count
             action = tool_call_to_action(reply)
             action = parse_reply(action, tool_tree, shot) if action else None
+            if mode == "resample" and action is not None and action == last_action:
+                # would be the 2nd identical action in a row: sample the same prompt for another one
+                summary["resampled"] += 1
+                temperature = generator.temperature
+                generator.temperature = 0.8
+                try:
+                    for k in range(1, 4):
+                        alt_raw = generator.generate(messages, max_new_tokens=cfg.max_new_tokens,
+                                                     seed=(cfg.seed * 1000 + step) * 10 + k)
+                        alt_thinking, alt_reply = split_thinking(alt_raw, cfg.enable_thinking)
+                        alt = tool_call_to_action(alt_reply)
+                        alt = parse_reply(alt, tool_tree, shot) if alt else None
+                        if alt is not None and alt != action:
+                            summary["resample_changed"] += 1
+                            raw, thinking, reply, action = alt_raw, alt_thinking, alt_reply, alt
+                            break
+                finally:
+                    generator.temperature = temperature
             full = raw
             for token in CHAT_STOP_TOKENS:
                 full = full.split(token, 1)[0]
