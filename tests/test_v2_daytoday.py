@@ -297,3 +297,11 @@ def test_native_answer_is_local_and_schemas_reach_client():
     nav.tools = []
     assert not gen.client.tools and nav.generate([], max_new_tokens=512, seed=0) == reply
     assert nav.answer is None
+
+
+def test_capture_forwards_temperature_for_the_resample_harness():
+    inner = FakeInner([])
+    inner.temperature = 0.0
+    capture = AnswerCapture(inner)
+    capture.temperature = 0.8
+    assert inner.temperature == capture.temperature == 0.8
