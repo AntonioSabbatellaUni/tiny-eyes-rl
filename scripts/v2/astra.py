@@ -72,7 +72,7 @@ if __name__ == "__main__":
     ap.add_argument("--shop", default="http://127.0.0.1:3301")
     ap.add_argument("--start", type=int, help="fresh block of 8 train seeds for collect")
     ap.add_argument("--workers", type=int, default=8)
-    ap.add_argument("--harness", choices=["legacy", "recovery", "history", "progress"], default="legacy")
+    ap.add_argument("--harness", choices=["legacy", "recovery", "history", "progress", "resample"], default="legacy")
     ap.add_argument("--execute", action="store_true")
     args = ap.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", args.run) or args.workers < 1:

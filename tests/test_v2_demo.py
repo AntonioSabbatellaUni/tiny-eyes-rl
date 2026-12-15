@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import threading
+import types
 
 import pytest
 
@@ -23,11 +24,14 @@ PNG = b"\x89PNG\r\n\x1a\nfake-png-bytes"
 
 
 class FakeGenerator:
+    temperature = 0.0
+
     def __init__(self, replies):
         self.replies = list(replies)
-        self.calls = []
+        self.calls, self.temps = [], []
 
     def generate(self, messages, *, max_new_tokens, seed):
+        self.temps.append(self.temperature)
         self.calls.append([dict(m, content=list(m["content"]) if isinstance(m["content"], list)
                                 else m["content"]) for m in messages])
         return self.replies.pop(0)
@@ -503,3 +507,35 @@ def test_progress_cue_ignores_focused_in_the_name():
     assert _progress_cue("click('20')", "https://a.test/", tree, obs) is None
     obs.tree = tree + ", focused"
     assert _progress_cue("click('20')", "https://a.test/", tree, obs) == FOCUS_CUE
+
+
+def _call(bid):
+    return f"<tool_call><function=click><parameter=bid>{bid}</parameter></function></tool_call>"
+
+
+def test_resample_replaces_repeated_action_with_sampled_one(tmp_path, monkeypatch):
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "resample")
+    done = "<tool_call><function=done></function></tool_call>"
+    result, gen, browser, *_ = _run(tmp_path, [_call(12), _call(12), _call(12), _call(13), done])
+    assert browser.actions == ["click('12')", "click('13')"]
+    assert gen.temps == [0.0, 0.0, 0.8, 0.8, 0.0] and gen.temperature == 0.0
+    assert result["resampled"] == result["resample_changed"] == 1
+    assert "bid>13" in str(gen.calls[-1]) and str(gen.calls[-1]).count("bid>12") == 1  # no extra text
+
+
+def test_resample_falls_back_when_all_samples_repeat(tmp_path, monkeypatch):
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "resample")
+    result, gen, browser, *_ = _run(tmp_path, [_call(12)] * 9)
+    assert browser.actions == ["click('12')"] * 2 and result["outcome"].startswith("stuck")
+    assert result["resampled"] == 2 and result["resample_changed"] == 0 and gen.temperature == 0.0
+
+
+def test_resample_refuses_a_generator_without_temperature(tmp_path, monkeypatch):
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "resample")
+    generator = types.SimpleNamespace(generate=FakeGenerator([_call(12)]).generate)  # no temperature
+    with pytest.raises(ValueError, match="temperature"):
+        run_episode(_config(), generator, FakeBrowser(), emit=lambda *a, **k: None,
+                    stop=threading.Event(), trajectory=TrajectoryWriter(tmp_path, "t1"))

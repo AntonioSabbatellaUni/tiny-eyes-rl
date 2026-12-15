@@ -156,6 +156,14 @@ class AnswerCapture:
         self.forced_close_decisions = 0
 
     @property
+    def temperature(self):  # resample harness mode reads and sets the inner sampling temperature
+        return self.inner.temperature
+
+    @temperature.setter
+    def temperature(self, value):
+        self.inner.temperature = value
+
+    @property
     def tools(self):
         return getattr(getattr(self.inner, "client", self.inner), "tools", None)
 
