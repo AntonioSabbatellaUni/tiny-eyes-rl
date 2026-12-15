@@ -122,6 +122,8 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     recovery = mode != "legacy"
     summary.update(harness=mode, blocked_repeats=0, action_errors=0, lookups=0)
     if mode == "resample":
+        if not hasattr(generator, "temperature"):  # the local HF generator has fixed sampling
+            raise ValueError("resample needs a generator with a settable temperature (remote model server)")
         summary.update(resampled=0, resample_changed=0)
     page_start = 0
     new_page = False

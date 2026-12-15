@@ -32,9 +32,16 @@ control solves 0/3 reaches 3/3, no task loses successes, and loops do not rise.
 Resample triggered in 12 of 18 candidate episodes and changed the action 17 times in total.
 In 1 of those 12 episodes all three samples repeated the same action.
 
-**No go.** d10 rose from 0/3 to 2/3 (not 3/3), and d13 fell from 3/3 to 0/3 (all three stuck repeating).
-The net +1 is within noise for 3 seeds. Sampling a different action sometimes breaks a loop,
-but it also pulls the model off a working path. It does not help reliably.
+Stuck-repeat endings went from 8 (recovery) to 6 (resample), and premature done from 1 to 2.
+Context overflow (d17) went from 2 to 1, and resample had one step-limit ending.
+
+**No go.** d10 rose from 0/3 to 2/3 (not 3/3), and d13 fell from 3/3 to 0/3 (all three ended stuck-repeat).
+The net +1 is within noise. The recovery arm itself is unstable across days: in the r13 live check the same
+recovery arm of A had d13 at 0/3 and d16 at 2/3, against 3/3 and 0/3 here. So 3 seeds cannot tell whether resample
+helps or hurts on single tasks. The panel only shows that it does not give a clear gain.
+
+Limit: discarded samples still count in AnswerCapture token statistics, and the step record keeps the
+first sample's thinking-token count. The success counts are not affected.
 
 ## Also settled for free: WebShop train is not a place for a loop penalty
 
