@@ -7,6 +7,7 @@ import base64
 import io
 import json
 import threading
+import types
 
 import pytest
 
@@ -529,3 +530,12 @@ def test_resample_falls_back_when_all_samples_repeat(tmp_path, monkeypatch):
     result, gen, browser, *_ = _run(tmp_path, [_call(12)] * 9)
     assert browser.actions == ["click('12')"] * 2 and result["outcome"].startswith("stuck")
     assert result["resampled"] == 2 and result["resample_changed"] == 0 and gen.temperature == 0.0
+
+
+def test_resample_refuses_a_generator_without_temperature(tmp_path, monkeypatch):
+    _tools_mode(monkeypatch)
+    monkeypatch.setenv("TINY_EYES_RELIABILITY", "resample")
+    generator = types.SimpleNamespace(generate=FakeGenerator([_call(12)]).generate)  # no temperature
+    with pytest.raises(ValueError, match="temperature"):
+        run_episode(_config(), generator, FakeBrowser(), emit=lambda *a, **k: None,
+                    stop=threading.Event(), trajectory=TrajectoryWriter(tmp_path, "t1"))
