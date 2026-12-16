@@ -10,6 +10,7 @@ import base64
 import json
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
@@ -28,14 +29,18 @@ def main():
     ap.add_argument("url")
     ap.add_argument("data")
     ap.add_argument("--model")
+    ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
-    client = ModelClient(args.url, model=args.model)
-    counts = Counter()
-    for line in open(args.data):
-        row = json.loads(line)
+
+    def ask(row):  # one client per row: tools differ between rows
+        client = ModelClient(args.url, model=args.model)
         client.tools = row["tools"]
         reply = client.chat(wire(row["messages"]), temperature=0.0, top_p=1.0).choices[0].text
-        action = tool_call_to_action(reply.split("</think>")[-1])
+        return row, tool_call_to_action(reply.split("</think>")[-1])
+
+    counts = Counter()
+    rows = [json.loads(line) for line in open(args.data)]
+    for row, action in ThreadPoolExecutor(args.workers).map(ask, rows):
         stop = action == "done()"
         key = ("invalid" if action is None else
                {("stop", True): "correct_stop", ("stop", False): "missed_stop",
