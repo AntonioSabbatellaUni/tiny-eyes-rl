@@ -47,7 +47,9 @@ def main():
                 ("continue", True): "premature_stop", ("continue", False): "correct_continue"}[
                    row["expected"], stop])
         counts[key] += 1
-        print(row["task"], row["expected"], action, flush=True)
+        if "kind" in row:  # v3 rows: open_product / open_search / buy_product
+            counts[f"{row['kind']}/{key}"] += 1
+        print(row["task"], row.get("kind", row["expected"]), action, flush=True)
     print(json.dumps(dict(counts)))
 
 
