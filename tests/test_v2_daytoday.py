@@ -4,7 +4,8 @@ Pure tests: no browser, no model, no network (the manifest is read from disk).
 """
 import pytest
 
-from tiny_eyes.v2_daytoday import (ANSWER_SUFFIX, AnswerCapture, answer_matches, goal_text,
+from tiny_eyes.v2_daytoday import (MANIFEST, ANSWER_SUFFIX, AnswerCapture, answer_matches,
+                                   goal_text,
                                    is_blocked, judge, load_manifest, normalize, tasks_for,
                                    url_matches, validate_manifest)
 
@@ -51,6 +52,18 @@ def test_validate_flags_bad_manifest(manifest):
 def test_validate_flags_wrong_task_count(manifest):
     errors = validate_manifest({"tasks": manifest["tasks"][:29]})
     assert any("expected 30 tasks, found 29" in e for e in errors)
+
+
+def test_live_train_manifest_is_valid_and_disjoint_from_the_frozen_sites(manifest):
+    train = load_manifest(MANIFEST.parent / "v2_live_train_tasks.json")
+    assert validate_manifest(train) == []
+    assert not {t["site"] for t in train["tasks"]} & {t["site"] for t in manifest["tasks"]}
+    assert validate_manifest({"tasks": train["tasks"]})  # no train flag: frozen rules apply
+
+
+def test_train_manifest_rejects_dev_tasks(manifest):
+    errors = validate_manifest({"split": "train", "tasks": manifest["tasks"][:3]})
+    assert any("train tasks only" in e for e in errors)
 
 
 def test_goal_text_suffix_only_for_answer_tasks(manifest):
