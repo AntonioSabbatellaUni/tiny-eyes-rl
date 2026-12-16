@@ -1,6 +1,6 @@
 """Score stop/continue decisions on prompt-only rows (build_sft_data.py --done-sft writes stop_eval.jsonl).
 
-  TINY_EYES_ACTION_FORMAT=tools stop_eval.py URL runs/done-sft/stop_eval.jsonl [--model NAME]
+  TINY_EYES_ACTION_FORMAT=tools PILOT_ENABLE_THINKING=true stop_eval.py URL runs/done-sft/stop_eval.jsonl [--model NAME]
 
 One greedy reply per row. Reports correct stops, premature stops (done() at a "continue" row),
 continues at "stop" rows, and unparsable replies.
