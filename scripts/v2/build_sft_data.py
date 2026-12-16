@@ -216,8 +216,9 @@ def _text(m: dict) -> str:
 
 def _goal(m: dict, asin: str) -> dict:
     """Purchase goal -> navigation goal, in every message that repeats it."""
-    sub = lambda t: GOAL.sub(lambda g: f"Goal: Open the product page for {asin}, a product that matches "
-                             f"this instruction: {g.group(1)}", t)
+    # The ASIN alone: WebShop's synthetic instructions often name another category than the item (a tee
+    # under "tuxedo shirts"), so "a product that matches this instruction" taught stops on mismatches.
+    sub = lambda t: GOAL.sub(f"Goal: Open the product page for {asin}.", t)
     c = m["content"]
     return {**m, "content": sub(c) if isinstance(c, str) else
             [{**p, "text": sub(p["text"])} if p["type"] == "text" else p for p in c]}
