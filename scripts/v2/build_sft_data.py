@@ -204,6 +204,57 @@ def balanced_batch(recoveries, teachers, shop):
     return result
 
 
+GOAL = re.compile(r"Goal: Buy one product that matches this instruction: (.*)")
+ITEM = re.compile(r"Current URL: \S*/item_page/[^/]+/(\w+)/")
+DONE = "<tool_call>\n<function=done>\n</function>\n</tool_call>"
+
+
+def _text(m: dict) -> str:
+    c = m["content"]
+    return c if isinstance(c, str) else "".join(p.get("text", "") for p in c)
+
+
+def _goal(m: dict, asin: str) -> dict:
+    """Purchase goal -> navigation goal, in every message that repeats it."""
+    sub = lambda t: GOAL.sub(lambda g: f"Goal: Open the product page for {asin}, a product that matches "
+                             f"this instruction: {g.group(1)}", t)
+    c = m["content"]
+    return {**m, "content": sub(c) if isinstance(c, str) else
+            [{**p, "text": sub(p["text"])} if p["type"] == "text" else p for p in c]}
+
+
+def stop_cut(row: dict) -> tuple[list[dict], list[dict], str] | None:
+    """Perfect purchase -> (prompt at the bought item's first page, prompt one page earlier, asin)."""
+    msgs = row["messages"]
+    pages = [(i, ITEM.search(_text(m))) for i, m in enumerate(msgs) if m["role"] in ("tool", "user")]
+    bought = [p.group(1) for _, p in pages if p][-1:]  # the page where Buy Now was clicked
+    first = next((i for i, p in pages if p and p.group(1) == bought[0]), None) if bought else None
+    if first is None or first < 2 or not GOAL.search(_text(msgs[1])):
+        return None
+    asin = bought[0]
+    prev = max(i for i, _ in pages if i < first)
+    return ([_goal(m, asin) for m in msgs[:first + 1]], [_goal(m, asin) for m in msgs[:prev + 1]], asin)
+
+
+def done_sft(shop: list[dict], mix: list[dict], out: Path, n_stop: int = 32, n_eval: int = 40) -> None:
+    """Stop SFT rows on the goals already in the mix; a prompt-only stop eval on the other goals."""
+    used = {r["task"] for r in mix}
+    cuts = [(r, c) for r in shop if (c := stop_cut(r))]
+    train = [(r, c) for r, c in cuts if r["task"] in used][:n_stop]
+    held = [(r, c) for r, c in cuts if r["task"] not in used][:n_eval]
+    if len(train) < n_stop or len(held) < n_eval:
+        raise ValueError(f"{len(train)}/{n_stop} stop and {len(held)}/{n_eval} eval goals")
+    stop = [{**r, "messages": c[0] + [{"role": "assistant", "content":
+             f"<think>\nThe current URL is the product page for {c[2]}. The goal is reached, so the task "
+             f"is finished.\n</think>\n\n{DONE}"}], "mask_assistant": [], "cohort": "stop"} for r, c in train]
+    evals = [{"messages": c[i], "tools": r["tools"], "task": r["task"], "expected": label}
+             for r, c in held for i, label in ((0, "stop"), (1, "continue"))]
+    out.mkdir(parents=True, exist_ok=True)
+    for name, rows in (("stop", stop), ("mix", mix + stop), ("stop_eval", evals)):
+        (out / f"{name}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        print(f"{len(rows)} rows -> {out / name}.jsonl")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
@@ -213,7 +264,12 @@ def main() -> None:
     ap.add_argument("--best-of", action="store_true", help="Shortest clean success per task and seed")
     ap.add_argument("--per-family", type=int, default=10)
     ap.add_argument("--min-webshop", type=float, default=1.0, help="WebShop reward to keep (default: perfect)")
+    ap.add_argument("--done-sft", action="store_true",
+                    help="OUT is a dir; inputs: raw perfect shop rollouts, then an existing mix.jsonl")
     args = ap.parse_args()
+    if args.done_sft:
+        shop, mix = args.inputs
+        return done_sft(build([shop], 1, best_of=True), [json.loads(l) for l in open(mix)], Path(args.out))
     if args.astra_mix:
         if len(args.inputs) != 3 or args.best_of or args.min_webshop != 1.0:
             ap.error("--astra-mix requires exactly three raw sources and default reward filter")
