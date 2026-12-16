@@ -279,18 +279,22 @@ def contrast_sft(shop: list[dict], mix: list[dict], held: set[str], out: Path) -
                     (c[0], "stop", "open_product"), (c[1], "continue", "open_search"),
                     (r["messages"][:c[3] + 1], "continue", "buy_product"))]
             continue
-        if c := stop_cut(r, bought=False):
-            rows.append({**base, **_turn(c[0], stop(c[2])), "cohort": "open_stop", "asin": c[2]})
+        c = stop_cut(r) if r["reward"] >= 1 else None
+        if c and (o := stop_cut(r, bought=False)) and o[2] == c[2]:  # open rows only where the product is verified
+            rows.append({**base, **_turn(o[0], stop(c[2])), "cohort": "open_stop", "asin": c[2]})
             if int(r["task"].removeprefix("webshop/goal")) % 2:  # about half, by goal id
-                rows.append({**base, **_turn(c[1], f"<think>\nI will open the product page of {c[2]} to check it."
-                             f"\n</think>\n\n{call(r['messages'][len(c[1])]['content'])}"),
+                rows.append({**base, **_turn(o[1], f"<think>\nI will open the product page of {c[2]} to check it."
+                             f"\n</think>\n\n{call(r['messages'][len(o[1])]['content'])}"),
                              "cohort": "open_continue", "asin": c[2]})
-        if r["reward"] >= 1 and (c := stop_cut(r)):
-            reply = r["messages"][c[3] + 1]["content"]
+        msgs = r["messages"]
+        for j in range(c[3] + 1, len(msgs)) if c else ():  # every step taken on the bought item's page
+            if msgs[j]["role"] != "assistant" or not (p := ITEM.search(_text(msgs[j - 1]))) or p.group(1) != c[2]:
+                continue
+            reply = msgs[j]["content"]
             if CLAIM.search(reply.split("</think>", 1)[0]):
                 reply = (f"<think>\nThis is the product page for {c[2]}. The goal is to buy it, "
                          f"so I take the next step.\n</think>\n\n{call(reply)}")
-            rows.append({**base, **_turn(r["messages"][:c[3] + 1], reply), "cohort": "buy_contrast", "asin": c[2]})
+            rows.append({**base, **_turn(msgs[:j], reply), "cohort": "buy_contrast", "asin": c[2]})
     rows += [r for k in ("recovery", "teacher") for r in [r for r in mix if r.get("cohort") == k][:8]]
     counts = {"train": dict(Counter(r["cohort"] for r in rows)), "eval": dict(Counter(e["kind"] for e in evals)),
               "eval_goals": len({e["task"] for e in evals})}
@@ -317,7 +321,7 @@ def main() -> None:
     args = ap.parse_args()
     if args.done_sft and args.contrast:
         shop, mix, held = args.inputs
-        return contrast_sft(build([shop], 1, 0.0), [json.loads(l) for l in open(mix)],
+        return contrast_sft(build(shop.split(","), 2, 1.0), [json.loads(l) for l in open(mix)],  # perfect, <=2 per goal
                             {json.loads(l)["task"] for l in open(held)}, Path(args.out))
     if args.done_sft:
         shop, mix = args.inputs
