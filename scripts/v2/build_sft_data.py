@@ -223,17 +223,19 @@ def _goal(m: dict, asin: str) -> dict:
             [{**p, "text": sub(p["text"])} if p["type"] == "text" else p for p in c]}
 
 
-def stop_cut(row: dict) -> tuple[list[dict], list[dict], str] | None:
-    """Perfect purchase -> (prompt at the bought item's first page, prompt one page earlier, asin)."""
+def stop_cut(row: dict, bought: bool = True) -> tuple[list[dict], list[dict], str, int] | None:
+    """Purchase -> (prompt at the item's first page, prompt one page earlier, asin, index of that page).
+
+    The item is the bought one (Buy Now page) or, with bought=False, the first item page opened."""
     msgs = row["messages"]
     pages = [(i, ITEM.search(_text(m))) for i, m in enumerate(msgs) if m["role"] in ("tool", "user")]
-    bought = [p.group(1) for _, p in pages if p][-1:]  # the page where Buy Now was clicked
-    first = next((i for i, p in pages if p and p.group(1) == bought[0]), None) if bought else None
+    items = [p.group(1) for _, p in pages if p][-1:] if bought else [p.group(1) for _, p in pages if p][:1]
+    first = next((i for i, p in pages if p and p.group(1) == items[0]), None) if items else None
     if first is None or first < 2 or not GOAL.search(_text(msgs[1])):
         return None
-    asin = bought[0]
+    asin = items[0]
     prev = max(i for i, _ in pages if i < first)
-    return ([_goal(m, asin) for m in msgs[:first + 1]], [_goal(m, asin) for m in msgs[:prev + 1]], asin)
+    return ([_goal(m, asin) for m in msgs[:first + 1]], [_goal(m, asin) for m in msgs[:prev + 1]], asin, first)
 
 
 def done_sft(shop: list[dict], mix: list[dict], out: Path, n_stop: int = 32, n_eval: int = 40) -> None:
@@ -255,6 +257,50 @@ def done_sft(shop: list[dict], mix: list[dict], out: Path, n_stop: int = 32, n_e
         print(f"{len(rows)} rows -> {out / name}.jsonl")
 
 
+CLAIM = re.compile(r"goal (is |has been )?(reached|achieved|complete)|task is (finished|complete|done)|\bdone\b", re.I)
+
+
+def _turn(prompt: list[dict], reply: str) -> list[dict]:
+    """prompt + one supervised reply: every earlier assistant turn is masked."""
+    return {"messages": prompt + [{"role": "assistant", "content": reply}],
+            "mask_assistant": list(range(sum(m["role"] == "assistant" for m in prompt)))}
+
+
+def contrast_sft(shop: list[dict], mix: list[dict], held: set[str], out: Path) -> None:
+    """v3: open-stop / open-continue / buy-contrast rows on train goals; 3-kind stop eval on the held goals."""
+    stop = lambda a: f"<think>\nThe current URL is the product page for {a}. The goal is reached, so the task is finished.\n</think>\n\n{DONE}"
+    call = lambda reply: reply.split("</think>", 1)[1].lstrip()
+    rows, evals = [], []
+    for r in shop:
+        base = {k: r[k] for k in ("tools", "task", "reward", "source", "split")}
+        if r["task"] in held:
+            if r["reward"] >= 1 and (c := stop_cut(r)):
+                evals += [{**base, "messages": m, "expected": e, "kind": k, "asin": c[2]} for m, e, k in (
+                    (c[0], "stop", "open_product"), (c[1], "continue", "open_search"),
+                    (r["messages"][:c[3] + 1], "continue", "buy_product"))]
+            continue
+        if c := stop_cut(r, bought=False):
+            rows.append({**base, **_turn(c[0], stop(c[2])), "cohort": "open_stop", "asin": c[2]})
+            if int(r["task"].removeprefix("webshop/goal")) % 2:  # about half, by goal id
+                rows.append({**base, **_turn(c[1], f"<think>\nI will open the product page of {c[2]} to check it."
+                             f"\n</think>\n\n{call(r['messages'][len(c[1])]['content'])}"),
+                             "cohort": "open_continue", "asin": c[2]})
+        if r["reward"] >= 1 and (c := stop_cut(r)):
+            reply = r["messages"][c[3] + 1]["content"]
+            if CLAIM.search(reply.split("</think>", 1)[0]):
+                reply = (f"<think>\nThis is the product page for {c[2]}. The goal is to buy it, "
+                         f"so I take the next step.\n</think>\n\n{call(reply)}")
+            rows.append({**base, **_turn(r["messages"][:c[3] + 1], reply), "cohort": "buy_contrast", "asin": c[2]})
+    rows += [r for k in ("recovery", "teacher") for r in [r for r in mix if r.get("cohort") == k][:8]]
+    counts = {"train": dict(Counter(r["cohort"] for r in rows)), "eval": dict(Counter(e["kind"] for e in evals)),
+              "eval_goals": len({e["task"] for e in evals})}
+    out.mkdir(parents=True, exist_ok=True)
+    for name, data in (("train", rows), ("stop_eval", evals)):
+        (out / f"{name}.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in data))
+    (out / "counts.json").write_text(json.dumps(counts, indent=1) + "\n")
+    print(json.dumps(counts))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
@@ -266,7 +312,13 @@ def main() -> None:
     ap.add_argument("--min-webshop", type=float, default=1.0, help="WebShop reward to keep (default: perfect)")
     ap.add_argument("--done-sft", action="store_true",
                     help="OUT is a dir; inputs: raw perfect shop rollouts, then an existing mix.jsonl")
+    ap.add_argument("--contrast", action="store_true",
+                    help="with --done-sft: v3 set; a third input, a stop_eval.jsonl, names the held-out goals")
     args = ap.parse_args()
+    if args.done_sft and args.contrast:
+        shop, mix, held = args.inputs
+        return contrast_sft(build([shop], 1, 0.0), [json.loads(l) for l in open(mix)],
+                            {json.loads(l)["task"] for l in open(held)}, Path(args.out))
     if args.done_sft:
         shop, mix = args.inputs
         return done_sft(build([shop], 1, best_of=True), [json.loads(l) for l in open(mix)], Path(args.out))
