@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from tiny_eyes.v2_model_client import ModelClient
+from tiny_eyes.v2_model_client import ModelClient, api_key_from_env
 from tiny_eyes.v2_policy import tool_call_to_action
 
 
@@ -33,7 +33,7 @@ def main():
     args = ap.parse_args()
 
     def ask(row):  # one client per row: tools differ between rows
-        client = ModelClient(args.url, model=args.model)
+        client = ModelClient(args.url, model=args.model, api_key=api_key_from_env())
         client.tools = row["tools"]
         reply = client.chat(wire(row["messages"]), temperature=0.0, top_p=1.0).choices[0].text
         return row, tool_call_to_action(reply.split("</think>")[-1])
