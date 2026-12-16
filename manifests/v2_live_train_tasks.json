@@ -1,0 +1,450 @@
+{
+ "name": "v2_live_train_tasks",
+ "created": "2026-12-16",
+ "split": "train",
+ "purpose": "Live-web TRAIN tasks for collecting teacher trajectories that end with done(). Same schema and checkers as manifests/v2_daytoday_tasks.json; validate_manifest skips the frozen 20 dev + 10 test count when the top-level split is train.",
+ "policy": "Read-only. No logins, no forms that write. No site, domain or task family of the frozen day-to-day dev/test manifest (Wikipedia, GitHub, Hugging Face, arXiv, docs.python.org, OpenStreetMap, PyPI, toscrape, rfc-editor, MDN, example.com, europa.eu) and no MDN/toscrape/Wikipedia/GitHub/Hugging Face at all. Answers checked with curl on 2026-12-16; re-verify before quoting.",
+ "sites": [
+  "oeis.org",
+  "periodictable.com",
+  "physics.nist.gov",
+  "www.asciitable.com",
+  "www.calculator.net",
+  "www.colorhexa.com",
+  "www.compart.com",
+  "www.countrycode.org",
+  "www.iban.com",
+  "www.mathsisfun.com",
+  "www.timeanddate.com",
+  "www.unitconverters.net"
+ ],
+ "excluded": {
+  "www.ssa.gov": "403 to curl",
+  "www.convertunits.com": "403 to curl",
+  "codepoints.net": "curl timeout (10 s)",
+  "nssdc.gsfc.nasa.gov": "browser preflight goto timeout (10 s); curl intermittently slow",
+  "www.htmlcolorcodes.com": "curl timeout (10 s)"
+ },
+ "tasks": [
+  {
+   "id": "tr01",
+   "split": "train",
+   "site": "oeis.org",
+   "start_url": "https://oeis.org/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Look up the OEIS sequence A000040 and open its page.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://oeis\\.org/A000040"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr02",
+   "split": "train",
+   "site": "oeis.org",
+   "start_url": "https://oeis.org/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Open OEIS sequence A000045 and reply with the first listed term that is greater than 1000.",
+   "check": {
+    "type": "normalized",
+    "expected": "1597"
+   },
+   "verified_by": "curl 2026-12-16 (terms ... 987, 1597, 2584)"
+  },
+  {
+   "id": "tr03",
+   "split": "train",
+   "site": "oeis.org",
+   "start_url": "https://oeis.org/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Open OEIS sequence A000142 and reply with the first listed term that is greater than 1000.",
+   "check": {
+    "type": "normalized",
+    "expected": "5040"
+   },
+   "verified_by": "curl 2026-12-16 (terms ... 720, 5040, 40320)"
+  },
+  {
+   "id": "tr04",
+   "split": "train",
+   "site": "physics.nist.gov",
+   "start_url": "https://physics.nist.gov/cuu/Constants/index.html",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "On the NIST fundamental physical constants site, open the CODATA value page for the Avogadro constant.",
+   "check": {
+    "type": "url",
+    "pattern": "physics\\.nist\\.gov/cgi-bin/cuu/Value\\?na\\b"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr05",
+   "split": "train",
+   "site": "physics.nist.gov",
+   "start_url": "https://physics.nist.gov/cuu/Constants/index.html",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "On the NIST fundamental physical constants site, find the speed of light in vacuum and reply with its numerical value in m/s.",
+   "check": {
+    "type": "regex",
+    "pattern": "299[ ,]?792[ ,]?458( m/s| m s-1| m s\\^-1)?"
+   },
+   "verified_by": "curl 2026-12-16 (Value?c: 299 792 458 m s-1)"
+  },
+  {
+   "id": "tr06",
+   "split": "train",
+   "site": "www.colorhexa.com",
+   "start_url": "https://www.colorhexa.com/",
+   "kind": "answer",
+   "answer_type": "value",
+   "goal": "Look up the color #ff6347 and reply with its RGB value as three numbers separated by commas.",
+   "check": {
+    "type": "regex",
+    "pattern": "(rgb ?\\()?255, ?99, ?71\\)?"
+   },
+   "verified_by": "curl 2026-12-16 (rgb(255,99,71))"
+  },
+  {
+   "id": "tr07",
+   "split": "train",
+   "site": "www.colorhexa.com",
+   "start_url": "https://www.colorhexa.com/",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "Look up the color #008080 and reply with the color name the site gives for it.",
+   "check": {
+    "type": "normalized",
+    "expected": "Teal"
+   },
+   "verified_by": "curl 2026-12-16 (also known as Teal)"
+  },
+  {
+   "id": "tr08",
+   "split": "train",
+   "site": "www.colorhexa.com",
+   "start_url": "https://www.colorhexa.com/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the color information page for hex color #00ff00.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://www\\.colorhexa\\.com/00ff00"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr09",
+   "split": "train",
+   "site": "www.unitconverters.net",
+   "start_url": "https://www.unitconverters.net/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Use the inches to centimeters converter and reply with how many centimeters are in 1 inch (number only).",
+   "check": {
+    "type": "regex",
+    "pattern": "2\\.54( ?cm)?"
+   },
+   "verified_by": "curl 2026-12-16 (1 in = 2.54 cm)"
+  },
+  {
+   "id": "tr10",
+   "split": "train",
+   "site": "www.unitconverters.net",
+   "start_url": "https://www.unitconverters.net/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Use the miles to kilometers converter and reply with how many kilometers are in 1 mile, exactly as the site states it (number only).",
+   "check": {
+    "type": "regex",
+    "pattern": "1\\.609344( ?km)?"
+   },
+   "verified_by": "curl 2026-12-16 (1 mi = 1.609344 km)"
+  },
+  {
+   "id": "tr11",
+   "split": "train",
+   "site": "www.unitconverters.net",
+   "start_url": "https://www.unitconverters.net/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the pounds (lbs) to kilograms converter page.",
+   "check": {
+    "type": "url",
+    "pattern": "unitconverters\\.net/weight-and-mass/(lbs|pounds)-to-kg"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr12",
+   "split": "train",
+   "site": "www.calculator.net",
+   "start_url": "https://www.calculator.net/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the BMI calculator.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://www\\.calculator\\.net/bmi-calculator\\.html"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr13",
+   "split": "train",
+   "site": "www.calculator.net",
+   "start_url": "https://www.calculator.net/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Use the percentage calculator to compute 15% of 240 and reply with the result (number only).",
+   "check": {
+    "type": "regex",
+    "pattern": "36(\\.0+)?"
+   },
+   "verified_by": "curl 2026-12-16 (arithmetic; percent-calculator.html loads)"
+  },
+  {
+   "id": "tr14",
+   "split": "train",
+   "site": "www.timeanddate.com",
+   "start_url": "https://www.timeanddate.com/date/duration.html",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Use the date duration calculator to count the days from 1 January 2024 to 1 March 2024 (end date not included) and reply with the number of days.",
+   "check": {
+    "type": "regex",
+    "pattern": "60( days)?"
+   },
+   "verified_by": "curl 2026-12-16 (durationresult: Result: 60 days)"
+  },
+  {
+   "id": "tr15",
+   "split": "train",
+   "site": "www.timeanddate.com",
+   "start_url": "https://www.timeanddate.com/time/zones/",
+   "kind": "answer",
+   "answer_type": "offset",
+   "goal": "Find the time zone abbreviation CET and reply with its offset from UTC, such as UTC+5.",
+   "check": {
+    "type": "regex",
+    "pattern": "(utc|gmt) ?\\+ ?(1|01|1:00|01:00)"
+   },
+   "verified_by": "curl 2026-12-16 (zones/cet: UTC+1:00)"
+  },
+  {
+   "id": "tr16",
+   "split": "train",
+   "site": "www.timeanddate.com",
+   "start_url": "https://www.timeanddate.com/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the World Clock page.",
+   "check": {
+    "type": "url",
+    "pattern": "^https://www\\.timeanddate\\.com/worldclock/?(\\?.*)?$"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr17",
+   "split": "train",
+   "site": "periodictable.com",
+   "start_url": "https://periodictable.com/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Open the page for the element tungsten and reply with its atomic weight as shown.",
+   "check": {
+    "type": "regex",
+    "pattern": "183\\.84"
+   },
+   "verified_by": "curl 2026-12-16 (Elements/074: Atomic Weight 183.84)"
+  },
+  {
+   "id": "tr18",
+   "split": "train",
+   "site": "periodictable.com",
+   "start_url": "https://periodictable.com/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the element page for gold.",
+   "check": {
+    "type": "url",
+    "pattern": "periodictable\\.com/Elements/079/"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr19",
+   "split": "train",
+   "site": "www.asciitable.com",
+   "start_url": "https://www.asciitable.com/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Reply with the decimal ASCII code of the uppercase letter A.",
+   "check": {
+    "type": "normalized",
+    "expected": "65"
+   },
+   "verified_by": "curl 2026-12-16 (char A dec 65)"
+  },
+  {
+   "id": "tr20",
+   "split": "train",
+   "site": "www.asciitable.com",
+   "start_url": "https://www.asciitable.com/",
+   "kind": "answer",
+   "answer_type": "value",
+   "goal": "Reply with the hexadecimal ASCII code of the lowercase letter z.",
+   "check": {
+    "type": "regex",
+    "pattern": "(0x)?7a"
+   },
+   "verified_by": "curl 2026-12-16 (char z hex 7A)"
+  },
+  {
+   "id": "tr21",
+   "split": "train",
+   "site": "www.compart.com",
+   "start_url": "https://www.compart.com/en/unicode/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Find the Unicode character Euro Sign and open its page.",
+   "check": {
+    "type": "url",
+    "pattern": "compart\\.com/en/unicode/U\\+20AC"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr22",
+   "split": "train",
+   "site": "www.compart.com",
+   "start_url": "https://www.compart.com/en/unicode/",
+   "kind": "answer",
+   "answer_type": "name",
+   "goal": "Find the Unicode character Euro Sign and reply with the name of the Unicode block it belongs to.",
+   "check": {
+    "type": "regex",
+    "pattern": "currency symbols( block)?"
+   },
+   "verified_by": "curl 2026-12-16 (U+20AC Block: Currency Symbols)"
+  },
+  {
+   "id": "tr23",
+   "split": "train",
+   "site": "www.mathsisfun.com",
+   "start_url": "https://www.mathsisfun.com/",
+   "kind": "navigation",
+   "answer_type": "navigation",
+   "goal": "Open the Math is Fun page about the hexagon.",
+   "check": {
+    "type": "url",
+    "pattern": "mathsisfun\\.com/geometry/hexagon\\.html"
+   },
+   "verified_by": "by construction; start page curl 200 2026-12-16"
+  },
+  {
+   "id": "tr24",
+   "split": "train",
+   "site": "www.mathsisfun.com",
+   "start_url": "https://www.mathsisfun.com/geometry/hexagon.html",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Reply with the number of diagonals of a hexagon, as stated on this page.",
+   "check": {
+    "type": "regex",
+    "pattern": "9( diagonals)?"
+   },
+   "verified_by": "curl 2026-12-16 (hexagon: 9 diagonals)"
+  },
+  {
+   "id": "tr25",
+   "split": "train",
+   "site": "www.iban.com",
+   "start_url": "https://www.iban.com/country-codes",
+   "kind": "answer",
+   "answer_type": "code",
+   "goal": "Reply with the ISO 3166 alpha-3 country code of Switzerland.",
+   "check": {
+    "type": "normalized",
+    "expected": "CHE"
+   },
+   "verified_by": "curl 2026-12-16 (Switzerland CH CHE 756)"
+  },
+  {
+   "id": "tr26",
+   "split": "train",
+   "site": "www.iban.com",
+   "start_url": "https://www.iban.com/country-codes",
+   "kind": "answer",
+   "answer_type": "code",
+   "goal": "Reply with the ISO 3166 numeric country code of Japan.",
+   "check": {
+    "type": "normalized",
+    "expected": "392"
+   },
+   "verified_by": "curl 2026-12-16 (Japan JP JPN 392)"
+  },
+  {
+   "id": "tr27",
+   "split": "train",
+   "site": "www.countrycode.org",
+   "start_url": "https://www.countrycode.org/",
+   "kind": "answer",
+   "answer_type": "code",
+   "goal": "Reply with the international telephone calling code of Iceland (digits only).",
+   "check": {
+    "type": "regex",
+    "pattern": "\\+?354"
+   },
+   "verified_by": "curl 2026-12-16 (Iceland 354 IS / ISL)"
+  },
+  {
+   "id": "tr28",
+   "split": "train",
+   "site": "www.mathsisfun.com",
+   "start_url": "https://www.mathsisfun.com/geometry/hexagon.html",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Reply with the interior angle of a regular hexagon in degrees, as stated on this page (number only).",
+   "check": {
+    "type": "regex",
+    "pattern": "120 ?(°|degrees)?"
+   },
+   "verified_by": "curl 2026-12-16 (hexagon: Interior Angles of 120 deg)"
+  },
+  {
+   "id": "tr29",
+   "split": "train",
+   "site": "www.iban.com",
+   "start_url": "https://www.iban.com/country-codes",
+   "kind": "answer",
+   "answer_type": "code",
+   "goal": "Reply with the ISO 3166 numeric country code of Brazil.",
+   "check": {
+    "type": "regex",
+    "pattern": "0?76"
+   },
+   "verified_by": "curl 2026-12-16 (Brazil BR BRA 076)"
+  },
+  {
+   "id": "tr30",
+   "split": "train",
+   "site": "www.unitconverters.net",
+   "start_url": "https://www.unitconverters.net/",
+   "kind": "answer",
+   "answer_type": "number",
+   "goal": "Use the Fahrenheit to Celsius converter and reply with the Celsius value the site lists for 0 degrees Fahrenheit (number only).",
+   "check": {
+    "type": "regex",
+    "pattern": "-17\\.7+[0-9]*( ?(°|degrees)? ?c)?"
+   },
+   "verified_by": "curl 2026-12-16 (0 F = -17.7722222222 C)"
+  }
+ ]
+}

@@ -47,16 +47,24 @@ def load_manifest(path: str | Path = MANIFEST) -> dict[str, Any]:
 
 
 def validate_manifest(manifest: dict[str, Any]) -> list[str]:
-    """Return a list of problems; an empty list means the manifest is usable."""
+    """Return a list of problems; an empty list means the manifest is usable.
+
+    A manifest with top-level ``"split": "train"`` (live train tasks) skips the frozen
+    30 = 20 dev + 10 test counts and must hold train tasks only.
+    """
     errors: list[str] = []
     tasks = manifest.get("tasks", [])
-    if len(tasks) != 30:
-        errors.append(f"expected 30 tasks, found {len(tasks)}")
+    train = manifest.get("split") == "train"
     ids = [t.get("id") for t in tasks]
     if len(set(ids)) != len(ids):
         errors.append("task ids are not unique")
     splits = [t.get("split") for t in tasks]
-    if splits.count("dev") != 20 or splits.count("test") != 10:
+    if train:
+        if not tasks or set(splits) != {"train"}:
+            errors.append("train manifest must hold train tasks only")
+    elif len(tasks) != 30:
+        errors.append(f"expected 30 tasks, found {len(tasks)}")
+    if not train and (splits.count("dev") != 20 or splits.count("test") != 10):
         errors.append(f"split must be 20 dev + 10 test, found {splits.count('dev')} dev, "
                       f"{splits.count('test')} test")
     sites = {t.get("site") for t in tasks}
@@ -68,7 +76,7 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
         if missing:
             errors.append(f"{tid}: missing {missing}")
             continue
-        if task["split"] not in SPLITS:
+        if task["split"] not in (("train",) if train else SPLITS):
             errors.append(f"{tid}: bad split {task['split']!r}")
         if task["kind"] not in KINDS:
             errors.append(f"{tid}: bad kind {task['kind']!r}")
