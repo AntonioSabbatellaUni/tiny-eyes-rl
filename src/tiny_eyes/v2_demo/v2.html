@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tiny Eyes v2 · Free-URL browser agent</title>
 <style>
-:root{color-scheme:light dark;--bg:#f5f6f8;--panel:#fff;--ink:#172035;--muted:#5c677b;--line:#d8dfeb;--accent:#3259dd;--bad:#c63c3c;--ok:#18865b}
+:root{color-scheme:light dark;--bg:#f5f6f8;--panel:#fff;--ink:#172035;--muted:#5c677b;--line:#d8dfeb;--accent:#3259dd;--bad:#c63c3c;--ok:#18865b;--stuck:#b26a00}
 *{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--ink);font:15px system-ui,sans-serif}
 main{max-width:1100px;margin:auto}h1{font-size:24px;margin:0 0 6px}p.lead{color:var(--muted);margin:0 0 18px}
 form{display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
@@ -17,7 +17,7 @@ button{cursor:pointer;font-weight:650}button[type=submit]{background:var(--accen
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
 .card h2{font-size:15px;margin:0 0 6px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline}
 .badge{font-size:12px;color:var(--muted);font-weight:500}
-.bad{color:var(--bad)}.ok{color:var(--ok)}
+.bad{color:var(--bad)}.ok{color:var(--ok)}.stuck{color:var(--stuck)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;margin:6px 0}
 details summary{cursor:pointer;color:var(--muted);font-size:13px}
 img{max-width:100%;border:1px solid var(--line);border-radius:6px;margin-top:8px}
@@ -90,10 +90,10 @@ return function update(d){
   if(d.kind==='step'){const c=card(d.step);if(d.action_error)c.append(node('p','Action error: '+d.action_error,'bad'));return}
   if(d.kind==='error'){notice.textContent='Error: '+d.error;return}
   if(d.kind==='outcome'){
-    const cls=d.outcome==='error'||d.outcome==='stopped'?'bad':'ok';
+    const cls=d.outcome==='error'||d.outcome==='stopped'?'bad':String(d.outcome).startsWith('stuck')?'stuck':'ok';
     outcome.className='outcome '+cls;
-    outcome.textContent=`Outcome: ${d.outcome} · ${d.steps??0} steps · ${d.actions??0} actions · ${d.screenshots??0} screenshots · ${d.invalid??0} rejected replies · final: ${d.final_title||'?'} (${d.final_url||'?'})${d.wob_reward!=null?' · WOB reward '+d.wob_reward:''}${d.seconds?' · '+d.seconds.toFixed(1)+' s':''}`;
-    notice.textContent=notice.textContent.replace(/ · running$/,'')+' · finished';
+    outcome.textContent=`${cls==='stuck'?'STUCK (your turn)':'Outcome'}: ${d.outcome} · ${d.steps??0} steps · ${d.actions??0} actions · ${d.screenshots??0} screenshots · ${d.invalid??0} rejected replies · final: ${d.final_title||'?'} (${d.final_url||'?'})${d.wob_reward!=null?' · WOB reward '+d.wob_reward:''}${d.seconds?' · '+d.seconds.toFixed(1)+' s':''}`;
+    notice.textContent=notice.textContent.replace(/ · running$/,'')+(cls==='stuck'?' · stuck':' · finished');
   }
 }
 }

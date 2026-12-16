@@ -56,6 +56,7 @@ class EpisodeConfig:
     seed: int = 0
     screenshot_policy: str = "initial+on_demand"
     enable_thinking: bool = False
+    stop_on_noop_repeat: bool = False  # demo only: a click repeated after it changed neither URL nor title ends the episode
 
     def __post_init__(self):
         if self.screenshot_policy not in SCREENSHOT_POLICIES:
@@ -144,6 +145,7 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
     pending_initial = False
     prompt_error: str | None = None
     last_action, repeats = None, 0
+    noop = False  # the last executed action left URL and title unchanged
     if cfg.screenshot_policy == "initial+on_demand":
         pending_png = browser.screenshot_png()
         shot = _png_size(pending_png)
@@ -323,13 +325,18 @@ def run_episode(cfg: EpisodeConfig, generator, browser, *, emit: Emit,
         else:
             repeats = repeats + 1 if action == last_action else 1
             last_action = action
-            if repeats >= REPEAT_LIMIT:
+            if cfg.stop_on_noop_repeat and repeats > 1 and noop and action.startswith("click"):
+                summary["outcome"] = f"stuck: {action} changed nothing; your turn"
+                record["action_error"] = "not executed: no change after the identical click"
+            elif repeats >= REPEAT_LIMIT:
                 summary["outcome"] = f"stuck: {action} issued {REPEAT_LIMIT} times in a row"
                 record["action_error"] = "not executed: repeat limit"
             else:
                 new_page = True
                 before, previous_tree, focus = obs.url, obs.tree, obs.focused
+                before_title = obs.title
                 obs = browser.step(action)
+                noop = (obs.url, obs.title) == (before, before_title)
                 error = obs.error
                 if error:
                     summary["action_errors"] += 1

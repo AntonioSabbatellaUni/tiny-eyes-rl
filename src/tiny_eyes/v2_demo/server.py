@@ -171,7 +171,7 @@ def episode_config(params: dict[str, str], models: ModelRegistry) -> EpisodeConf
     return EpisodeConfig(url=params.get("url", ""), goal=params.get("goal", "").strip(),
                          run_id=params.get("id", ""), model=model, max_steps=max_steps,
                          max_new_tokens=max_new_tokens, seed=int(params.get("seed") or 0),
-                         enable_thinking=enable_thinking)
+                         enable_thinking=enable_thinking, stop_on_noop_repeat=True)
 
 
 class V2Demo:
