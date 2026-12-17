@@ -396,7 +396,7 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
 
     if args.cmd == "propose":
-        teacher, name = _teacher(args.teacher_url, 4096)
+        teacher, name = _teacher(args.teacher_url, 11000)
         excluded = excluded_domains()
         seeds = json.loads(Path(args.sites).read_text())["sites"]
         with ThreadPoolExecutor(8) as pool:
@@ -425,7 +425,7 @@ def main(argv=None) -> None:
         print(f"dropped start pages {sorted(bad)}; {len(manifest['tasks'])} tasks left; "
               f"problems: {validate_manifest(manifest)}")
     else:
-        teacher, _ = _teacher(args.teacher_url, 1024)
+        teacher, _ = _teacher(args.teacher_url, 6000)
         tasks = {t["id"]: t for t in load_manifest(args.manifest)["tasks"]}
         records = [json.loads(line) for f in args.records for line in Path(f).read_text().splitlines() if line]
         records, skipped = judgeable(records, tasks)
