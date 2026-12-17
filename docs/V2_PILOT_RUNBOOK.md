@@ -521,3 +521,65 @@ python scripts/v2/sft_train.py --init DIR --data runs/sft/sft_kd.jsonl --out OUT
 
 veRL's SFT trainer was not used: its multi-turn dataset reads `tools` from a parquet struct column (heterogeneous
 tool schemas do not round-trip) and its FSDP checkpoint needs a separate merge. `peft` must be in the box venv.
+
+## 14. On-policy distillation (GKD-style) — PREPARED, NOT YET RUN
+
+**Status: prepared, not yet run.** Only `gkd_train.py --dry-run` (fake student/teacher on CPU) and
+`tests/test_v2_gkd_train.py` have run. Nothing below has touched a GPU.
+
+What it does: the student (Qwen3.5-0.8B) plays the train-split episodes with its own policy; the teacher
+(Qwen/Qwen3.5-35B-A3B-FP8, vLLM) scores **the student's own tokens** (one prefill per episode, no generation);
+LoRA (as §13) minimises, per assistant token, KL(teacher top-K renormalised ‖ student on the same ids)
+(`--reverse-kl` flips it; `--ce-weight` adds CE on the student's token). One round = rollouts → score + train →
+merged checkpoint → restart the student vLLM on it, so the data is at most one round off-policy.
+
+- Rollouts: the existing drivers with `--model-url` = the student (`miniwob_screen.py`, `webshop_rollouts.py`,
+  as §12, any reward). `gkd_train.py` reuses `build_sft_data.normalize` (malformed replies dropped), the
+  `keep` split guard (reward ignored) and `sft_train.encode` (template rendering, assistant-only labels).
+- Teacher scoring: `/v1/chat/completions` with the full conversation, `add_generation_prompt: false`,
+  `max_tokens: 1`, `prompt_logprobs: K` (≤ vLLM `--max-logprobs`, default 20) and `return_token_ids: true`.
+  Chat, not `/v1/completions` with token ids, because the episodes carry screenshots.
+- Shared token ids: the teacher can be Qwen/Qwen3.5-35B-A3B-FP8 or Qwen/Qwen3.6-35B-A3B-FP8; both have the
+  0.8B student's 248,044-token base vocab and special-token ids (checked 2026-12-17), but their pre-tokenizer
+  differs (accent marks), so some episodes re-tokenize differently and are skipped. Startup aborts if the two
+  vocabularies differ; an episode is skipped if the teacher's prompt token ids differ from the student's
+  (template or image expansion mismatch); the run aborts if more than 10% are skipped.
+
+GPU: one Vast A100-80GB holds everything: teacher vLLM at 0.55 (≈ 35 GB FP8 weights + KV for 8k prompts),
+student vLLM at 0.10, the LoRA trainer (≈ 11–13 GB, §5) in the rest. Alternative: teacher on Modal
+A100-80GB as in §12 (`TEACHER_URL`), student + trainer on the usual pilot box.
+
+Cost per 100 updates (ANALYTIC, not measured): 100 updates × grad-accum 8 = 800 student episodes, e.g. 10
+rounds × 80. Per round ≈ 10 min rollouts (env-bound, concurrency 8) + 2 min scoring + 4 min training + 3 min
+export/restart ≈ 20 min → ≈ 3.3 h × $1.0–1.5/h (A100-80GB) ≈ **$3.5–5**. Bandwidth: one-time teacher download
+≈ 35 GB × `inet_down_cost` (≈ $0.70 at $0.02/GB, $0 on a $0/GB host — prefer those) + student/LoRA pulls
+< 2 GB; teacher responses are ≈ 9 MB per episode (21 log-probs per prompt position) but stay on localhost.
+With the Modal teacher instead, those ≈ 7 GB per 100 updates cross the network (≈ $0.14 at $0.02/GB on the box
+side; check Modal's egress pricing) and the teacher bills ≈ $2.5/h while warm.
+
+Commands (box, after the §10 setup; envs as for the pilot; `peft` in the venv):
+
+```bash
+export TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full
+python scripts/v2/gkd_train.py --dry-run                        # CPU smoke, no weights
+hf download Qwen/Qwen3.5-35B-A3B-FP8 --local-dir /workspace/teacher
+STATE=/workspace/vllm_teacher PORT=18020 scripts/v2/box_vllm.sh start /workspace/teacher teacher 0.55
+STATE=/workspace/vllm_teacher PORT=18020 scripts/v2/box_vllm.sh wait
+CKPT=/workspace/init_Antonyo_tiny-eyes-v2-v2tools-p2_step30            # pulled as in §13
+for r in $(seq 1 10); do
+  scripts/v2/box_vllm.sh start "$CKPT" student 0.10 && scripts/v2/box_vllm.sh wait
+  python scripts/v2/miniwob_screen.py --model-url http://127.0.0.1:18010/v1 --thinking true \
+    --tasks $(python scripts/v2/suite_args.py miniwob-screen | tr , ' ') --seeds $(seq $((2000+r*4)) $((2003+r*4))) \
+    --group-size 2 --env-url "$ENV_URL" --concurrency 8 --output runs/gkd/r$r.jsonl
+  scripts/v2/box_vllm.sh stop
+  python scripts/v2/gkd_train.py --init "$CKPT" --data runs/gkd/r$r.jsonl --teacher-url http://127.0.0.1:18020/v1 \
+    --teacher-tokenizer /workspace/teacher --out /workspace/hf_gkd_r$r
+  CKPT=/workspace/hf_gkd_r$r
+done
+STATE=/workspace/vllm_teacher scripts/v2/box_vllm.sh stop
+```
+
+Untested: the vLLM 0.23.1rc response fields (`prompt_logprobs`, `prompt_token_ids` on chat completions),
+token-id equality between the two servers' templates/image processors, the memory split above, and whether
+the full `[L, V]` student logits fit at 8k (as in §13: only the loss positions are used, but the model
+materialises all of them).
