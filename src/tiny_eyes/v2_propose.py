@@ -55,7 +55,7 @@ Question: {goal}"""
 
 JUDGE_PROMPT = """A web agent was given this task: {goal}
 Task kind: {kind}. Agent's final answer: {answer}. Final URL: {final_url}. Final page title: {title}.
-Last observation (the page the agent saw last):
+Pages the agent saw (the ones containing the answer, then the last page):
 {obs}
 
 Was the task really completed? For an answer task the final answer must be correct according to the
@@ -310,21 +310,51 @@ def make_manifest(tasks: list[dict], teacher_name: str) -> dict:
 
 # --- judge -------------------------------------------------------------------------------------
 
-def last_observation(record: dict, limit: int = 6000) -> str:
-    """Text of the last user message of a --record-messages record; "" without messages."""
-    for msg in reversed(record.get("messages") or []):
-        if msg.get("role") == "user":
+def _observations(record: dict) -> list[str]:
+    out = []
+    for msg in record.get("messages") or []:
+        if msg.get("role") in ("user", "tool"):
             content = msg["content"]
             if not isinstance(content, str):
                 content = "\n".join(p.get("text", "") for p in content if p.get("type") == "text")
-            return content[-limit:]
-    return ""
+            out.append(content)
+    return out
+
+
+def last_observation(record: dict, limit: int = 6000) -> str:
+    """Text of the last observation of a --record-messages record; "" without messages."""
+    obs = _observations(record)
+    return obs[-1][-limit:] if obs else ""
+
+
+def judge_evidence(record: dict, needles: list[str], limit: int = 9000) -> str:
+    """Earlier pages that contain the answer (the judge used to see only the last, compressed page,
+    and rejected answers read one page before), then the last page; capped to `limit` chars."""
+    obs = _observations(record)
+    if not obs:
+        return ""
+    keys = [normalize(n) for n in needles if n and len(normalize(n)) >= 2]
+    hits = [o for o in obs[:-1] if keys and any(k in normalize(o) for k in keys)][-2:]
+    parts = [f"[page with the answer]\n{h[-limit // 3:]}" for h in hits] + [f"[last page]\n{obs[-1]}"]
+    return "\n\n".join(parts)[-limit:]
+
+
+def loose_match(task: dict, answer: str | None) -> bool:
+    """Train-data only (the frozen bench keeps answer_matches): the expected string is contained in
+    the agent's answer or vice versa, e.g. a full address for a street name."""
+    expected = task.get("check", {}).get("expected")
+    if task.get("kind") != "answer" or not expected or not answer:
+        return False
+    a, e = normalize(answer), normalize(expected)
+    return len(min(a, e, key=len)) >= 3 and (e in a or a in e)
 
 
 def judge_prompt(task: dict, record: dict) -> str:
     return JUDGE_PROMPT.format(goal=task["goal"], kind=task["kind"], answer=record.get("answer"),
                                final_url=record.get("final_url"), title=record.get("final_title"),
-                               obs=last_observation(record) or "(not recorded)")
+                               obs=judge_evidence(record, [record.get("answer"),
+                                                           task.get("check", {}).get("expected")])
+                               or "(not recorded)")
 
 
 def parse_verdict(reply: str) -> tuple[bool | None, str]:
@@ -336,9 +366,10 @@ def parse_verdict(reply: str) -> tuple[bool | None, str]:
 
 def judge_record(task: dict, record: dict, teacher: Teacher) -> dict:
     verdict, evidence = parse_verdict(teacher(judge_prompt(task, record)))
+    checker = bool(record["success"]) or loose_match(task, record.get("answer"))
     return {"task_id": record["task_id"], "run": record.get("run"), "site": record["site"],
-            "kind": record["kind"], "checker": record["success"], "judge": verdict, "evidence": evidence,
-            "agree": None if verdict is None else verdict == record["success"]}
+            "kind": record["kind"], "checker": checker, "strict_checker": record["success"], "judge": verdict,
+            "evidence": evidence, "agree": None if verdict is None else verdict == checker}
 
 
 def judgeable(records: list[dict], tasks: dict) -> tuple[list[dict], dict]:

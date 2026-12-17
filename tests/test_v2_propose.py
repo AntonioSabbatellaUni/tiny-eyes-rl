@@ -216,3 +216,19 @@ def test_parse_json_takes_the_final_answer_after_plain_text_thinking():
     reply = 'Here is a thinking process:\n- draft {"kind": "answer"} looks ok\n[1, 2]\nFinal:\n```json\n[{"kind": "navigation"}]\n```'
     assert parse_json(reply) == [{"kind": "navigation"}]
     assert parse_json('x {"a": [1, 2]} y') == {"a": [1, 2]}
+
+
+def test_judge_sees_tool_observations_with_the_answer_and_loose_match():
+    task = {"id": "gen002", "goal": "Find the court's street address.", "kind": "answer",
+            "check": {"type": "normalized", "expected": "1 First Street, NE"}}
+    record = {"task_id": "gen002", "site": "a.org", "kind": "answer", "success": False,
+              "answer": "1 First Street, NE, Washington, DC 20543", "final_url": "https://a.org/x", "final_title": "X",
+              "messages": [{"role": "user", "content": "Start page"},
+                           {"role": "assistant", "content": "click"},
+                           {"role": "tool", "content": "Visit us at 1 First Street, NE, Washington, DC 20543"},
+                           {"role": "assistant", "content": "back"},
+                           {"role": "tool", "content": "Home page again"}]}
+    prompts = []
+    row = judge_record(task, record, lambda p: prompts.append(p) or '{"evidence": "1 First Street", "completed": true}')
+    assert "[page with the answer]" in prompts[0] and "Home page again" in prompts[0]
+    assert row["checker"] is True and row["strict_checker"] is False and row["agree"] is True
