@@ -176,3 +176,26 @@ def test_selfhosted_train_manifest_validates_frozen_http_fails():
     assert validate_manifest({"split": "train", "tasks": [task]}) == []
     frozen = [{**task, "id": f"t{i}", "split": "dev" if i < 20 else "test", "site": f"s{i}"} for i in range(30)]
     assert any("must be https" in e for e in validate_manifest({"tasks": frozen}))
+
+
+def test_http_only_for_localhost_and_no_userinfo_bypass():
+    from tiny_eyes.v2_propose import _same_site
+    assert _same_site("http://localhost:7770/x", "localhost:7770")
+    assert not _same_site("http://localhost:9999/x", "localhost:7770")
+    assert not _same_site("http://localhost:1@example.org/x", "example.org")
+    assert not _same_site("http://example.org/x", "example.org")
+    assert _same_site("https://www.example.org/x", "example.org")
+
+
+def test_propose_batches_of_eight_and_stops_when_the_teacher_runs_dry():
+    calls = []
+    def teacher(prompt):
+        if prompt.startswith("Answer from memory"):
+            return "UNKNOWN"
+        calls.append(prompt)
+        n = 8 if len(calls) == 1 else 3  # second reply is short: no more ideas
+        return json.dumps([dict(GOOD[1], goal=f"Find the density of steel listed on the site, variant {len(calls)}-{i}.")
+                           for i in range(n)])
+    tasks, _ = propose_site(dict(SEED, k=20), teacher, excluded=excluded_domains(), fetch=fake_fetch)
+    assert len(calls) == 2 and "Do not repeat these goals" in calls[1]
+    assert len(tasks) == 11

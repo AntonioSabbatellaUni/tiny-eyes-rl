@@ -628,18 +628,19 @@ modal app stop -y tiny-eyes-teacher
 (`judge` prints `verified_successes`, `verified_sites`, `agreement`).
 
 **Self-hosted WebArena-Verified sites (train only).** `manifests/v2_selfhosted_propose_sites.json` seeds
-shopping (`http://localhost:7770/`, `wa-shopping`) and reddit/Postmill (`http://localhost:9999/`, `wa-reddit`) with a
-per-seed `k: 30` (asked in teacher calls of <= 8). Sites are keyed by localhost host:port; train manifests accept
+shopping (`http://localhost:7770/`, `wa-shopping`, `k: 30`) and reddit/Postmill (`wa-reddit`: `/all/hot` and `/forums`,
+`k: 15` each; teacher calls ask for <= 8 tasks). Sites are keyed by localhost host:port; train manifests accept
 `http://localhost:PORT` start URLs and have no >= 10 sites rule (frozen dev/test stay https-only). No robots/polite
 delay on localhost, so shard freely. **The official WebArena-Verified tasks are eval-only: never use them as train
-tasks.** Run everything ON THE ENV HOST, where localhost:7770/9999 are the WebArena containers:
+tasks.** Run everything ON THE ENV HOST, where localhost:7770/9999 are the WebArena containers; export `PY`,
+`PYTHONPATH=src`, `TINY_EYES_MODEL_TOKEN` and `TEACHER_URL` there first (the Modal teacher URL is public, bearer-protected):
 
 ```bash
 O=runs/selfhosted-gen; mkdir -p $O
 $PY -m tiny_eyes.v2_propose propose --teacher-url "$TEACHER_URL" \
   --sites manifests/v2_selfhosted_propose_sites.json --out $O/tasks.json 2> $O/dropped.log
 # no per-host delay: 8 shards of task ids (round-robin), one Chromium each
-$PY -c "import json;t=[x['id'] for x in json.load(open('$O/tasks.json'))['tasks']];print('\n'.join(','.join(t[i::8]) for i in range(8)))" > $O/shards.txt
+$PY -c "import json;t=[x['id'] for x in json.load(open('$O/tasks.json'))['tasks']];print('\n'.join(','.join(t[i::8]) for i in range(8) if t[i::8]))" > $O/shards.txt
 n=0; while read -r ids; do n=$((n+1)); TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full \
   $PY scripts/v2/daytoday_bench.py --manifest $O/tasks.json --split train --only "$ids" --run-name sh-s$n \
   --model-url "$TEACHER_URL" --model-name teacher --thinking true --record-messages --out-dir $O > $O/s$n.log 2>&1 &

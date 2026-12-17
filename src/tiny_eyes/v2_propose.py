@@ -104,7 +104,7 @@ class _PageText(HTMLParser):
             self.depth -= 1
         elif tag == "a" and self._href:
             url = urljoin(self.base, self._href).split("#")[0]
-            if url.startswith(("https://", "http://localhost:")):
+            if _web_url(url):
                 self.links.append((" ".join("".join(self._text).split())[:60], url))
             self._href = None
 
@@ -150,6 +150,20 @@ def parse_json(reply: str) -> Any:
     return None
 
 
+def _web_url(url: Any) -> bool:
+    """https anywhere, or plain http only on http://localhost:PORT (self-hosted envs); no userinfo tricks."""
+    if not isinstance(url, str):
+        return False
+    p = urlparse(url)
+    if p.username is not None or p.password is not None:
+        return False
+    try:
+        port = p.port
+    except ValueError:
+        return False
+    return p.scheme == "https" or (p.scheme == "http" and p.hostname == "localhost" and port is not None)
+
+
 def _host(url: str) -> str:
     """Site key: hostname, or localhost:PORT for self-hosted sites (shopping and reddit differ by port)."""
     p = urlparse(url)
@@ -158,7 +172,7 @@ def _host(url: str) -> str:
 
 def _same_site(url: Any, host: str) -> bool:
     """https on the same host; self-hosted seeds: plain http on the same localhost:PORT."""
-    if not isinstance(url, str) or not url.startswith(("https://", "http://localhost:")):
+    if not _web_url(url):
         return False
     return _host(url).removeprefix("www.") == host.removeprefix("www.")
 
