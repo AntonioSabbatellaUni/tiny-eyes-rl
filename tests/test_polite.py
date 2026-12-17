@@ -102,3 +102,11 @@ def test_preflight_records_robots_block(tmp_path, monkeypatch):
     bench.preflight_sites({}, SimpleNamespace(split="all", out_dir="o"), None)
     (row,) = [json.loads(x) for x in (tmp_path / "o" / f"{bench.DATE}_daytoday_site_preflight.jsonl").read_text().splitlines()]
     assert row["blocked"] is True and row["error"].startswith("robots:")
+
+
+def test_wildcard_disallow_for_star_group():
+    p, *_ = make({"w.org": "User-agent: *\nDisallow: /*.pdf$\nDisallow: /a/*/b\n", "all.org": "User-agent: *\nDisallow: /*\n"})
+    p.wait("https://w.org/docs/page")
+    for url in ("https://w.org/x/file.pdf", "https://w.org/a/q/b", "https://all.org/"):
+        with pytest.raises(PermissionError):
+            p.wait(url)
