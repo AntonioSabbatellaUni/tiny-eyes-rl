@@ -163,7 +163,7 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
         verdict.update(tag="site-blocked", success=False)
     elif "context window" in str(summary.get("outcome")):
         verdict.update(tag="context-overflow", success=False)
-    record = {"task_id": task["id"], "task": f"live/{task['id']}", "split": task["split"], "site": task["site"],
+    record = {"task_id": task["id"], "split": task["split"], "site": task["site"],
             "kind": task["kind"], "answer_type": task["answer_type"],
             "start_url": task["start_url"], "run": args.run_name, "model": args.model_name,
             "model_dir": args.model_dir, "served_model": args.served_model, "prompt_version": PROMPT_VERSION,
@@ -187,10 +187,10 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
             "wall_s": round(wall, 2), "llm_s": round(seen["llm_s"], 2),
             "prompt_tokens_mean": mean(capture.prompt_tokens),
             "obs_tokens_mean": mean(capture.user_tokens),
-            "actions": seen["actions"], "replies": capture.replies, "error": error,
-            "reward": float(verdict["success"])}
+            "actions": seen["actions"], "replies": capture.replies, "error": error}
     if args.record_messages:  # full chat (trees, screenshots, thoughts) for scripts/v2/build_sft_data.py
-        record.update(messages=chat_record(capture.messages), tools=capture.tools)
+        record.update(task=f"live/{task['id']}", reward=float(verdict["success"]),
+                      messages=chat_record(capture.messages), tools=capture.tools)
     return record
 
 
