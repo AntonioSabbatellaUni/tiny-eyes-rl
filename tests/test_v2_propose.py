@@ -1,0 +1,160 @@
+"""Task proposer and judge with fake teacher replies: no network, no model."""
+import json
+
+from tiny_eyes.v2_daytoday import url_matches, validate_manifest
+from tiny_eyes.v2_propose import (base_domain, excluded_domains, judgeable, judge_record, make_manifest, parse_verdict,
+                                  propose_site, summarize)
+
+SEED = {"site": "www.example-tables.org", "start_url": "https://www.example-tables.org/"}
+PAGES = {"https://www.example-tables.org/steel": "Steel density 7850 kg/m3 at 20 C",
+         "https://www.example-tables.org/units/psi": "Pressure units: PSI",
+         "https://www.example-tables.org/units/kpa": "Kilopascal"}
+
+
+REDIRECT = {"https://www.example-tables.org/moved": "https://other.com/x"}
+
+
+def fake_fetch(url):
+    if url == SEED["start_url"]:
+        return url, "Start page with tables", [("Steel", "https://www.example-tables.org/steel"),
+                                               ("Units", "https://www.example-tables.org/units"),
+                                               ("PSI", "https://www.example-tables.org/units/psi")]
+    if url in REDIRECT:
+        return REDIRECT[url], "Steel density 7850 kg/m3", []
+    if url == "https://www.example-tables.org/units":
+        return url, "Units: bar and kPa", [("kPa", "https://www.example-tables.org/units/kpa")]
+    if url not in PAGES:
+        raise OSError("404")
+    return url, PAGES[url], []
+
+
+GOOD = [
+    {"kind": "navigation", "goal": "Open the page about pressure in PSI units.",
+     "target_url": "https://www.example-tables.org/units/psi/", "requires_browsing": True},
+    {"kind": "answer", "goal": "Find the density of steel listed on the site.", "answer": "7850 kg/m3",
+     "answer_type": "number", "source_url": "https://www.example-tables.org/steel", "requires_browsing": True},
+]
+BAD = [
+    {"kind": "answer", "goal": "What is the capital of France?", "answer": "Paris",
+     "source_url": "https://www.example-tables.org/steel", "requires_browsing": False},
+    {"kind": "answer", "goal": "Find the boiling point of water listed here.", "answer": "100",
+     "source_url": "https://www.example-tables.org/steel", "requires_browsing": True},  # not on page
+    {"kind": "navigation", "goal": "Open the Flask repository on GitHub.",
+     "target_url": "https://github.com/pallets/flask", "requires_browsing": True},  # off site
+    {"kind": "click", "goal": "x"},
+    "not an object",
+]
+
+
+def teacher_replying(reply, closed_book="UNKNOWN"):
+    return lambda prompt: closed_book if prompt.startswith("Answer from memory") else reply
+
+
+def propose(seed, reply, **kw):
+    return propose_site(seed, teacher_replying(reply, **kw), k=10, excluded=excluded_domains(),
+                        fetch=fake_fetch)
+
+
+def test_good_proposals_become_valid_train_tasks():
+    reply = "<think>plan</think>```json\n" + json.dumps(GOOD + BAD) + "\n```"
+    tasks, notes = propose(SEED, reply)
+    assert [t["kind"] for t in tasks] == ["answer", "navigation"]
+    ans, nav = tasks
+    assert url_matches(nav["check"], "https://www.example-tables.org/units/psi?x=1")
+    assert not url_matches(nav["check"], "https://evil.com/?https://www.example-tables.org/units/psi")
+    assert url_matches(nav["check"], "https://www.example-tables.org/units/psi/")
+    assert not url_matches(nav["check"], "https://www.example-tables.org/units/psileft")
+    assert not url_matches(nav["check"], "https://www.example-tables.org/units/psi/other")
+    assert ans["check"] == {"type": "normalized", "expected": "7850 kg/m3"}
+    reasons = " ".join(notes)
+    for why in ("general knowledge", "not visible", "not on the site", "bad kind"):
+        assert why in reasons
+    # 10 distinct sites make a manifest that the bench accepts
+    many = [dict(t, site=f"s{i}.org") for i in range(10) for t in tasks]
+    manifest = make_manifest(many, "fake")
+    assert validate_manifest(manifest) == []
+    assert manifest["tasks"][0]["id"] == "gen001" and manifest["split"] == "train"
+
+
+def test_closed_book_answer_is_rejected():
+    tasks, notes = propose(SEED, json.dumps(GOOD), closed_book="7850 kg/m3")
+    assert [t["kind"] for t in tasks] == ["navigation"]
+    assert "teacher answers without browsing" in notes[0]
+
+
+def test_dev_test_and_banned_sites_are_rejected():
+    for seed in ({"site": "docs.python.org", "start_url": "https://docs.python.org/3/"},
+                 {"site": "fr.wikipedia.org", "start_url": "https://fr.wikipedia.org/"},
+                 {"site": "www.oeis.org", "start_url": "https://www.oeis.org/"}):  # train site
+        tasks, notes = propose(seed, json.dumps(GOOD))
+        assert tasks == [] and "excluded" in notes[0]
+
+
+def test_malformed_reply_is_dropped():
+    tasks, notes = propose(SEED, "Sure! Here are some tasks: none")
+    assert tasks == [] and "not a JSON list" in notes[0]
+
+
+def test_judge_prompt_parse_and_agreement():
+    task = {"id": "gen001", "goal": "Find the density of steel.", "kind": "answer"}
+    record = {"task_id": "gen001", "site": "a.org", "kind": "answer", "success": True, "answer": "7850",
+              "final_url": "https://a.org/steel", "final_title": "Steel",
+              "messages": [{"role": "user", "content": [{"type": "text", "text": "Steel density 7850"},
+                                                        {"type": "image", "png_b64": "x"}]},
+                           {"role": "assistant", "content": "done"}]}
+    prompts = []
+
+    def teacher(prompt):
+        prompts.append(prompt)
+        return '{"evidence": "Steel density 7850", "completed": true}'
+
+    row = judge_record(task, record, teacher)
+    assert "Steel density 7850" in prompts[0] and "Find the density of steel." in prompts[0]
+    assert row["judge"] is True and row["agree"] is True and row["evidence"] == "Steel density 7850"
+    assert parse_verdict("yes it did") == (None, "")
+    assert parse_verdict('```json\n{"evidence": "", "completed": false}\n```') == (False, "")
+    no = judge_record(task, dict(record, messages=None), lambda p: '{"completed": false}')
+    unparsed = judge_record(task, record, lambda p: "maybe")
+    assert summarize([row, no, unparsed]) == {"episodes": 3, "judged": 2, "agreement": 0.5,
+                                              "verified_successes": 1, "verified_sites": 1}
+
+
+def test_redirects_and_reachability():
+    props = [
+        {"kind": "answer", "goal": "Find the density of steel on the moved page.", "answer": "7850 kg/m3",
+         "source_url": "https://www.example-tables.org/moved", "requires_browsing": True},
+        {"kind": "navigation", "goal": "Open the page about steel grades in detail.",
+         "target_url": "https://www.example-tables.org/steel/grades", "requires_browsing": True},
+    ]
+    tasks, notes = propose(SEED, json.dumps(props))
+    assert tasks == [] and "redirects off the site" in notes[0] and "not linked" in notes[1]
+    # kPa is linked only from /units: reachable once an answer task has fetched /units
+    kpa = {"kind": "navigation", "goal": "Open the page about kilopascal units.",
+           "target_url": "https://www.example-tables.org/units/kpa", "requires_browsing": True}
+    units = {"kind": "answer", "goal": "Find which pressure units the units page lists.", "answer": "bar",
+             "source_url": "https://www.example-tables.org/units", "requires_browsing": True}
+    assert propose(SEED, json.dumps([kpa]))[0] == []
+    assert [t["kind"] for t in propose(SEED, json.dumps([kpa, units]))[0]] == ["answer", "navigation"]
+
+
+def test_base_domain_two_level_suffixes():
+    assert base_domain("www.nhs.uk") == "nhs.uk"
+    assert base_domain("www.bbc.co.uk") == "bbc.co.uk" and base_domain("news.bbc.co.uk") == "bbc.co.uk"
+    assert base_domain("www.abc.net.au") == "abc.net.au" and base_domain("docs.python.org") == "python.org"
+
+
+def test_judge_skips_unknown_and_unrecorded():
+    tasks = {"gen001": {}}
+    keep, skipped = judgeable([{"task_id": "gen001", "messages": [1]}, {"task_id": "nope", "messages": [1]},
+                               {"task_id": "gen001", "messages": None}], tasks)
+    assert len(keep) == 1 and skipped == {"missing_task": 1, "no_messages": 1}
+
+
+def test_navigation_pattern_uses_the_landing_page_after_a_same_site_redirect():
+    def fetch(url):
+        if url == "https://www.example-tables.org/units/psi":
+            return "https://www.example-tables.org/units/psi/index.html", "PSI", []
+        return fake_fetch(url)
+    nav = dict(GOOD[0], target_url="https://www.example-tables.org/units/psi")
+    tasks, _ = propose_site(SEED, teacher_replying(json.dumps([nav])), k=10, excluded=excluded_domains(), fetch=fetch)
+    assert url_matches(tasks[0]["check"], "https://www.example-tables.org/units/psi/index.html")

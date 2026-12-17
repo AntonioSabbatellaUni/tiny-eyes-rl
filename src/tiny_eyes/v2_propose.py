@@ -1,0 +1,407 @@
+"""Teacher-proposed live train tasks and a teacher judge for live episodes (InSTA-style pilot).
+
+  propose       seed sites -> start page text + links (plain HTTP) -> teacher proposes K tasks per site
+                in the manifests/v2_daytoday_tasks.json schema -> grounded, filtered train manifest
+  drop-blocked  remove tasks whose start page daytoday_bench --preflight-sites found blocked
+  judge         daytoday_bench records -> teacher yes/no with evidence -> judged.jsonl + agreement
+
+The teacher is any OpenAI-compatible server (tiny_eyes.v2_model_client.ModelClient); the logic
+takes a plain ``teacher(prompt) -> reply`` callable so the tests use fakes.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import urljoin, urlparse
+
+from tiny_eyes.polite import POLITE, UA
+from tiny_eyes.v2_daytoday import (KINDS, ROOT, answer_matches, load_manifest, normalize,
+                                   validate_manifest)
+
+Teacher = Callable[[str], str]
+SITES = ROOT / "manifests" / "v2_live_propose_sites.json"
+EXCLUDE_MANIFESTS = (ROOT / "manifests" / "v2_daytoday_tasks.json",
+                     ROOT / "manifests" / "v2_live_train_tasks.json")
+BANNED = ("wikipedia", "github", "huggingface", "mozilla", "toscrape")
+
+PROPOSE_PROMPT = """You write read-only browsing tasks for a web agent that starts at {start_url} (site {site}).
+Below are the text and the links of the start page. Propose {k} tasks as a JSON list; each item is
+{{"kind": "navigation" or "answer", "goal": "...", "target_url": "<navigation only: exact URL of the page to open>",
+ "answer": "<answer only: short value exactly as written on the page>", "answer_type": "number|text|date|code",
+ "source_url": "<answer only: URL on this site where the answer is visible>", "requires_browsing": true or false}}
+Rules: about one third navigation, two thirds answer. Every URL is on {site} and reachable by clicking from the
+start page (prefer the links below). Answers are short (<= 60 characters) and stable: no live counters, prices,
+today's date or news. Set requires_browsing to false when a person could answer without opening the site
+(general knowledge). The goal says what to find, never the URL. No logins, no forms that write, no downloads.
+Reply with the JSON list only.
+
+START PAGE TEXT:
+{text}
+
+LINKS:
+{links}"""
+
+CLOSED_BOOK_PROMPT = """Answer from memory, without browsing, with the short value only. If you cannot know it
+without opening the website, reply UNKNOWN.
+Question: {goal}"""
+
+JUDGE_PROMPT = """A web agent was given this task: {goal}
+Task kind: {kind}. Agent's final answer: {answer}. Final URL: {final_url}. Final page title: {title}.
+Last observation (the page the agent saw last):
+{obs}
+
+Was the task really completed? For an answer task the final answer must be correct according to the
+observation; for a navigation task the final page must be the requested page. Reply with JSON only:
+{{"evidence": "<short quote from the observation or URL>", "completed": true or false}}"""
+
+
+# --- sites and page text -----------------------------------------------------------------------
+
+def base_domain(host: str) -> str:
+    labels = host.lower().removeprefix("www.").split(".")
+    two_level = len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in {"co", "com", "org", "net", "gov", "ac", "edu"}
+    return ".".join(labels[-3:] if two_level else labels[-2:])
+
+
+def excluded_domains(paths=EXCLUDE_MANIFESTS) -> set[str]:
+    """Registered domains of every dev/test and existing train site."""
+    out = set()
+    for path in paths:
+        for task in load_manifest(path)["tasks"]:
+            out.add(base_domain(task["site"]))
+            out.add(base_domain(urlparse(task["start_url"]).hostname or ""))
+    return out
+
+
+def site_allowed(url: str, excluded: set[str]) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return bool(host) and base_domain(host) not in excluded and not any(b in host for b in BANNED)
+
+
+class _PageText(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "template"}
+
+    def __init__(self, base: str):
+        super().__init__()
+        self.base, self.depth, self.parts, self.links, self._href, self._text = base, 0, [], [], None, []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.depth += 1
+        elif tag == "a":
+            self._href, self._text = dict(attrs).get("href"), []
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.depth:
+            self.depth -= 1
+        elif tag == "a" and self._href:
+            url = urljoin(self.base, self._href).split("#")[0]
+            if url.startswith("https://"):
+                self.links.append((" ".join("".join(self._text).split())[:60], url))
+            self._href = None
+
+    def handle_data(self, data):
+        if not self.depth:
+            self.parts.append(data)
+            if self._href:
+                self._text.append(data)
+
+
+class _PoliteRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        POLITE.wait(newurl)  # robots + interval before each hop is followed
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_PoliteRedirect)
+
+
+def fetch_page(url: str, timeout: float = 10) -> tuple[str, str, list[tuple[str, str]]]:
+    """(final URL, readable text, [(link text, absolute URL)]) of one page, plain HTTP."""
+    POLITE.wait(url)
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with _OPENER.open(req, timeout=timeout) as resp:
+        final = resp.geturl()
+        html = resp.read(3_000_000).decode(resp.headers.get_content_charset() or "utf-8", "replace")
+    parser = _PageText(final)
+    parser.feed(html)
+    return final, " ".join(" ".join(parser.parts).split()), parser.links
+
+
+# --- proposals ---------------------------------------------------------------------------------
+
+def parse_json(reply: str) -> Any:
+    """First JSON list/object in a reply (thinking block and code fences ignored); None if none."""
+    reply = reply.split("</think>")[-1]
+    for i, ch in enumerate(reply):
+        if ch in "[{":
+            try:
+                return json.JSONDecoder().raw_decode(reply[i:])[0]
+            except json.JSONDecodeError:
+                continue
+    return None
+
+
+def _same_site(url: Any, host: str) -> bool:
+    if not isinstance(url, str) or not url.startswith("https://"):
+        return False
+    other = (urlparse(url).hostname or "").lower()
+    return other.removeprefix("www.") == host.removeprefix("www.")
+
+
+def _norm(url: str) -> str:
+    return url.split("#")[0].rstrip("/")
+
+
+def build_task(seed: dict, prop: Any, *, fetch: Callable | None = fetch_page, reachable: set[str] | None = None,
+               teacher: Teacher | None = None) -> tuple[dict | None, str]:
+    """One proposal -> (task without id, "ok") or (None, reason). Network only via fetch/teacher.
+    reachable: normalized URLs linked from the start page or a page it links to (None = no check)."""
+    if not isinstance(prop, dict):
+        return None, "not an object"
+    kind, goal = prop.get("kind"), prop.get("goal")
+    host = urlparse(seed["start_url"]).hostname or ""
+    if kind not in KINDS or not isinstance(goal, str) or not 10 <= len(goal) <= 300:
+        return None, "bad kind or goal"
+    if prop.get("requires_browsing") is not True:
+        return None, "general knowledge (requires_browsing not true)"
+    task = {"split": "train", "site": seed["site"], "start_url": seed["start_url"], "kind": kind,
+            "goal": goal.strip()}
+    if kind == "navigation":
+        target = prop.get("target_url")
+        if not _same_site(target, host):
+            return None, "target_url not on the site"
+        target = _norm(target)
+        if target in (seed["start_url"].rstrip("/"), f"https://{host}"):
+            return None, "target is the start page"
+        if reachable is not None and target not in reachable:
+            return None, "target not linked within 2 clicks of the start page"
+        try:
+            final = fetch(target)[0] if fetch else target
+        except Exception as exc:
+            return None, f"target does not load ({type(exc).__name__})"
+        if not _same_site(final, host):
+            return None, "target redirects off the site"
+        final = _norm(final)  # where the agent lands; exact page, optional slash/query/fragment
+        task.update(answer_type="navigation",
+                    check={"type": "url", "pattern": "^" + re.escape(final) + r"/?(?:[?#]|$)"},
+                    source_url=final)
+    else:
+        answer, source = prop.get("answer"), prop.get("source_url")
+        if not isinstance(answer, str) or not 1 <= len(answer.strip()) <= 60:
+            return None, "missing or long answer"
+        if not _same_site(source, host):
+            return None, "source_url not on the site"
+        check = {"type": "normalized", "expected": answer.strip()}
+        if fetch:
+            try:
+                final, text, _ = fetch(source)
+                if not _same_site(final, host):
+                    return None, "source_url redirects off the site"
+                if normalize(answer) not in normalize(text):
+                    return None, "answer not visible on source_url"
+            except Exception as exc:
+                return None, f"source_url does not load ({type(exc).__name__})"
+        if teacher and answer_matches(check, teacher(CLOSED_BOOK_PROMPT.format(goal=goal)).strip()):
+            return None, "general knowledge (teacher answers without browsing)"
+        task.update(answer_type=str(prop.get("answer_type") or "text"), check=check, source_url=source)
+    task["verified_by"] = f"proposer {date.today()}: " + (
+        "target fetched" if kind == "navigation" else "answer found in source_url text")
+    return task, "ok"
+
+
+def propose_site(seed: dict, teacher: Teacher, *, k: int = 5, excluded: set[str],
+                 fetch=fetch_page, closed_book: bool = True) -> tuple[list[dict], list[str]]:
+    if not site_allowed(seed["start_url"], excluded):
+        return [], [f"{seed['site']}: excluded (dev/test/train domain or banned family)"]
+    try:
+        final, text, links = fetch(seed["start_url"])
+    except Exception as exc:
+        return [], [f"{seed['site']}: start page failed ({type(exc).__name__})"]
+    host = urlparse(seed["start_url"]).hostname or ""
+    if not _same_site(final, host):
+        return [], [f"{seed['site']}: start page redirects off the site ({final})"]
+    hop1 = {_norm(u) for _, u in links if _same_site(u, host)}
+    pages: dict[str, tuple] = {}
+
+    def cached(url):  # one fetch per URL; pages linked from the start page widen `reachable`
+        if url not in pages:
+            pages[url] = fetch(url)
+        return pages[url]
+    links = list(dict.fromkeys(f"{t} -> {u}" for t, u in links if t and _same_site(u, host)))[:150]
+    reply = teacher(PROPOSE_PROMPT.format(start_url=seed["start_url"], site=seed["site"], k=k,
+                                          text=text[:8000], links="\n".join(links)))
+    props = parse_json(reply)
+    if not isinstance(props, list):
+        return [], [f"{seed['site']}: reply is not a JSON list"]
+    tasks, notes = [], []
+    # answer proposals first: the pages they fetch can make navigation targets reachable
+    props = sorted(props[:k], key=lambda p: isinstance(p, dict) and p.get("kind") == "navigation")
+    for prop in props:
+        reachable = hop1 | {_norm(u) for url, page in pages.items() if _norm(url) in hop1 for _, u in page[2]}
+        task, why = build_task(seed, prop, fetch=cached, reachable=reachable,
+                               teacher=teacher if closed_book else None)
+        if task:
+            tasks.append(task)
+        else:
+            notes.append(f"{seed['site']}: dropped ({why}): {str(prop)[:120]}")
+    return tasks, notes
+
+
+def make_manifest(tasks: list[dict], teacher_name: str) -> dict:
+    seen, kept = set(), []
+    for task in tasks:
+        key = (task["site"], normalize(task["goal"]))
+        if key not in seen:
+            seen.add(key)
+            kept.append({"id": f"gen{len(kept) + 1:03d}", **task})
+    return {"name": "v2_live_gen_tasks", "created": str(date.today()), "split": "train",
+            "purpose": "Teacher-proposed live TRAIN tasks (tiny_eyes.v2_propose); same schema and checkers "
+                       "as manifests/v2_daytoday_tasks.json.",
+            "generator": teacher_name, "sites": sorted({t["site"] for t in kept}), "tasks": kept}
+
+
+# --- judge -------------------------------------------------------------------------------------
+
+def last_observation(record: dict, limit: int = 6000) -> str:
+    """Text of the last user message of a --record-messages record; "" without messages."""
+    for msg in reversed(record.get("messages") or []):
+        if msg.get("role") == "user":
+            content = msg["content"]
+            if not isinstance(content, str):
+                content = "\n".join(p.get("text", "") for p in content if p.get("type") == "text")
+            return content[-limit:]
+    return ""
+
+
+def judge_prompt(task: dict, record: dict) -> str:
+    return JUDGE_PROMPT.format(goal=task["goal"], kind=task["kind"], answer=record.get("answer"),
+                               final_url=record.get("final_url"), title=record.get("final_title"),
+                               obs=last_observation(record) or "(not recorded)")
+
+
+def parse_verdict(reply: str) -> tuple[bool | None, str]:
+    data = parse_json(reply)
+    if isinstance(data, dict) and isinstance(data.get("completed"), bool):
+        return data["completed"], str(data.get("evidence", ""))[:300]
+    return None, ""
+
+
+def judge_record(task: dict, record: dict, teacher: Teacher) -> dict:
+    verdict, evidence = parse_verdict(teacher(judge_prompt(task, record)))
+    return {"task_id": record["task_id"], "run": record.get("run"), "site": record["site"],
+            "kind": record["kind"], "checker": record["success"], "judge": verdict, "evidence": evidence,
+            "agree": None if verdict is None else verdict == record["success"]}
+
+
+def judgeable(records: list[dict], tasks: dict) -> tuple[list[dict], dict]:
+    """Records the judge can score; skips (with a warning) unknown task ids and records without messages."""
+    keep, missing, no_msgs = [], 0, 0
+    for r in records:
+        if r.get("task_id") not in tasks:
+            missing += 1
+        elif not r.get("messages"):
+            no_msgs += 1
+        else:
+            keep.append(r)
+    if missing or no_msgs:
+        print(f"judge: skipped {missing} records with a task id not in the manifest, "
+              f"{no_msgs} without recorded messages (run with --record-messages)", file=sys.stderr)
+    return keep, {"missing_task": missing, "no_messages": no_msgs}
+
+
+def summarize(rows: list[dict]) -> dict:
+    judged = [r for r in rows if r["agree"] is not None]
+    verified = [r for r in rows if r["checker"] and r["judge"]]
+    return {"episodes": len(rows), "judged": len(judged),
+            "agreement": round(sum(r["agree"] for r in judged) / len(judged), 3) if judged else None,
+            "verified_successes": len(verified), "verified_sites": len({r["site"] for r in verified})}
+
+
+# --- CLI ---------------------------------------------------------------------------------------
+
+def _teacher(url: str, max_tokens: int) -> tuple[Teacher, str]:
+    from tiny_eyes.v2_model_client import ModelClient, api_key_from_env
+
+    client = ModelClient(url, api_key=api_key_from_env())
+    return (lambda prompt: client.chat([{"role": "user", "content": prompt}], max_tokens=max_tokens,
+                                       temperature=0.0, top_p=1.0, enable_thinking=False).choices[0].text,
+            client.served_model())
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("propose")
+    p.add_argument("--teacher-url", required=True)
+    p.add_argument("--sites", default=str(SITES))
+    p.add_argument("--k", type=int, default=5)
+    p.add_argument("--out", required=True)
+    p.add_argument("--no-closed-book", action="store_true", help="skip the answer-from-memory probe")
+    d = sub.add_parser("drop-blocked")
+    d.add_argument("manifest")
+    d.add_argument("preflight", help="daytoday_bench --preflight-sites jsonl")
+    j = sub.add_parser("judge")
+    j.add_argument("--teacher-url", required=True)
+    j.add_argument("--manifest", required=True)
+    j.add_argument("--out", required=True)
+    j.add_argument("records", nargs="+", help="daytoday_bench jsonl files")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "propose":
+        teacher, name = _teacher(args.teacher_url, 4096)
+        excluded = excluded_domains()
+        seeds = json.loads(Path(args.sites).read_text())["sites"]
+        with ThreadPoolExecutor(8) as pool:
+            def one(s):  # one site's teacher/HTTP failure must not lose the others
+                try:
+                    return propose_site(s, teacher, k=args.k, excluded=excluded,
+                                        closed_book=not args.no_closed_book)
+                except Exception as exc:
+                    return [], [f"{s['site']}: failed ({type(exc).__name__}: {exc})"[:300]]
+            results = list(pool.map(one, seeds))
+        for note in (n for _, notes in results for n in notes):
+            print(note, file=sys.stderr)
+        manifest = make_manifest([t for tasks, _ in results for t in tasks], name)
+        problems = validate_manifest(manifest)
+        Path(args.out).write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
+        print(f"{len(manifest['tasks'])} tasks on {len(manifest['sites'])} sites -> {args.out}"
+              + (f"; INVALID: {problems}" if problems else ""))
+        sys.exit(1 if problems else 0)
+    elif args.cmd == "drop-blocked":
+        rows = [json.loads(line) for line in Path(args.preflight).read_text().splitlines() if line]
+        bad = {r["start_url"] for r in rows if r.get("blocked") or r.get("error")}
+        manifest = load_manifest(args.manifest)
+        manifest["tasks"] = [t for t in manifest["tasks"] if t["start_url"] not in bad]
+        manifest["sites"] = sorted({t["site"] for t in manifest["tasks"]})
+        Path(args.manifest).write_text(json.dumps(manifest, indent=1, ensure_ascii=False) + "\n")
+        print(f"dropped start pages {sorted(bad)}; {len(manifest['tasks'])} tasks left; "
+              f"problems: {validate_manifest(manifest)}")
+    else:
+        teacher, _ = _teacher(args.teacher_url, 1024)
+        tasks = {t["id"]: t for t in load_manifest(args.manifest)["tasks"]}
+        records = [json.loads(line) for f in args.records for line in Path(f).read_text().splitlines() if line]
+        records, skipped = judgeable(records, tasks)
+        with ThreadPoolExecutor(16) as pool:
+            def one(r):  # a teacher error leaves this record unjudged instead of aborting the run
+                try:
+                    return judge_record(tasks[r["task_id"]], r, teacher)
+                except Exception as exc:
+                    return {"task_id": r["task_id"], "run": r.get("run"), "site": r["site"], "kind": r["kind"],
+                            "checker": r["success"], "judge": None, "evidence": f"error: {type(exc).__name__}",
+                            "agree": None}
+            rows = list(pool.map(one, records))
+        Path(args.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+        print(json.dumps({**summarize(rows), **skipped}))
+
+
+if __name__ == "__main__":
+    main()

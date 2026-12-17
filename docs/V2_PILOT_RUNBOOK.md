@@ -585,3 +585,49 @@ Untested: the vLLM 0.23.1rc response fields (`prompt_logprobs`, `prompt_token_id
 token-id equality between the two servers' templates/image processors, the memory split above, and whether
 the full `[L, V]` student logits fit at 8k (as in §13: only the loss positions are used, but the model
 materialises all of them).
+
+## 15. Teacher-proposed live train tasks (InSTA-style pilot)
+
+`python -m tiny_eyes.v2_propose` (`propose`, `drop-blocked`, `judge`): the teacher reads each seed start page
+(`manifests/v2_live_propose_sites.json`, 18 new domains) and proposes 5 tasks (1/3 navigation, 2/3 answer).
+A proposal is kept only if it is on the seed site, `requires_browsing` is true, the answer string is in the text of
+its `source_url` (plain HTTP), and the teacher cannot answer it from memory; navigation checks are built as
+`^<target URL>`. `judge` asks the teacher whether each episode really finished (evidence from the last observation,
+needs `--record-messages`) and prints checker agreement and the gate counts.
+Teacher: `Qwen/Qwen3.6-35B-A3B-FP8` on Modal A100-80GB.
+**Live sites are for teacher SFT trajectory generation only, never for RL rollouts.** All live fetches
+(propose and episodes) go through `tiny_eyes.polite`: robots.txt is read once per host, URLs disallowed for `*`
+are refused, a host whose robots.txt gives GPTBot/ClaudeBot/anthropic-ai `Disallow: /` is skipped entirely, and
+each host gets at most one page load per max(Crawl-delay, 5 s) per process; the shards below are one per site so
+no two processes share a host.
+Run propose/judge without `TINY_EYES_ACTION_FORMAT=tools` (their calls are plain chat, thinking off).
+
+```bash
+export TINY_EYES_MODEL_TOKEN="$(cat ~/.config/tiny-eyes/model_server_token)" PYTHONPATH=src
+PY=runs/v2-smoke/venv/bin/python; O=runs/live-gen; mkdir -p $O
+MODE=vllm GPU=A100-80GB APP_NAME=tiny-eyes-teacher PILOT_INIT_MODEL=Qwen/Qwen3.6-35B-A3B-FP8 SCALEDOWN=120 \
+  modal deploy scripts/v2/modal_demo.py
+TEACHER_URL=$(MODE=vllm APP_NAME=tiny-eyes-teacher ~/.local/share/uv/tools/modal/bin/python scripts/v2/modal_demo.py)
+curl --fail --max-time 900 "${TEACHER_URL%/v1}/health"     # first start downloads ~35 GB inside Modal
+$PY -m tiny_eyes.v2_propose propose --teacher-url "$TEACHER_URL" --out $O/tasks.json 2> $O/dropped.log
+$PY scripts/v2/daytoday_bench.py --manifest $O/tasks.json --preflight-sites --out-dir $O
+$PY -m tiny_eyes.v2_propose drop-blocked $O/tasks.json $O/*_site_preflight.jsonl
+# daytoday_bench is sequential: one process per shard (one Chromium each on the Mac)
+# one shard per site, so the per-host interval holds across shards (18 sites -> up to 18 shards)
+$PY -c "import json,collections as c;d=c.defaultdict(list);[d[t['site']].append(t['id']) for t in json.load(open('$O/tasks.json'))['tasks']];print('\n'.join(','.join(v) for v in d.values()))" > $O/shards.txt
+n=0; while read -r ids; do n=$((n+1)); TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full \
+  $PY scripts/v2/daytoday_bench.py --manifest $O/tasks.json --split all --only "$ids" --run-name gen-s$n \
+  --model-url "$TEACHER_URL" --model-name teacher --thinking true --record-messages --out-dir $O > $O/s$n.log 2>&1 &
+done < $O/shards.txt; wait
+$PY -m tiny_eyes.v2_propose judge --teacher-url "$TEACHER_URL" --manifest $O/tasks.json --out $O/judged.jsonl \
+  $O/*_daytoday_gen-s*.jsonl
+modal app stop -y tiny-eyes-teacher
+```
+
+**Gate:** >= 30 verified successes (checker and judge both yes) across >= 10 sites, judge/checker agreement >= 80%
+(`judge` prints `verified_successes`, `verified_sites`, `agreement`).
+
+**Cost (estimate):** A100-80GB on Modal ~ $2.5/h. Load ~10 min (the first deploy also downloads the weights into the
+`tiny-eyes-hf-cache` volume, billed as GPU time), propose ~5 min, ~100 episodes x 15 decisions at concurrency ~18
+~ 30-40 min, judge ~3 min, idle stop 2 min: ~1 h, ~$2.5-3.5. Bandwidth $0: Modal bills no
+ingress/egress, the weight download stays inside Modal; Mac <-> Modal traffic is prompts/replies (< 100 MB).
