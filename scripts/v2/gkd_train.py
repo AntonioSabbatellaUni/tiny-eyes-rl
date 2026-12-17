@@ -93,29 +93,46 @@ def episode_loss(model, inputs, labels, teacher_ids, teacher_lps, device, revers
     return kl + ce_weight * ce, kl.item(), ce.item()
 
 
-def train(model, processor, teacher, rows, args, device) -> None:
+def preflight(processor, teacher, row) -> None:
+    """Score one row before loading the student: a template or image-processor mismatch would skip every episode."""
+    ids, want = teacher(row)[0], encode(processor, row)[0]["input_ids"][0].tolist()
+    if ids != want:
+        at = next((i for i, (a, b) in enumerate(zip(ids, want)) if a != b), min(len(ids), len(want)))
+        raise SystemExit(f"preflight: teacher token ids differ from the student's at position {at} "
+                         f"(lengths {len(ids)} vs {len(want)}): every episode would be skipped")
+
+
+def train(model, processor, teacher, rows, args, device) -> Counter:
+    """Returns the skip counts; the caller saves the completed work before failing on them."""
     import torch
 
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=args.lr, weight_decay=0.0)
+    params = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.0)
     total = args.epochs * len(rows) // args.grad_accum or 1
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, total // 10)))
     model.train()
-    step, done, skipped, stats = 0, 0, Counter(), Counter()
+    step, done, seen, skipped, stats = 0, 0, 0, Counter(), Counter()
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(rows)
         for k, row in enumerate(rows, 1):
             inputs, labels = encode(processor, row)
             teacher_ids, teacher_lps = teacher(row)  # scored now: the online loop has one epoch per round
+            seen += 1
             if teacher_ids != inputs["input_ids"][0].tolist():
                 skipped["teacher/student token ids differ"] += 1
+                if seen == 10 and sum(skipped.values()) == 10:
+                    raise SystemExit(f"aborting: the first 10 episodes were all skipped: {dict(skipped)}")
             else:
                 loss, kl, ce = episode_loss(model, inputs, labels, teacher_ids, teacher_lps, device,
                                             args.reverse_kl, args.ce_weight)
-                (loss / args.grad_accum).backward()
+                loss.backward()  # averaged over the group's non-skipped episodes at the step
                 stats.update(kl=kl, ce=ce)
                 done += 1
-            if k % args.grad_accum == 0 or k == len(rows):
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if (k % args.grad_accum == 0 or k == len(rows)) and done:
+                for p in params:
+                    if p.grad is not None:
+                        p.grad /= done
+                torch.nn.utils.clip_grad_norm_(params, 1.0)
                 opt.step()
                 sched.step()
                 opt.zero_grad()
@@ -124,8 +141,7 @@ def train(model, processor, teacher, rows, args, device) -> None:
                                   "kl": round(stats["kl"] / max(done, 1), 4),
                                   "ce": round(stats["ce"] / max(done, 1), 4), "skipped": dict(skipped)}), flush=True)
                 done, stats = 0, Counter()
-    if sum(skipped.values()) > len(rows) * args.epochs // 10:
-        raise SystemExit(f"more than 10% of episodes skipped: {dict(skipped)}")
+    return skipped
 
 
 def check_vocab(student_tok, teacher_tok) -> None:
@@ -178,6 +194,7 @@ def dry_run(args) -> None:
             for i in range(4)]
     torch.manual_seed(args.seed)
     args.grad_accum = 2
+    preflight(Proc(), teacher, rows[0])
     train(Student(), Proc(), teacher, rows, args, "cpu")
     print("dry run ok")
 
@@ -199,10 +216,13 @@ def main() -> None:
     ap.add_argument("--max-len", type=int, default=8192, help="longer episodes are skipped, never cut")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--preflight", action="store_true", help="score one row on the teacher, compare ids, exit")
     args = ap.parse_args()
+    if args.topk <= 0 or args.grad_accum <= 0 or args.ce_weight < 0:
+        ap.error("--topk and --grad-accum must be > 0, --ce-weight >= 0")
     if args.dry_run:
         return dry_run(args)
-    if not all([args.init, args.data, args.teacher_url, args.teacher_tokenizer, args.out]):
+    if not all([args.init, args.data, args.teacher_url, args.teacher_tokenizer, args.out or args.preflight]):
         ap.error("--init, --data, --teacher-url, --teacher-tokenizer and --out are required")
 
     import torch
@@ -232,7 +252,11 @@ def main() -> None:
     if not rows:
         raise SystemExit(f"no usable episode (skipped: {dict(skipped)})")
     print(f"{len(rows)} episodes, skipped: {dict(skipped)}", flush=True)
-    client = ModelClient(args.teacher_url, api_key=api_key_from_env())
+    teacher = vllm_teacher(ModelClient(args.teacher_url, api_key=api_key_from_env()), args.topk)
+    preflight(processor, teacher, rows[0])
+    print("preflight ok: teacher and student token ids match", flush=True)
+    if args.preflight:
+        return
 
     model = AutoModelForImageTextToText.from_pretrained(args.init, torch_dtype=torch.bfloat16,
                                                         local_files_only=True).cuda()
@@ -242,13 +266,15 @@ def main() -> None:
         r=args.rank, lora_alpha=2 * args.rank, lora_dropout=0.0, task_type="CAUSAL_LM",
         target_modules=r".*language_model.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"))
     model.print_trainable_parameters()
-    train(model, processor, vllm_teacher(client, args.topk), rows, args, "cuda")
+    skipped = train(model, processor, teacher, rows, args, "cuda")
     out = Path(args.out)
     model.merge_and_unload().save_pretrained(out, safe_serialization=True)
     processor.save_pretrained(out)
     for f in Path(args.init).glob("*preprocessor_config.json"):  # as sft_train.py / pull_pilot.sh
         shutil.copy(f, out)
     print(f"merged checkpoint -> {out}")
+    if sum(skipped.values()) > len(rows) * args.epochs // 10:  # after the save: completed work is kept
+        raise SystemExit(f"more than 10% of episodes skipped: {dict(skipped)}")
 
 
 if __name__ == "__main__":

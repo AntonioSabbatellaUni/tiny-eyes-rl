@@ -87,3 +87,78 @@ def test_dry_run_end_to_end_on_cpu():
     out = subprocess.run([sys.executable, str(ROOT / "scripts/v2/gkd_train.py"), "--dry-run", "--reverse-kl",
                           "--ce-weight", "0.1"], capture_output=True, text=True, check=True).stdout
     assert '"step": 2' in out and '"skipped": {}' in out and out.strip().endswith("dry run ok")
+
+
+class _Logits(torch.nn.Module):
+    def __init__(self, logits):
+        super().__init__()
+        self.logits = torch.nn.Parameter(logits)
+
+    def forward(self, input_ids):
+        return type("Out", (), {"logits": self.logits[None]})
+
+
+def _teacher_from(lsm, shift, k=4):
+    """teacher_lps[t] = top-K of the student's log-softmax at row t - shift (shift 1 = the correct alignment)."""
+    return [None] + [{str(i): {"logprob": v} for v, i in zip(*(x.tolist() for x in lsm[t - shift].topk(k)))}
+                     for t in range(1, len(lsm))]
+
+
+def test_episode_loss_scores_token_t_with_the_logits_at_t_minus_1():
+    logits = torch.randn(6, 11, generator=torch.Generator().manual_seed(1))
+    lsm = torch.log_softmax(logits, -1)
+    labels = [-100, -100, 3, 4, 5, -100]
+    inputs = {"input_ids": torch.zeros(1, 6, dtype=torch.long)}
+    _, kl, _ = gkd.episode_loss(_Logits(logits), inputs, labels, None, _teacher_from(lsm, 1), "cpu")
+    assert kl < 1e-6
+    _, kl, _ = gkd.episode_loss(_Logits(logits), inputs, labels, None, _teacher_from(lsm, 0), "cpu")
+    assert kl > 1e-2  # a logits[t] vs logits[t-1] bug
+
+
+def _fake_encode(monkeypatch):
+    monkeypatch.setattr(gkd, "encode", lambda proc, row: ({"input_ids": torch.tensor([[1, 2, 3]])}, [-100, 2, 3]))
+
+
+def test_preflight_aborts_on_id_mismatch(monkeypatch):
+    _fake_encode(monkeypatch)
+    gkd.preflight(None, lambda row: ([1, 2, 3], None), {})
+    try:
+        gkd.preflight(None, lambda row: ([1, 9, 3], None), {})
+    except SystemExit as e:
+        assert "position 1" in str(e)
+        return
+    raise AssertionError("mismatch not caught")
+
+
+def test_train_aborts_when_the_first_10_episodes_are_skipped(monkeypatch):
+    import argparse
+    _fake_encode(monkeypatch)
+    args = argparse.Namespace(lr=1e-3, epochs=1, grad_accum=2, seed=0, reverse_kl=False, ce_weight=0.0)
+    model = torch.nn.Linear(1, 1)
+    try:
+        gkd.train(model, None, lambda row: ([9], None), [{}] * 12, args, "cpu")
+    except SystemExit as e:
+        assert "first 10" in str(e)
+        return
+    raise AssertionError("no early abort")
+
+
+def test_train_averages_over_non_skipped_episodes_and_skips_empty_groups(monkeypatch):
+    import argparse
+    _fake_encode(monkeypatch)
+    logits = torch.randn(3, 11, generator=torch.Generator().manual_seed(2))
+    lps = _teacher_from(torch.log_softmax(logits, -1), 0)  # misaligned on purpose: non-zero gradient
+    rows = [{"ok": 1}, {"ok": 0}, {"ok": 0}, {"ok": 0}]  # group 1: one kept, one skipped; group 2: all skipped
+    teacher = lambda row: ([1, 2, 3] if row["ok"] else [9], lps)  # noqa: E731
+    args = argparse.Namespace(lr=0.0, epochs=1, grad_accum=2, seed=0, reverse_kl=False, ce_weight=0.0)
+    model = _Logits(logits.clone())
+    steps = []
+    monkeypatch.setattr(torch.optim.AdamW, "step", lambda self, *a, **k: steps.append(
+        model.logits.grad.clone()))
+    skipped = gkd.train(model, None, teacher, rows, args, "cpu")
+    assert sum(skipped.values()) == 3 and len(steps) == 1  # the all-skipped group never steps
+    ref = _Logits(logits.clone())
+    gkd.episode_loss(ref, {"input_ids": torch.zeros(1, 3, dtype=torch.long)}, [-100, 2, 3], None, lps,
+                     "cpu")[0].backward()
+    torch.nn.utils.clip_grad_norm_(ref.parameters(), 1.0)
+    assert torch.allclose(steps[0], ref.logits.grad)  # divided by 1 kept episode, not by --grad-accum 2

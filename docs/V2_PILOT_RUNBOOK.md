@@ -543,7 +543,9 @@ merged checkpoint → restart the student vLLM on it, so the data is at most one
   0.8B student's 248,044-token base vocab and special-token ids (checked 2026-12-17), but their pre-tokenizer
   differs (accent marks), so some episodes re-tokenize differently and are skipped. Startup aborts if the two
   vocabularies differ; an episode is skipped if the teacher's prompt token ids differ from the student's
-  (template or image expansion mismatch); the run aborts if more than 10% are skipped.
+  (template or image expansion mismatch). Every run first scores one row on the teacher (`--preflight` stops
+  there) and aborts if its ids differ, aborts if the first 10 episodes are all skipped, and exits non-zero after
+  saving if more than 10% are skipped.
 
 GPU: one Vast A100-80GB holds everything: teacher vLLM at 0.55 (≈ 35 GB FP8 weights + KV for 8k prompts),
 student vLLM at 0.10, the LoRA trainer (≈ 11–13 GB, §5) in the rest. Alternative: teacher on Modal
