@@ -101,3 +101,23 @@ def test_repeated_focus_requires_unchanged_page_and_masks_both_clicks():
     steps[1]["rejected"] = False
     del steps[0]["action"]
     assert sft.normalize(record, "test") is None
+
+
+def test_contrast_sft_skips_open_rows_when_first_page_is_not_the_bought_item(tmp_path):
+    url = lambda path: {"role": "tool", "content": f"Current URL: http://shop/{path}"}
+    claim = "<think>\nThe goal is reached.\n</think>\n\n" + CALL.format(bid=5)
+    msgs = [{"role": "system", "content": "sys"},
+            {"role": "user", "content": "Goal: Buy one product that matches this instruction: red shoes\nCurrent URL: http://shop/search"},
+            {"role": "assistant", "content": CALL.format(bid=1)}, url("item_page/s/AAA/q"),
+            {"role": "assistant", "content": CALL.format(bid=2)}, url("search_results/s/q"),
+            {"role": "assistant", "content": CALL.format(bid=3)}, url("item_page/s/BBB/q"),
+            {"role": "assistant", "content": claim}, url("item_page/s/BBB/q?options"),
+            {"role": "assistant", "content": CALL.format(bid=6)}]
+    row = {"messages": msgs, "tools": [TOOL], "task": "webshop/goal3", "reward": 1.0, "source": "s", "split": "train"}
+    assert sft.stop_cut(row)[2] == "BBB" and sft.stop_cut(row, bought=False)[2] == "AAA"
+    sft.contrast_sft([row], [], set(), tmp_path)
+    rows = [json.loads(l) for l in (tmp_path / "train.jsonl").read_text().splitlines()]
+    assert [r["cohort"] for r in rows] == ["buy_contrast", "buy_contrast"]  # no open rows on an unverified page
+    for r in rows:
+        last = r["messages"][-1]["content"]
+        assert sft.DONE not in last and "reached" not in last  # contrast rows never stop or claim the goal
