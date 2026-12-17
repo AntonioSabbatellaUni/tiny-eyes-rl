@@ -48,6 +48,18 @@ def load_manifest(path: str | Path = MANIFEST) -> dict[str, Any]:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def _localhost_http(url: str) -> bool:
+    """http://localhost:PORT/... with no userinfo (self-hosted train sites)."""
+    from urllib.parse import urlparse
+
+    p = urlparse(url)
+    try:
+        return (p.scheme == "http" and p.hostname == "localhost" and p.port is not None
+                and p.username is None and p.password is None)
+    except ValueError:
+        return False
+
+
 def validate_manifest(manifest: dict[str, Any]) -> list[str]:
     """Return a list of problems; an empty list means the manifest is usable.
 
@@ -83,7 +95,7 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
             errors.append(f"{tid}: bad split {task['split']!r}")
         if task["kind"] not in KINDS:
             errors.append(f"{tid}: bad kind {task['kind']!r}")
-        if not task["start_url"].startswith(("https://", "http://localhost:") if train else "https://"):
+        if not (task["start_url"].startswith("https://") or (train and _localhost_http(task["start_url"]))):
             errors.append(f"{tid}: start_url must be https (train: or http://localhost:PORT)")
         check = task["check"]
         if task["kind"] == "answer" and check.get("type") not in ("normalized", "regex"):

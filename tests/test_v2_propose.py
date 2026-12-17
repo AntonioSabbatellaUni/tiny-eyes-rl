@@ -199,3 +199,13 @@ def test_propose_batches_of_eight_and_stops_when_the_teacher_runs_dry():
     tasks, _ = propose_site(dict(SEED, k=20), teacher, excluded=excluded_domains(), fetch=fake_fetch)
     assert len(calls) == 2 and "Do not repeat these goals" in calls[1]
     assert len(tasks) == 11
+
+
+def test_train_manifest_rejects_localhost_userinfo_trick():
+    from tiny_eyes.v2_daytoday import validate_manifest
+    task = {"id": "a", "split": "train", "site": "x", "kind": "navigation", "goal": "Open the page about something.",
+            "answer_type": "navigation", "check": {"type": "url", "pattern": "^http://localhost:7770/a"}}
+    ok = {"split": "train", "tasks": [dict(task, start_url="http://localhost:7770/")]}
+    bad = {"split": "train", "tasks": [dict(task, start_url="http://localhost:7770@evil.example/")]}
+    assert not [e for e in validate_manifest(ok) if "start_url" in e]
+    assert [e for e in validate_manifest(bad) if "start_url" in e]

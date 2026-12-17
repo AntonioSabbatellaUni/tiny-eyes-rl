@@ -242,6 +242,8 @@ def propose_site(seed: dict, teacher: Teacher, *, k: int = 5, excluded: set[str]
                  fetch=fetch_page, closed_book: bool = True) -> tuple[list[dict], list[str]]:
     if not site_allowed(seed["start_url"], excluded):
         return [], [f"{seed['site']}: excluded (dev/test/train domain or banned family)"]
+    if not _web_url(seed["start_url"]):
+        return [], [f"{seed['site']}: start_url must be https or http://localhost:PORT"]
     try:
         final, text, links = fetch(seed["start_url"])
     except Exception as exc:
