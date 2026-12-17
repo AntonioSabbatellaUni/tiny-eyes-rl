@@ -23,6 +23,8 @@ Output, one JSON line per episode (read by scripts/v2/sft_train.py):
    "tools": [<OpenAI tool schema>, ...], "task": str, "reward": float, "source": str}
 A content is a list only when it holds images: [{"type": "image", "png_b64": str} | {"type": "text", "text": str}].
 Assistant contents are the raw replies (<think>...</think> + one <tool_call>), the only loss tokens.
+Records collected with TINY_EYES_TEACHER_TOPK add "teacher_topk": one entry per assistant turn (None or
+the decision's top-K segments) for sft_train.py --kd-alpha.
 """
 from __future__ import annotations
 
@@ -127,10 +129,14 @@ def normalize(rec: dict, source: str) -> dict | None:
                        or any(s.get("rejected") for s in steps[:2])):
             return None
         mask = list(range(n))
+    steps = rec.get("decisions") or rec.get("actions") or []
+    teacher = [s.get("teacher_topk") if isinstance(s, dict) else None for s in steps] \
+        if len(steps) == len(replies) else []
     return {"messages": messages, "tools": tools, "task": task, "reward": float(reward),
             "mask_assistant": mask, "fault": rec.get("fault"), "sample_seed": rec.get("sample_seed"),
             "prompt_version": rec.get("prompt_version"), "served_model": rec.get("served_model"),
-            "source": source, "seed": rec.get("seed"), "split": rec.get("split")}
+            "source": source, "seed": rec.get("seed"), "split": rec.get("split"),
+            **({"teacher_topk": teacher} if any(teacher) else {})}
 
 
 def keep(row: dict, train: set[str], shop_train: set[str], min_webshop: float,
