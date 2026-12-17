@@ -4,7 +4,23 @@
   "purpose": "Seed sites for teacher-proposed TRAIN tasks on self-hosted WebArena-Verified sites (python -m tiny_eyes.v2_propose propose --sites manifests/v2_selfhosted_propose_sites.json). Run on the env host, where localhost:7770/9999 are the WebArena containers. Per-seed k overrides --k.",
   "policy": "Self-hosted, train-only, teacher-proposed tasks. The official WebArena-Verified tasks stay eval-only and must never be used as train tasks. Plain http on localhost: no robots.txt, no polite delay (tiny_eyes.polite exempts localhost).",
   "sites": [
-    {"site": "wa-shopping", "start_url": "http://localhost:7770/", "k": 30, "why": "WebArena shopping customer storefront"},
-    {"site": "wa-reddit", "start_url": "http://localhost:9999/", "k": 30, "why": "WebArena reddit (Postmill forum)"}
+    {
+      "site": "wa-shopping",
+      "start_url": "http://localhost:7770/",
+      "k": 30,
+      "why": "WebArena shopping customer storefront"
+    },
+    {
+      "site": "wa-reddit",
+      "start_url": "http://localhost:9999/all/hot",
+      "k": 15,
+      "why": "WebArena reddit (Postmill) front page: the root page is nearly empty"
+    },
+    {
+      "site": "wa-reddit",
+      "start_url": "http://localhost:9999/forums",
+      "k": 15,
+      "why": "WebArena reddit (Postmill) list of forums"
+    }
   ]
 }
