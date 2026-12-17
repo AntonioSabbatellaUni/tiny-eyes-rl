@@ -172,6 +172,18 @@ def test_demo_stops_on_identical_click_that_changed_nothing(tmp_path):
     assert EpisodeConfig(url="https://e.com", goal="g", run_id="r").stop_on_noop_repeat is False
 
 
+def test_demo_keeps_repeating_a_click_that_changes_the_page(tmp_path):
+    class Paginator(FakeBrowser):  # "Next" redraws the list; URL and title stay the same
+        def step(self, action):
+            self.tree += "\n\tStaticText 'more'"
+            return super().step(action)
+
+    summary, _, browser, _, _ = _run(tmp_path, ["click('12')"] * 2 + ["done()"], browser=Paginator(),
+                                     stop_on_noop_repeat=True)
+    assert browser.actions == ["click('12')", "click('12')"]
+    assert summary["outcome"] == "agent finished"
+
+
 def test_stop_before_first_call_makes_no_model_or_browser_calls(tmp_path):
     stop = threading.Event()
     stop.set()
