@@ -10,8 +10,8 @@ Raw records stay outside git (`runs/collect-20261217/`, `runs/collect-20261217/p
 
 | Run | GPU time | Cost | Tasks proposed -> kept | Episodes |
 |---|---|---|---|---|
-| Pilot (round 1 + round 2 after the parser fix) | ~30 min | ~$1.3 | live 62 on 15 sites, WebArena 63 | 137 records: 126 judged + 11 start-page timeouts (re-run, counted once) |
-| Collection | ~38 min | ~$1.6 | 272 asked -> live 85 on 17 sites, WebArena 119 | 204 records: 201 judged + 3 runner errors (no messages) |
+| Pilot (round 1 + round 2 after the parser fix) | ~30 min | ~$1.3 | 62 live on 15 sites, 63 WebArena (125 tasks) | 137 records: 126 judged + 11 start-page timeouts (re-run, counted once) |
+| Collection | ~38 min | ~$1.6 | 272 proposals asked -> 85 live on 17 sites + 119 WebArena kept (filters: on-site, visible on the source page, not answerable from memory, reachable) | 204 records: 201 judged + 3 runner errors (no messages) |
 
 Bandwidth $0 (Modal bills no egress; teacher weights were prefetched into the volume by a CPU job).
 
@@ -23,8 +23,10 @@ Bandwidth $0 (Modal bills no egress; teacher weights were prefetched into the vo
 | WebArena shopping + reddit | 182 | 130 | 83 | 2 |
 | **Total** | **327** | **235** | **170** | **19** |
 
-"Checker pass" includes 6 train-only loose matches (answer contains the expected string as whole words).
-Judge/checker agreement: live 79%, WebArena 64% (gate was 80%).
+"Checker pass" includes 6 train-only loose matches (the answer contains the expected string as whole words and is at
+most 3x longer; no numbers, no added negations). Two rows have no judge verdict and count as not verified.
+Judge/checker agreement with the fixed judge (#106): live 76% (110/145), WebArena 61% (111/182), total 68% (gate 80%);
+collection only: live 79%, WebArena 64%. The pilot's first figure (70%, 62 verified) came from the old judge.
 
 ## Problems found and fixed during the runs
 
