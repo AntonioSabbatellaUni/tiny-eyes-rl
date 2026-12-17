@@ -218,7 +218,9 @@ def _goal(m: dict, asin: str) -> dict:
     """Purchase goal -> navigation goal, in every message that repeats it."""
     # The ASIN alone: WebShop's synthetic instructions often name another category than the item (a tee
     # under "tuxedo shirts"), so "a product that matches this instruction" taught stops on mismatches.
-    sub = lambda t: GOAL.sub(f"Goal: Open the product page for {asin}.", t)
+    def sub(t):
+        return GOAL.sub(f"Goal: Open the product page for {asin}.", t)
+
     c = m["content"]
     return {**m, "content": sub(c) if isinstance(c, str) else
             [{**p, "text": sub(p["text"])} if p["type"] == "text" else p for p in c]}
@@ -269,8 +271,12 @@ def _turn(prompt: list[dict], reply: str) -> list[dict]:
 
 def contrast_sft(shop: list[dict], mix: list[dict], held: set[str], out: Path) -> None:
     """v3: open-stop / open-continue / buy-contrast rows on train goals; 3-kind stop eval on the held goals."""
-    stop = lambda a: f"<think>\nThe current URL is the product page for {a}. The goal is reached, so the task is finished.\n</think>\n\n{DONE}"
-    call = lambda reply: reply.split("</think>", 1)[1].lstrip()
+    def stop(a):
+        return f"<think>\nThe current URL is the product page for {a}. The goal is reached, so the task is finished.\n</think>\n\n{DONE}"
+
+    def call(reply):
+        return reply.split("</think>", 1)[1].lstrip()
+
     rows, evals = [], []
     for r in shop:
         base = {k: r[k] for k in ("tools", "task", "reward", "source", "split")}
@@ -296,7 +302,7 @@ def contrast_sft(shop: list[dict], mix: list[dict], held: set[str], out: Path) -
                 reply = (f"<think>\nThis is the product page for {c[2]}. The goal is to buy it, "
                          f"so I take the next step.\n</think>\n\n{call(reply)}")
             rows.append({**base, **_turn(msgs[:j], reply), "cohort": "buy_contrast", "asin": c[2]})
-    rows += [r for k in ("recovery", "teacher") for r in [r for r in mix if r.get("cohort") == k][:8]]
+    rows += [r for k in ("recovery", "teacher") for r in [r for r in mix if r.get("cohort") == k and r["task"] not in held][:8]]
     counts = {"train": dict(Counter(r["cohort"] for r in rows)), "eval": dict(Counter(e["kind"] for e in evals)),
               "eval_goals": len({e["task"] for e in evals})}
     out.mkdir(parents=True, exist_ok=True)
@@ -322,11 +328,11 @@ def main() -> None:
     args = ap.parse_args()
     if args.done_sft and args.contrast:
         shop, mix, held = args.inputs
-        return contrast_sft(build(shop.split(","), 2, 1.0), [json.loads(l) for l in open(mix)],  # perfect, <=2 per goal
-                            {json.loads(l)["task"] for l in open(held)}, Path(args.out))
+        return contrast_sft(build(shop.split(","), 2, 1.0), [json.loads(line) for line in open(mix)],  # perfect, <=2 per goal
+                            {json.loads(line)["task"] for line in open(held)}, Path(args.out))
     if args.done_sft:
         shop, mix = args.inputs
-        return done_sft(build([shop], 1, best_of=True), [json.loads(l) for l in open(mix)], Path(args.out))
+        return done_sft(build([shop], 1, best_of=True), [json.loads(line) for line in open(mix)], Path(args.out))
     if args.astra_mix:
         if len(args.inputs) != 3 or args.best_of or args.min_webshop != 1.0:
             ap.error("--astra-mix requires exactly three raw sources and default reward filter")
