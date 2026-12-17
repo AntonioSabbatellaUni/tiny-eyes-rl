@@ -171,6 +171,8 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
             if best_of:
                 # Only fresh screen/rollout records carry per-decision evidence.
                 steps = rec.get("actions") or rec.get("decisions") or []
+                if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+                    continue  # live day-to-day records keep actions as strings and decisions as a count
                 replies = [m["content"] for m in row["messages"] if m["role"] == "assistant"]
                 if len(steps) != len(replies) or not steps:
                     continue

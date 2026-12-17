@@ -189,6 +189,10 @@ def test_live_records_round_trip_and_only_train_manifest_ids(tmp_path):
     assert rows[1]["messages"][-1]["content"] == ANSWER  # the model's own answer call, not done()
     assert [t["function"]["name"] for t in rows[1]["tools"]] == ["click", "answer"]
     assert sft.build([str(path)], live_manifest=tmp_path / "absent.json") == []
+    # live records carry no per-decision evidence (actions are strings): best-of skips them instead of crashing
+    bench = [{**r, "actions": ["click('20')", "done()"], "decisions": 2} for r in recs]  # as daytoday_bench stores them
+    path.write_text("".join(json.dumps(r) + "\n" for r in bench))
+    assert sft.build([str(path)], live_manifest=live, best_of=True) == []
 
 
 def test_real_live_train_manifest_allowlist():
