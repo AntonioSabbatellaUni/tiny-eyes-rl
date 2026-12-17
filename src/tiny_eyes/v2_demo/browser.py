@@ -47,6 +47,20 @@ def find_chromium() -> str | None:
     return candidates[-1] if candidates else None
 
 
+def _polite_route(route) -> None:
+    """Refuse robots-disallowed main-frame navigations (check only: the interval is taken in
+    step(), outside Playwright's event loop, so a 5-30 s wait never times out an action)."""
+    from tiny_eyes.polite import POLITE
+
+    req = route.request
+    if req.is_navigation_request() and req.frame.parent_frame is None and req.url.startswith("http"):
+        try:
+            POLITE.wait(req.url, check_only=True)
+        except PermissionError:
+            return route.abort("blockedbyclient")
+    route.continue_()
+
+
 class BrowserSession:
     """Owns one Playwright browser through BrowserGym. Use from a single thread."""
 
@@ -60,6 +74,9 @@ class BrowserSession:
         if chromium_path:
             ensure_playwright_alias(chromium_path)
         pw_kwargs = {"executable_path": chromium_path} if chromium_path else {}
+        from tiny_eyes.polite import POLITE
+
+        POLITE.wait(start_url)  # before any browser exists: robots.txt + per-host interval
         # BrowserGym's CDP screenshot drops Playwright's viewport emulation on newer Chromium
         # (159 here): the page fell back to the 756x469 headless window, so e.g. Wikipedia hid its
         # search box and every fill/click on it timed out. A real window of the right size avoids
@@ -72,6 +89,14 @@ class BrowserSession:
                               pw_chromium_kwargs=pw_kwargs,
                               action_mapping=self.actions.to_python_code)
         self._obs, _ = self.env.reset(seed=0)
+        self.env.context.route("**/*", _polite_route)
+        final = self._obs["url"]
+        if final != start_url:  # reset redirects (same or other host) bypass the route
+            try:
+                POLITE.wait(final, check_only=True)
+            except PermissionError:
+                self.env.close()
+                raise
 
     def observe(self) -> Observation:
         from tiny_eyes.v2_obs import compress_observation, flatten_tree
@@ -87,6 +112,9 @@ class BrowserSession:
                            focused=self._obs.get("focused_element_bid"))
 
     def step(self, action: str) -> Observation:
+        from tiny_eyes.polite import POLITE
+
+        POLITE.wait(self._obs["url"], check_only=False)  # live hosts: one action per interval
         self._obs, _reward, _terminated, _truncated, _info = self.env.step(action)
         return self.observe()
 

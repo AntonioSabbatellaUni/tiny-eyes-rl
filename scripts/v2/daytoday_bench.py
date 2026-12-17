@@ -151,7 +151,8 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
                                trajectory_root=TRAJ_ROOT, chromium_path=chromium)
     except Exception as exc:  # infrastructure failure: record it and keep the run going
         error = f"{type(exc).__name__}: {exc}"[:300]
-        summary = {"outcome": "runner-error", "final_url": None, "final_title": None}
+        outcome = "robots-blocked" if isinstance(exc, PermissionError) else "runner-error"
+        summary = {"outcome": outcome, "final_url": None, "final_title": None}
     wall = time.perf_counter() - started
     verdict = judge(task, answer=capture.answer, final_url=summary.get("final_url"),
                     final_title=summary.get("final_title"), outcome=summary.get("outcome"),
@@ -202,7 +203,13 @@ def preflight_sites(manifest: dict, args, chromium: str | None) -> None:
         urls.setdefault(task["start_url"], []).append(task["id"])
     rows = []
     for url, ids in urls.items():
-        session = BrowserSession(url, "site preflight", chromium_path=chromium)
+        try:
+            session = BrowserSession(url, "site preflight", chromium_path=chromium)
+        except PermissionError as exc:  # robots.txt refuses it: blocked, keep going
+            row = {"start_url": url, "tasks": ids, "blocked": True, "error": str(exc)}
+            rows.append(row)
+            print(json.dumps(row, ensure_ascii=False), flush=True)
+            continue
         try:
             obs = session.observe()
             row = {"start_url": url, "tasks": ids, "final_url": obs.url, "title": obs.title,
