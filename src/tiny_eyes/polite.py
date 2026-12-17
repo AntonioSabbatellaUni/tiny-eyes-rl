@@ -13,6 +13,7 @@ from urllib.robotparser import RobotFileParser
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 AI_BOTS = ("gptbot", "claudebot", "anthropic-ai")
 MIN_INTERVAL = 5.0
+DENY_ALL = "User-agent: *\nDisallow: /"
 LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 
@@ -21,14 +22,14 @@ def _fetch_robots(host: str) -> str:
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.read(500_000).decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:  # 401/403 = the site refuses bots (stdlib RobotFileParser rule)
-        return "User-agent: *\nDisallow: /" if e.code in (401, 403) else ""
-    except Exception:  # no robots.txt (TLS, timeout): everything allowed
-        return ""
+    except urllib.error.HTTPError as e:  # other 4xx (404, 410, ...) = no robots.txt = allow
+        return DENY_ALL if e.code in (401, 403, 429) or e.code >= 500 else ""
+    except Exception:  # timeout, TLS, DNS: fail closed
+        return DENY_ALL
 
 
 def blocks_ai_bots(robots: str) -> bool:
-    """True if a group naming GPTBot/ClaudeBot/anthropic-ai has `Disallow: /`."""
+    """True if a group naming GPTBot/ClaudeBot/anthropic-ai has `Disallow: /` (or `/*`)."""
     agents, in_rules = set(), False
     for raw in robots.splitlines():
         key, _, val = raw.split("#")[0].partition(":")
@@ -39,12 +40,15 @@ def blocks_ai_bots(robots: str) -> bool:
             agents.add(val.lower())
         elif key in ("disallow", "allow", "crawl-delay"):
             in_rules = True
-            if key == "disallow" and val == "/" and agents & set(AI_BOTS):
+            if key == "disallow" and val in ("/", "/*") and agents & set(AI_BOTS):
                 return True
     return False
 
 
-def _is_ip(host: str) -> bool:
+def _exempt(host: str) -> bool:
+    """Self-hosted envs: localhost, IPs (LAN/Tailscale), bare hostnames, *.local, *.ts.net."""
+    if not host or host in LOCAL or "." not in host or host.endswith((".local", ".ts.net")):
+        return True
     try:
         ipaddress.ip_address(host)
         return True
@@ -57,29 +61,39 @@ class Polite:
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep):
         self.fetch, self.clock, self.sleep = fetch, clock, sleep
         self.hosts: dict[str, tuple[RobotFileParser, bool, float]] = {}
-        self.last: dict[str, float] = {}
-        self.lock = threading.Lock()
+        self.locks: dict[str, threading.Lock] = {}
+        self.next: dict[str, float] = {}
+        self.lock = threading.Lock()  # guards self.locks only; robots fetch and sleep happen per host
 
-    def wait(self, url: str) -> None:
-        """Raise PermissionError if robots.txt forbids `url`; otherwise sleep until the host's interval passed."""
+    def _rules(self, host: str) -> tuple[RobotFileParser, bool, float]:
+        if host not in self.hosts:  # caller holds the host lock
+            text = self.fetch(host)
+            rp = RobotFileParser()
+            rp.parse(text.splitlines())
+            self.hosts[host] = (rp, blocks_ai_bots(text), max(float(rp.crawl_delay("*") or 0), MIN_INTERVAL))
+        return self.hosts[host]
+
+    def wait(self, url: str, *, check_only: bool = False) -> None:
+        """Raise PermissionError if robots.txt forbids `url`; otherwise sleep until the host's slot
+        (one load per max(Crawl-delay, 5 s)). check_only: robots rule only, no slot, no sleep."""
         host = (urlsplit(url).hostname or "").lower()
-        if not host or host in LOCAL or _is_ip(host):  # self-hosted envs (localhost, LAN/Tailscale IPs)
+        if _exempt(host):
             return
         with self.lock:
-            if host not in self.hosts:
-                text = self.fetch(host)
-                rp = RobotFileParser()
-                rp.parse(text.splitlines())
-                self.hosts[host] = (rp, blocks_ai_bots(text), max(float(rp.crawl_delay("*") or 0), MIN_INTERVAL))
-            rp, ai_blocked, interval = self.hosts[host]
+            host_lock = self.locks.setdefault(host, threading.Lock())
+        with host_lock:
+            rp, ai_blocked, interval = self._rules(host)
             if ai_blocked:
-                raise PermissionError(f"{host}: robots.txt disallows AI bots")
+                raise PermissionError(f"robots: {host} disallows AI bots")
             if not rp.can_fetch("*", url):
-                raise PermissionError(f"{url}: disallowed by robots.txt")
-            delay = self.last.get(host, -1e18) + interval - self.clock()
-            if delay > 0:
-                self.sleep(delay)
-            self.last[host] = self.clock()
+                raise PermissionError(f"robots: {url} disallowed")
+            if check_only:
+                return
+            now = self.clock()
+            slot = max(now, self.next.get(host, now))
+            self.next[host] = slot + interval
+        if slot > now:
+            self.sleep(slot - now)
 
 
 POLITE = Polite()

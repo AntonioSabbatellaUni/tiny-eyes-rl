@@ -12,6 +12,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -48,12 +49,13 @@ def find_chromium() -> str | None:
 
 
 def _polite_route(route) -> None:
-    """Gate in-episode page loads (documents only) through the same robots/interval rule."""
+    """Gate in-episode main-frame navigations through the same robots/interval rule."""
     from tiny_eyes.polite import POLITE
 
-    if route.request.resource_type == "document" and route.request.url.startswith("http"):
+    req = route.request
+    if req.is_navigation_request() and req.frame.parent_frame is None and req.url.startswith("http"):
         try:
-            POLITE.wait(route.request.url)
+            POLITE.wait(req.url)
         except PermissionError:
             return route.abort("blockedbyclient")
     route.continue_()
@@ -88,6 +90,13 @@ class BrowserSession:
         POLITE.wait(start_url)  # live sites: robots.txt + per-host interval (no-op on localhost)
         self._obs, _ = self.env.reset(seed=0)
         self.env.context.route("**/*", _polite_route)
+        final = self._obs["url"]
+        if urlsplit(final).hostname != urlsplit(start_url).hostname:  # reset redirects bypass the route
+            try:
+                POLITE.wait(final, check_only=True)
+            except PermissionError:
+                self.env.close()
+                raise
 
     def observe(self) -> Observation:
         from tiny_eyes.v2_obs import compress_observation, flatten_tree
