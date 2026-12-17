@@ -78,7 +78,7 @@
    "goal": "On the NIST fundamental physical constants site, open the CODATA value page for the Avogadro constant.",
    "check": {
     "type": "url",
-    "pattern": "physics\\.nist\\.gov/cgi-bin/cuu/Value\\?na\\b"
+    "pattern": "^https://physics\\.nist\\.gov/cgi-bin/cuu/Value\\?na\\b"
    },
    "verified_by": "by construction; start page curl 200 2026-12-16"
   },
@@ -176,7 +176,7 @@
    "goal": "Open the pounds (lbs) to kilograms converter page.",
    "check": {
     "type": "url",
-    "pattern": "unitconverters\\.net/weight-and-mass/(lbs|pounds)-to-kg"
+    "pattern": "^https://www\\.unitconverters\\.net/weight-and-mass/(lbs|pounds)-to-kg"
    },
    "verified_by": "by construction; start page curl 200 2026-12-16"
   },
@@ -274,7 +274,7 @@
    "goal": "Open the element page for gold.",
    "check": {
     "type": "url",
-    "pattern": "periodictable\\.com/Elements/079/"
+    "pattern": "^https://periodictable\\.com/Elements/079/"
    },
    "verified_by": "by construction; start page curl 200 2026-12-16"
   },
@@ -316,7 +316,7 @@
    "goal": "Find the Unicode character Euro Sign and open its page.",
    "check": {
     "type": "url",
-    "pattern": "compart\\.com/en/unicode/U\\+20AC"
+    "pattern": "^https://www\\.compart\\.com/en/unicode/U\\+20AC"
    },
    "verified_by": "by construction; start page curl 200 2026-12-16"
   },
@@ -344,7 +344,7 @@
    "goal": "Open the Math is Fun page about the hexagon.",
    "check": {
     "type": "url",
-    "pattern": "mathsisfun\\.com/geometry/hexagon\\.html"
+    "pattern": "^https://www\\.mathsisfun\\.com/geometry/hexagon\\.html"
    },
    "verified_by": "by construction; start page curl 200 2026-12-16"
   },
