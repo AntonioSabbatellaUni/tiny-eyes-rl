@@ -593,7 +593,7 @@ materialises all of them).
 A proposal is kept only if it is on the seed site, `requires_browsing` is true, the answer string is in the text of
 its `source_url` (plain HTTP), and the teacher cannot answer it from memory; navigation checks are built as
 `^<target URL>`. `judge` asks the teacher whether each episode really finished (evidence from the last observation,
-needs `--record-messages`, branch `feat/live-sft-pipeline`) and prints checker agreement and the gate counts.
+needs `--record-messages`) and prints checker agreement and the gate counts.
 Teacher: `Qwen/Qwen3.6-35B-A3B-FP8` on Modal A100-80GB.
 **Live sites are for teacher SFT trajectory generation only, never for RL rollouts.** All live fetches
 (propose and episodes) go through `tiny_eyes.polite`: robots.txt is read once per host, URLs disallowed for `*`
@@ -611,7 +611,7 @@ TEACHER_URL=$(MODE=vllm APP_NAME=tiny-eyes-teacher ~/.local/share/uv/tools/modal
 curl --fail --max-time 900 "${TEACHER_URL%/v1}/health"     # first start downloads ~35 GB inside Modal
 $PY -m tiny_eyes.v2_propose propose --teacher-url "$TEACHER_URL" --out $O/tasks.json 2> $O/dropped.log
 $PY scripts/v2/daytoday_bench.py --manifest $O/tasks.json --preflight-sites --out-dir $O
-$PY -m tiny_eyes.v2_propose drop-blocked $O/tasks.json $O/2026-11-24_daytoday_site_preflight.jsonl
+$PY -m tiny_eyes.v2_propose drop-blocked $O/tasks.json $O/*_site_preflight.jsonl
 # daytoday_bench is sequential: one process per shard (one Chromium each on the Mac)
 # one shard per site, so the per-host interval holds across shards (18 sites -> up to 18 shards)
 $PY -c "import json,collections as c;d=c.defaultdict(list);[d[t['site']].append(t['id']) for t in json.load(open('$O/tasks.json'))['tasks']];print('\n'.join(','.join(v) for v in d.values()))" > $O/shards.txt

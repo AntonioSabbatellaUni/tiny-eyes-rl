@@ -67,7 +67,8 @@ observation; for a navigation task the final page must be the requested page. Re
 
 def base_domain(host: str) -> str:
     labels = host.lower().removeprefix("www.").split(".")
-    return ".".join(labels[-2:])
+    two_level = len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in {"co", "com", "org", "net", "gov", "ac", "edu"}
+    return ".".join(labels[-3:] if two_level else labels[-2:])
 
 
 def excluded_domains(paths=EXCLUDE_MANIFESTS) -> set[str]:
@@ -120,14 +121,12 @@ def fetch_page(url: str, timeout: float = 10) -> tuple[str, str, list[tuple[str,
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         final = resp.geturl()
+        if final != url:  # redirects bypass wait(): robots rule on the final URL too
+            POLITE.wait(final, check_only=True)
         html = resp.read(3_000_000).decode(resp.headers.get_content_charset() or "utf-8", "replace")
     parser = _PageText(final)
     parser.feed(html)
     return final, " ".join(" ".join(parser.parts).split()), parser.links
-
-
-def page_text(url: str) -> str:
-    return fetch_page(url)[1]
 
 
 # --- proposals ---------------------------------------------------------------------------------
@@ -151,9 +150,14 @@ def _same_site(url: Any, host: str) -> bool:
     return other.removeprefix("www.") == host.removeprefix("www.")
 
 
-def build_task(seed: dict, prop: Any, *, fetch_text: Callable[[str], str] | None = page_text,
+def _norm(url: str) -> str:
+    return url.split("#")[0].rstrip("/")
+
+
+def build_task(seed: dict, prop: Any, *, fetch: Callable | None = fetch_page, reachable: set[str] | None = None,
                teacher: Teacher | None = None) -> tuple[dict | None, str]:
-    """One proposal -> (task without id, "ok") or (None, reason). Network only via fetch_text/teacher."""
+    """One proposal -> (task without id, "ok") or (None, reason). Network only via fetch/teacher.
+    reachable: normalized URLs linked from the start page or a page it links to (None = no check)."""
     if not isinstance(prop, dict):
         return None, "not an object"
     kind, goal = prop.get("kind"), prop.get("goal")
@@ -168,12 +172,14 @@ def build_task(seed: dict, prop: Any, *, fetch_text: Callable[[str], str] | None
         target = prop.get("target_url")
         if not _same_site(target, host):
             return None, "target_url not on the site"
-        target = target.split("#")[0].rstrip("/")
+        target = _norm(target)
         if target in (seed["start_url"].rstrip("/"), f"https://{host}"):
             return None, "target is the start page"
+        if reachable is not None and target not in reachable:
+            return None, "target not linked within 2 clicks of the start page"
         try:
-            if fetch_text:
-                fetch_text(target)
+            if fetch and not _same_site(fetch(target)[0], host):
+                return None, "target redirects off the site"
         except Exception as exc:
             return None, f"target does not load ({type(exc).__name__})"
         task.update(answer_type="navigation", check={"type": "url", "pattern": "^" + re.escape(target)},
@@ -185,9 +191,12 @@ def build_task(seed: dict, prop: Any, *, fetch_text: Callable[[str], str] | None
         if not _same_site(source, host):
             return None, "source_url not on the site"
         check = {"type": "normalized", "expected": answer.strip()}
-        if fetch_text:
+        if fetch:
             try:
-                if normalize(answer) not in normalize(fetch_text(source)):
+                final, text, _ = fetch(source)
+                if not _same_site(final, host):
+                    return None, "source_url redirects off the site"
+                if normalize(answer) not in normalize(text):
                     return None, "answer not visible on source_url"
             except Exception as exc:
                 return None, f"source_url does not load ({type(exc).__name__})"
@@ -200,14 +209,23 @@ def build_task(seed: dict, prop: Any, *, fetch_text: Callable[[str], str] | None
 
 
 def propose_site(seed: dict, teacher: Teacher, *, k: int = 5, excluded: set[str],
-                 fetch=fetch_page, fetch_text=page_text, closed_book: bool = True) -> tuple[list[dict], list[str]]:
+                 fetch=fetch_page, closed_book: bool = True) -> tuple[list[dict], list[str]]:
     if not site_allowed(seed["start_url"], excluded):
         return [], [f"{seed['site']}: excluded (dev/test/train domain or banned family)"]
     try:
-        _, text, links = fetch(seed["start_url"])
+        final, text, links = fetch(seed["start_url"])
     except Exception as exc:
         return [], [f"{seed['site']}: start page failed ({type(exc).__name__})"]
     host = urlparse(seed["start_url"]).hostname or ""
+    if not _same_site(final, host):
+        return [], [f"{seed['site']}: start page redirects off the site ({final})"]
+    hop1 = {_norm(u) for _, u in links if _same_site(u, host)}
+    pages: dict[str, tuple] = {}
+
+    def cached(url):  # one fetch per URL; pages linked from the start page widen `reachable`
+        if url not in pages:
+            pages[url] = fetch(url)
+        return pages[url]
     links = list(dict.fromkeys(f"{t} -> {u}" for t, u in links if t and _same_site(u, host)))[:150]
     reply = teacher(PROPOSE_PROMPT.format(start_url=seed["start_url"], site=seed["site"], k=k,
                                           text=text[:8000], links="\n".join(links)))
@@ -215,8 +233,12 @@ def propose_site(seed: dict, teacher: Teacher, *, k: int = 5, excluded: set[str]
     if not isinstance(props, list):
         return [], [f"{seed['site']}: reply is not a JSON list"]
     tasks, notes = [], []
-    for prop in props[:k]:
-        task, why = build_task(seed, prop, fetch_text=fetch_text, teacher=teacher if closed_book else None)
+    # answer proposals first: the pages they fetch can make navigation targets reachable
+    props = sorted(props[:k], key=lambda p: isinstance(p, dict) and p.get("kind") == "navigation")
+    for prop in props:
+        reachable = hop1 | {_norm(u) for url, page in pages.items() if _norm(url) in hop1 for _, u in page[2]}
+        task, why = build_task(seed, prop, fetch=cached, reachable=reachable,
+                               teacher=teacher if closed_book else None)
         if task:
             tasks.append(task)
         else:
@@ -268,6 +290,22 @@ def judge_record(task: dict, record: dict, teacher: Teacher) -> dict:
     return {"task_id": record["task_id"], "run": record.get("run"), "site": record["site"],
             "kind": record["kind"], "checker": record["success"], "judge": verdict, "evidence": evidence,
             "agree": None if verdict is None else verdict == record["success"]}
+
+
+def judgeable(records: list[dict], tasks: dict) -> tuple[list[dict], dict]:
+    """Records the judge can score; skips (with a warning) unknown task ids and records without messages."""
+    keep, missing, no_msgs = [], 0, 0
+    for r in records:
+        if r.get("task_id") not in tasks:
+            missing += 1
+        elif not r.get("messages"):
+            no_msgs += 1
+        else:
+            keep.append(r)
+    if missing or no_msgs:
+        print(f"judge: skipped {missing} records with a task id not in the manifest, "
+              f"{no_msgs} without recorded messages (run with --record-messages)", file=sys.stderr)
+    return keep, {"missing_task": missing, "no_messages": no_msgs}
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -336,10 +374,11 @@ def main(argv=None) -> None:
         teacher, _ = _teacher(args.teacher_url, 1024)
         tasks = {t["id"]: t for t in load_manifest(args.manifest)["tasks"]}
         records = [json.loads(line) for f in args.records for line in Path(f).read_text().splitlines() if line]
+        records, skipped = judgeable(records, tasks)
         with ThreadPoolExecutor(16) as pool:
             rows = list(pool.map(lambda r: judge_record(tasks[r["task_id"]], r, teacher), records))
         Path(args.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
-        print(json.dumps(summarize(rows)))
+        print(json.dumps({**summarize(rows), **skipped}))
 
 
 if __name__ == "__main__":
