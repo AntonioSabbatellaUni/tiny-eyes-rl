@@ -30,7 +30,7 @@ def main(argv=None):
     name = next(iter(specs))
     cfg = EpisodeConfig(url=args.url, goal=args.goal, run_id=args.run_id, model=name,
                         max_steps=args.max_steps, max_new_tokens=args.max_new_tokens,
-                        seed=args.seed)
+                        seed=args.seed, stop_on_noop_repeat=True)
     models = ModelRegistry(specs, device=args.device)
 
     def emit(kind, **data):
