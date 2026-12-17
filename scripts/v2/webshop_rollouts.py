@@ -132,6 +132,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
                 "thinking_tokens": thought_tokens, "forced_close": forced_close,
                 "generated_tokens": gen_tokens, "prompt_tokens": prompt_tokens,
                 "obs_chars": len(tree), "obs_tokens_est": len(tree) // 4}
+        if getattr(sampler, "last_teacher_topk", None):  # TINY_EYES_TEACHER_TOPK: offline KD targets
+            item["teacher_topk"] = sampler.last_teacher_topk
         call = parse_observation_call(action) if TOOLS_MODE and action else None
         if call is not None:  # read_element / find_text: no page change, result alone (as training)
             item["kind"] = "observation_tool"

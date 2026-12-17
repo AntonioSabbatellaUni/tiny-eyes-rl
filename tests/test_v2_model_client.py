@@ -191,3 +191,28 @@ def test_demo_openai_generator_budget_forces_thinking_on_vllm(monkeypatch):
     assert generator.last_forced_close and generator.last_thinking_tokens == 64
     assert {s[:2] for s in seen} == {("https://x.modal.run/base", TOKEN)}
     assert [s[2] for s in seen if s[2]] == ["Base", "Base"]
+
+
+def test_teacher_topk_is_requested_and_parsed_only_when_set(monkeypatch):
+    calls = []
+    lp = {"content": [{"token": "token_id:7", "logprob": -0.1,
+                       "top_logprobs": [{"token": "token_id:7", "logprob": -0.1},
+                                        {"token": "token_id:9", "logprob": -2.345678}]}]}
+
+    def fake(self, method, path, body=None, timeout=None):
+        if path == "/v1/models":
+            return {"data": [{"id": "m", "owned_by": "vllm"}]}
+        calls.append(body)
+        return {"choices": [{"message": {"content": "x</think>"}, "finish_reason": "stop", "logprobs": lp}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
+
+    monkeypatch.setattr(ModelClient, "_request", fake)
+    msgs = [{"role": "user", "content": "go"}]
+    monkeypatch.delenv("TINY_EYES_TEACHER_TOPK", raising=False)
+    c = ModelClient("http://box", model="m").chat(msgs, enable_thinking=True).choices[0]
+    assert c.teacher_topk is None and not any("logprobs" in b for b in calls)
+    calls.clear()
+    monkeypatch.setenv("TINY_EYES_TEACHER_TOPK", "2")
+    c = ModelClient("http://box", model="m").chat(msgs, enable_thinking=True).choices[0]
+    assert all(b["logprobs"] and b["top_logprobs"] == 2 and b["return_tokens_as_token_ids"] for b in calls)
+    assert c.teacher_topk == [[[7, [[7, -0.1], [9, -2.3457]]]]] * 2  # thought, then action

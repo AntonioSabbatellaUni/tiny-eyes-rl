@@ -197,3 +197,17 @@ def test_real_live_train_manifest_allowlist():
     row = {"task": "live/tr01", "split": "train", "reward": 1.0}
     assert sft.keep(row, set(), set(), 1.0, live)
     assert not sft.keep({**row, "task": "live/d01"}, set(), set(), 1.0, live)
+
+
+def test_teacher_topk_is_carried_per_assistant_turn_only_when_recorded():
+    shop_goal = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())["train"][0]["task_id"]
+    msgs = [{"role": "system", "content": "sys"}, {"role": "user", "content": "Goal"},
+            {"role": "assistant", "content": CALL.format(bid=3)}]
+    rec = {"env": "webshop-small", "task_id": shop_goal, "reward": 1.0, "messages": msgs, "tools": [TOOL],
+           "decisions": [{"reply": CALL.format(bid=3)}]}
+    assert "teacher_topk" not in sft.normalize(rec, "x")
+    topk = [[[7, [[7, -0.1]]]], [[8, [[8, -0.2]]]]]
+    rec["decisions"][0]["teacher_topk"] = topk
+    assert sft.normalize(rec, "x")["teacher_topk"] == [topk]
+    del rec["decisions"]
+    assert "teacher_topk" not in sft.normalize({**rec, "actions": 1}, "x")  # daytoday: an action count

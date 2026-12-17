@@ -30,6 +30,18 @@ TOKEN_ENV = "TINY_EYES_MODEL_TOKEN"
 # tools mode gets at least 128 even when configs/v2/pilot.env sets 48.
 ACTION_TOKENS = max(int(os.environ.get("PILOT_ACTION_TOKENS", "48")), 128 if TOOLS_MODE else 0)
 THINKING_ENV = "PILOT_ENABLE_THINKING"
+# Offline KD: >0 asks vLLM for the top-K logprobs of every generated token (scripts/v2/sft_train.py --kd-alpha)
+TEACHER_TOPK_ENV = "TINY_EYES_TEACHER_TOPK"
+
+
+def _tid(token: str) -> int:
+    return int(token.split(":", 1)[1])
+
+
+def _topk_segment(choice: dict) -> list:
+    """vLLM choice logprobs (token ids as "token_id:N") -> [[id, [[id, logprob], ...]], ...] per token."""
+    return [[_tid(e["token"]), [[_tid(t["token"]), round(t["logprob"], 4)] for t in e["top_logprobs"]]]
+            for e in (choice.get("logprobs") or {}).get("content") or []]
 
 
 def _thinking_default() -> bool:
@@ -43,6 +55,7 @@ class Choice:
     generated_tokens: int
     thinking_tokens: int = 0
     forced_close: bool = False
+    teacher_topk: list | None = None  # TINY_EYES_TEACHER_TOPK set: one _topk_segment per request
 
 
 @dataclass
@@ -169,6 +182,8 @@ class ModelClient:
             body["seed"] = int(seed)
         if stop:
             body["stop"] = list(stop)
+        if topk := int(os.environ.get(TEACHER_TOPK_ENV, "0")):
+            body.update(logprobs=True, top_logprobs=topk, return_tokens_as_token_ids=True)
         if thinking and self._is_vllm():
             return self._chat_vllm_thinking(body)
         if TOOLS_MODE:  # only the vLLM thinking path sends the tool schemas
@@ -181,7 +196,8 @@ class ModelClient:
                           generated_tokens=int(c["generated_tokens"]) if "generated_tokens" in c
                           else completion_fallback,
                           thinking_tokens=int(c.get("thinking_tokens", 0)),
-                          forced_close=bool(c.get("forced_close", False)))
+                          forced_close=bool(c.get("forced_close", False)),
+                          teacher_topk=[_topk_segment(c)] if topk else None)
                    for c in sorted(data["choices"], key=lambda c: c["index"])]
         return ChatResult(choices=choices, prompt_tokens=int(data["usage"]["prompt_tokens"]))
 
@@ -222,7 +238,9 @@ class ModelClient:
         return ChatResult(choices=[Choice(
             text=prefix + (a["message"]["content"] or "").strip(), finish_reason=a["finish_reason"],
             generated_tokens=think_tokens + int(act["usage"]["completion_tokens"]),
-            thinking_tokens=think_tokens - int(natural), forced_close=not natural)],
+            thinking_tokens=think_tokens - int(natural), forced_close=not natural,
+            teacher_topk=[_topk_segment(think["choices"][0]), _topk_segment(a)]
+            if body.get("logprobs") else None)],
             prompt_tokens=int(think["usage"]["prompt_tokens"]))
 
 
@@ -245,6 +263,7 @@ class RemoteSampler:
         choice = result.choices[0]
         self.last_thinking_tokens = choice.thinking_tokens
         self.last_forced_close = choice.forced_close
+        self.last_teacher_topk = choice.teacher_topk
         return choice.text.strip(), choice.generated_tokens, result.prompt_tokens
 
 
@@ -270,6 +289,7 @@ class RemoteGenerator:
         choice = result.choices[0]
         self.last_thinking_tokens = choice.thinking_tokens
         self.last_forced_close = choice.forced_close
+        self.last_teacher_topk = choice.teacher_topk
         return choice.text
 
 
