@@ -318,3 +318,10 @@ def test_capture_forwards_temperature_for_the_resample_harness():
     capture = AnswerCapture(inner)
     capture.temperature = 0.8
     assert inner.temperature == capture.temperature == 0.8
+
+
+def test_capture_records_the_last_prompt_and_the_original_answer_reply():
+    capture = AnswerCapture(FakeInner(["send_msg_to_user('Canberra')<|im_end|>"]))
+    prompt = [{"role": "user", "content": "Goal"}]
+    assert capture.generate(prompt, max_new_tokens=8, seed=0) == "done()"
+    assert capture.messages == [*prompt, {"role": "assistant", "content": "send_msg_to_user('Canberra')"}]

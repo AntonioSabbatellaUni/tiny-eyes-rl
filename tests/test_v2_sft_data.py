@@ -135,3 +135,65 @@ def test_contrast_sft_skips_open_rows_when_first_page_is_not_the_bought_item(tmp
     assert [e["kind"] for e in evals] == ["open_product", "open_search", "buy_product"]
     for r in train:
         assert r["mask_assistant"] == list(range(sum(m["role"] == "assistant" for m in r["messages"]) - 1))
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+ANSWER = "<think>\nfound\n</think>\n\n<tool_call>\n<function=answer>\n<parameter=text>\nCanberra\n</parameter>\n</function>\n</tool_call>"
+DONE = "<think>\nthere\n</think>\n\n<tool_call>\n<function=done>\n</function>\n</tool_call>"
+
+
+def _live_episode(tid: str, last: str, *, split: str = "train", reward: float = 1.0) -> dict:
+    """A two-decision live episode through AnswerCapture + chat_record, as daytoday_bench --record-messages."""
+    import base64
+    from tiny_eyes.v2_daytoday import AnswerCapture, chat_record
+
+    class Inner:
+        tools = None
+
+        def __init__(self):
+            self.replies = [CALL.format(bid=20), last]
+
+        def generate(self, messages, *, max_new_tokens, seed):
+            return self.replies.pop(0)
+
+    capture = AnswerCapture(Inner(), enable_thinking=True, answer_task=last == ANSWER)
+    capture.tools = [TOOL]
+    history = [{"role": "user", "content": [{"type": "image", "png": base64.b64decode(PNG)},
+                                            {"type": "text", "text": "Goal: g\n[20] link"}]}]
+    for _ in range(2):  # as run_episode in tools mode: system + history, raw reply appended
+        returned = capture.generate([{"role": "system", "content": "sys"}, *history], max_new_tokens=8, seed=0)
+        history += [{"role": "assistant", "content": returned},
+                    {"role": "tool", "content": "Action executed.\n\nGoal: g\n[20] link"}]
+    assert (returned == DONE) == (last == DONE)  # an answer reaches the loop as done()
+    return {"task_id": tid, "task": f"live/{tid}", "split": split, "reward": reward, "error": None,
+            "messages": chat_record(capture.messages), "tools": capture.tools}
+
+
+def test_live_records_round_trip_and_only_train_manifest_ids(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"tasks": [{"id": "tr01", "split": "train"}, {"id": "tr02", "split": "train"},
+                                          {"id": "d01", "split": "train"}]}))
+    path = tmp_path / "live.jsonl"
+    recs = [_live_episode("tr01", DONE), _live_episode("tr02", ANSWER),
+            _live_episode("tr01", ANSWER, reward=0.0),  # failure
+            _live_episode("d01", DONE, split="dev"), _live_episode("d01", DONE),  # bench ids, even with reward 1
+            _live_episode("t01", DONE, split="test"), _live_episode("tr09", DONE)]  # not in the allowlist
+    path.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    rows = sft.build([str(path)], live_manifest=live)
+    assert [r["task"] for r in rows] == ["live/tr01", "live/tr02"]
+    for row in rows:
+        assert row["mask_assistant"] == [] and row["split"] == "train" and row["reward"] == 1.0
+        assert [m["role"] for m in row["messages"]] == ["system", "user", "assistant", "tool", "assistant"]
+        assert row["messages"][1]["content"][0] == {"type": "image", "png_b64": PNG}
+    assert rows[0]["messages"][-1]["content"] == DONE and rows[0]["tools"] == [TOOL]
+    assert rows[1]["messages"][-1]["content"] == ANSWER  # the model's own answer call, not done()
+    assert [t["function"]["name"] for t in rows[1]["tools"]] == ["click", "answer"]
+    assert sft.build([str(path)], live_manifest=tmp_path / "absent.json") == []
+
+
+def test_real_live_train_manifest_allowlist():
+    live = sft.live_train()  # manifests/v2_live_train_tasks.json
+    assert "live/tr01" in live and "live/d01" not in live
+    row = {"task": "live/tr01", "split": "train", "reward": 1.0}
+    assert sft.keep(row, set(), set(), 1.0, live)
+    assert not sft.keep({**row, "task": "live/d01"}, set(), set(), 1.0, live)

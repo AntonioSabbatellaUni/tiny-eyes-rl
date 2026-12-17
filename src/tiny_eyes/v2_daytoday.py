@@ -9,6 +9,7 @@ Pure logic (no browser, no model, no network) so the unit tests run in the tiny-
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import unicodedata
@@ -16,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from tiny_eyes.v2_demo.generate import split_thinking
+from tiny_eyes.v2_policy import CHAT_STOP_TOKENS
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "manifests" / "v2_daytoday_tasks.json"
@@ -162,6 +164,7 @@ class AnswerCapture:
         self.user_tokens: list[int] = []
         self.thinking_tokens: list[int] = []
         self.forced_close_decisions = 0
+        self.messages: list[dict] = []  # the last prompt + the original last reply (an answer call stays)
 
     @property
     def temperature(self):  # resample harness mode reads and sets the inner sampling temperature
@@ -195,6 +198,10 @@ class AnswerCapture:
             self.user_tokens.append(self.inner.last_user_tokens)
         _, reply = split_thinking(raw, self.enable_thinking)
         self.replies.append(reply[:400])
+        full = raw
+        for token in CHAT_STOP_TOKENS:  # as the episode's history
+            full = full.split(token, 1)[0]
+        self.messages = [*messages, {"role": "assistant", "content": full.strip()}]
         if self.native:
             match = _NATIVE_ANSWER.fullmatch(reply) if self.answer_task else None
             if match and match[1].strip():
@@ -206,6 +213,13 @@ class AnswerCapture:
             self.answer = answer
             return "done()"
         return raw
+
+
+def chat_record(messages: list[dict]) -> list[dict]:
+    """Episode messages -> JSON-safe messages: image parts carry png_b64, as in WebShop/MiniWoB records."""
+    return [{**m, "content": m["content"] if isinstance(m["content"], str) else [
+        {"type": "image", "png_b64": base64.b64encode(p["png"]).decode()} if p["type"] == "image" else p
+        for p in m["content"]]} for m in messages]
 
 
 def judge(task: dict[str, Any], *, answer: str | None, final_url: str | None,

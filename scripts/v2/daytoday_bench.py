@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
-from tiny_eyes.v2_daytoday import (AnswerCapture, goal_text, is_blocked, judge,  # noqa: E402
+from tiny_eyes.v2_daytoday import (AnswerCapture, chat_record, goal_text, is_blocked, judge,  # noqa: E402
                                    load_manifest, tasks_for, validate_manifest)
 from tiny_eyes.v2_demo.episode import EpisodeConfig, run_free_url  # noqa: E402
 from tiny_eyes.v2_demo.generate import HFGenerator  # noqa: E402
@@ -163,7 +163,7 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
         verdict.update(tag="site-blocked", success=False)
     elif "context window" in str(summary.get("outcome")):
         verdict.update(tag="context-overflow", success=False)
-    return {"task_id": task["id"], "split": task["split"], "site": task["site"],
+    record = {"task_id": task["id"], "split": task["split"], "site": task["site"],
             "kind": task["kind"], "answer_type": task["answer_type"],
             "start_url": task["start_url"], "run": args.run_name, "model": args.model_name,
             "model_dir": args.model_dir, "served_model": args.served_model, "prompt_version": PROMPT_VERSION,
@@ -188,6 +188,10 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
             "prompt_tokens_mean": mean(capture.prompt_tokens),
             "obs_tokens_mean": mean(capture.user_tokens),
             "actions": seen["actions"], "replies": capture.replies, "error": error}
+    if args.record_messages:  # full chat (trees, screenshots, thoughts) for scripts/v2/build_sft_data.py
+        record.update(task=f"live/{task['id']}", reward=float(verdict["success"]),
+                      messages=chat_record(capture.messages), tools=capture.tools)
+    return record
 
 
 def preflight_sites(manifest: dict, args, chromium: str | None) -> None:
@@ -281,7 +285,7 @@ def write_report(jsonl: Path, md: Path, run_name: str) -> None:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default=str(ROOT / "manifests" / "v2_daytoday_tasks.json"))
-    ap.add_argument("--split", choices=["dev", "test", "all"], default="all")
+    ap.add_argument("--split", choices=["dev", "test", "train", "all"], default="all")
     ap.add_argument("--only", default="", help="comma-separated task ids (debugging)")
     ap.add_argument("--run-name", default="baseline")
     ap.add_argument("--seed", type=int, default=0, help="session identifier for paired greedy runs")
@@ -304,6 +308,8 @@ def main(argv=None) -> None:
     ap.add_argument("--chromium-path", default=None)
     ap.add_argument("--preflight-sites", action="store_true")
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--record-messages", action="store_true",
+                    help="store each episode's full chat + tools schema (SFT input; large: trees and screenshots)")
     args = ap.parse_args(argv)
     args.enable_thinking = args.thinking == "true"
     if args.max_new_tokens is None:
