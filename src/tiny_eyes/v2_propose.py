@@ -139,15 +139,21 @@ def fetch_page(url: str, timeout: float = 10) -> tuple[str, str, list[tuple[str,
 # --- proposals ---------------------------------------------------------------------------------
 
 def parse_json(reply: str) -> Any:
-    """First JSON list/object in a reply (thinking block and code fences ignored); None if none."""
+    """Last top-level JSON list/object in a reply (thinking block and code fences ignored); None if none.
+    Last, not first: a teacher that thinks in plain text (Qwen3.6 with thinking off) drafts JSON before
+    its final answer."""
     reply = reply.split("</think>")[-1]
-    for i, ch in enumerate(reply):
-        if ch in "[{":
+    found, i = None, 0
+    while i < len(reply):
+        if reply[i] in "[{":
             try:
-                return json.JSONDecoder().raw_decode(reply[i:])[0]
-            except json.JSONDecodeError:
+                found, end = json.JSONDecoder().raw_decode(reply[i:])
+                i += end
                 continue
-    return None
+            except json.JSONDecodeError:
+                pass
+        i += 1
+    return found
 
 
 def _web_url(url: Any) -> bool:
