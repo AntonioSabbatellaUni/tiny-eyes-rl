@@ -354,6 +354,9 @@ def loose_match(task: dict, answer: str | None) -> bool:
     a, e = normalize(answer), normalize(expected)
     if len(e) < 5 or len(a) > 3 * len(e) or re.fullmatch(r"[\d.,\s%$-]+", e):
         return False
+    negations = {"not", "no", "none", "never", "isn't", "aren't", "doesn't", "don't"}
+    if negations & set(a.split()) - set(e.split()):  # "not available" for "available"
+        return False
     return re.search(r"(?<!\w)" + re.escape(e) + r"(?!\w)", a) is not None
 
 
@@ -480,8 +483,9 @@ def main(argv=None) -> None:
                     return judge_record(tasks[r["task_id"]], r, teacher)
                 except Exception as exc:
                     return {"task_id": r["task_id"], "run": r.get("run"), "site": r["site"], "kind": r["kind"],
-                            "checker": r["success"], "judge": None, "evidence": f"error: {type(exc).__name__}",
-                            "agree": None}
+                            "checker": bool(r["success"]) or loose_match(tasks[r["task_id"]], r.get("answer")),
+                            "strict_checker": r["success"], "judge": None,
+                            "evidence": f"error: {type(exc).__name__}", "agree": None}
             rows = list(pool.map(one, records))
         Path(args.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
         print(json.dumps({**summarize(rows), **skipped}))

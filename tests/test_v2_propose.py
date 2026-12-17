@@ -243,3 +243,5 @@ def test_loose_match_rejects_near_misses():
     assert not loose_match(t("Paris"), "Not Paris, it is Lyon in the south of France")
     assert not loose_match(t("New"), "New York")
     assert not loose_match(t("Lyon"), "Lyonnais")
+    assert not loose_match(t("available"), "not available")
+    assert not loose_match(t("cat food"), "concatenate food")
