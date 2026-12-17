@@ -8,10 +8,12 @@ Inputs, any mix of (TINY_EYES_ACTION_FORMAT=tools only):
 - scripts/v2/miniwob_screen.py records: "messages" + "tools", "task", "seed", "result.reward"; image parts
   carry their pixels as {"type": "image", "png_b64": ...} (the screenshots the policy got);
 - scripts/v2/webshop_rollouts.py records: "messages" + "tools", "task_id", "reward".
+- scripts/v2/daytoday_bench.py --record-messages records: "messages" + "tools", "task" (live/<id>), "split", "reward".
 
 Kept: MiniWoB reward >= 1 on a train-side family with a train seed (< 100000: val/test/dev seeds
 start at 100000/200000/300000), WebShop reward >= --min-webshop on a manifest train goal; never a
-validation/test family of either MiniWoB manifest, never an episode with an image whose pixels are
+validation/test family of either MiniWoB manifest, live (live/<id>) reward >= 1 only for an id of
+the live train manifest (--live-manifest) with split "train", never a dev/test bench id (dNN/tNN), never an episode with an image whose pixels are
 missing (GRPO trajectories, older screen records) or a reply that is not one <think>...</think>
 followed by exactly one <tool_call>. Duplicates
 (same assistant turns) are dropped; at most --per-family episodes per task, in input order.
@@ -40,6 +42,8 @@ TURN = re.compile(r"<\|im_start\|>(\w+)\n(.*?)<\|im_end\|>", re.S)
 TOOL_RESPONSE = re.compile(r"<tool_response>\n?(.*?)\n?</tool_response>", re.S)
 REPLY = re.compile(r"<think>((?!</think>).)*</think>\s*<tool_call>((?!<tool_call>).)*</tool_call>\s*", re.S)
 TOOLS_BLOCK = re.compile(r"<tools>\n(.*?)\n</tools>.*?</IMPORTANT>\n\n", re.S)
+LIVE_MANIFEST = ROOT / "manifests" / "v2_live_train_tasks.json"
+BENCH_ID = re.compile(r"live/[dt]\d+")  # the day-to-day dev/test ids: never training data
 
 
 def held_out() -> tuple[set[str], set[str]]:
@@ -53,6 +57,14 @@ def held_out() -> tuple[set[str], set[str]]:
         bad |= {e["task_id"] for k in ("validation", "test") for e in m.get(k, [])}
     shop = json.loads((ROOT / "manifests/v2_webshop_tasks.json").read_text())
     return train - bad, {f"webshop/goal{e['task_id']}" for e in shop["train"]}
+
+
+def live_train(path: str | Path = LIVE_MANIFEST) -> set[str]:
+    """Live train tasks as live/<id>; empty when the manifest is absent (then no live row is kept)."""
+    if not Path(path).exists():
+        return set()
+    tasks = json.loads(Path(path).read_text())["tasks"]
+    return {f"live/{t['id']}" for t in tasks if t.get("split") == "train"}
 
 
 def parse_chatml(text: str) -> tuple[list[dict], list[dict]]:
@@ -90,6 +102,8 @@ def normalize(rec: dict, source: str) -> dict | None:
         tools = rec.get("tools") or []
         if "task_id" in rec and "task" not in rec:  # webshop_rollouts.py
             task, reward = f"webshop/goal{rec['task_id']}", rec.get("reward")
+        elif str(rec.get("task")).startswith("live/"):  # daytoday_bench.py --record-messages
+            task, reward = rec["task"], rec.get("reward")
         else:  # miniwob_screen.py
             task, reward = rec.get("task"), (rec.get("result") or {}).get("reward")
     else:
@@ -119,8 +133,12 @@ def normalize(rec: dict, source: str) -> dict | None:
             "source": source, "seed": rec.get("seed"), "split": rec.get("split")}
 
 
-def keep(row: dict, train: set[str], shop_train: set[str], min_webshop: float) -> bool:
+def keep(row: dict, train: set[str], shop_train: set[str], min_webshop: float,
+         live: set[str] = frozenset()) -> bool:
     task = row["task"]
+    if task.startswith("live/"):
+        return (task in live and not BENCH_ID.fullmatch(task) and row["split"] == "train"
+                and row["reward"] >= 1)
     if task.startswith("webshop/"):  # a recorded split must agree: --indices can pair a train id with another split
         return task in shop_train and row["split"] in (None, "train") and row["reward"] >= min_webshop
     seed = row["seed"]
@@ -129,8 +147,9 @@ def keep(row: dict, train: set[str], shop_train: set[str], min_webshop: float) -
 
 
 def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
-          best_of: bool = False) -> list[dict]:
+          best_of: bool = False, live_manifest: str | Path = LIVE_MANIFEST) -> list[dict]:
     train, shop_train = held_out()
+    live = live_train(live_manifest)
     out, seen, per = [], set(), Counter()
     winners = {}
     cohorts = set()
@@ -140,7 +159,7 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
                 continue
             rec = json.loads(line)
             row = normalize(rec, str(path))
-            if row is None or not keep(row, train, shop_train, min_webshop):
+            if row is None or not keep(row, train, shop_train, min_webshop, live):
                 continue
             if best_of:
                 # Only fresh screen/rollout records carry per-decision evidence.
@@ -320,6 +339,7 @@ def main() -> None:
                     help="Three raw inputs in order: recovery probes, teacher screen, perfect shop rollouts")
     ap.add_argument("--best-of", action="store_true", help="Shortest clean success per task and seed")
     ap.add_argument("--per-family", type=int, default=10)
+    ap.add_argument("--live-manifest", default=str(LIVE_MANIFEST), help="live train task allowlist")
     ap.add_argument("--min-webshop", type=float, default=1.0, help="WebShop reward to keep (default: perfect)")
     ap.add_argument("--done-sft", action="store_true",
                     help="OUT is a dir; inputs: raw perfect shop rollouts, then an existing mix.jsonl")
@@ -338,7 +358,8 @@ def main() -> None:
             ap.error("--astra-mix requires exactly three raw sources and default reward filter")
         rows = balanced_batch(*(build([path], 12, best_of=True) for path in args.inputs))
     else:
-        rows = build(args.inputs, args.per_family, args.min_webshop, best_of=args.best_of)
+        rows = build(args.inputs, args.per_family, args.min_webshop, best_of=args.best_of,
+                     live_manifest=args.live_manifest)
     if not rows:
         raise SystemExit("No usable episodes. No output written.")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
