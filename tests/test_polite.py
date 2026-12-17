@@ -67,9 +67,11 @@ def test_robots_fetch_errors(monkeypatch):
                 raise TimeoutError
             raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
         return urlopen
-    for code, deny in [(404, False), (410, False), (401, True), (403, True), (429, True), (503, True), (None, True)]:
+    for code, deny in [(404, False), (410, False), (401, True), (403, True), (503, True), (None, True)]:
         monkeypatch.setattr(polite.urllib.request, "urlopen", fake(code))
         assert (polite._fetch_robots("a.org") == polite.DENY_ALL) is deny, code
+    monkeypatch.setattr(polite.urllib.request, "urlopen", fake(429))
+    assert polite._fetch_robots("a.org") == polite.SLOW_DOWN
 
 
 def test_ai_bot_disallow_star():

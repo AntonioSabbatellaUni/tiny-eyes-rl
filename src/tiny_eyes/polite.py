@@ -14,6 +14,7 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 AI_BOTS = ("gptbot", "claudebot", "anthropic-ai")
 MIN_INTERVAL = 5.0
 DENY_ALL = "User-agent: *\nDisallow: /"
+SLOW_DOWN = "User-agent: *\nCrawl-delay: 30"  # 429 on robots.txt: rate limit, not a ban
 LOCAL = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 
@@ -23,7 +24,9 @@ def _fetch_robots(host: str) -> str:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return resp.read(500_000).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:  # other 4xx (404, 410, ...) = no robots.txt = allow
-        return DENY_ALL if e.code in (401, 403, 429) or e.code >= 500 else ""
+        if e.code == 429:
+            return SLOW_DOWN
+        return DENY_ALL if e.code in (401, 403) or e.code >= 500 else ""
     except Exception:  # timeout, TLS, DNS: fail closed
         return DENY_ALL
 
