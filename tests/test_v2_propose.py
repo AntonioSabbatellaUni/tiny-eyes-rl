@@ -209,3 +209,10 @@ def test_train_manifest_rejects_localhost_userinfo_trick():
     bad = {"split": "train", "tasks": [dict(task, start_url="http://localhost:7770@evil.example/")]}
     assert not [e for e in validate_manifest(ok) if "start_url" in e]
     assert [e for e in validate_manifest(bad) if "start_url" in e]
+
+
+def test_parse_json_takes_the_final_answer_after_plain_text_thinking():
+    from tiny_eyes.v2_propose import parse_json
+    reply = 'Here is a thinking process:\n- draft {"kind": "answer"} looks ok\n[1, 2]\nFinal:\n```json\n[{"kind": "navigation"}]\n```'
+    assert parse_json(reply) == [{"kind": "navigation"}]
+    assert parse_json('x {"a": [1, 2]} y') == {"a": [1, 2]}

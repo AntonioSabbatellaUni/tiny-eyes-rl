@@ -139,15 +139,21 @@ def fetch_page(url: str, timeout: float = 10) -> tuple[str, str, list[tuple[str,
 # --- proposals ---------------------------------------------------------------------------------
 
 def parse_json(reply: str) -> Any:
-    """First JSON list/object in a reply (thinking block and code fences ignored); None if none."""
+    """Last top-level JSON list/object in a reply (thinking block and code fences ignored); None if none.
+    Last, not first: a teacher that thinks in plain text (Qwen3.6 with thinking off) drafts JSON before
+    its final answer."""
     reply = reply.split("</think>")[-1]
-    for i, ch in enumerate(reply):
-        if ch in "[{":
+    found, i = None, 0
+    while i < len(reply):
+        if reply[i] in "[{":
             try:
-                return json.JSONDecoder().raw_decode(reply[i:])[0]
-            except json.JSONDecodeError:
+                found, end = json.JSONDecoder().raw_decode(reply[i:])
+                i += end
                 continue
-    return None
+            except json.JSONDecodeError:
+                pass
+        i += 1
+    return found
 
 
 def _web_url(url: Any) -> bool:
@@ -361,11 +367,17 @@ def summarize(rows: list[dict]) -> dict:
 
 # --- CLI ---------------------------------------------------------------------------------------
 
+TEACHER_MAX_LEN = 16384
+
+
 def _teacher(url: str, max_tokens: int) -> tuple[Teacher, str]:
     from tiny_eyes.v2_model_client import ModelClient, api_key_from_env
 
     client = ModelClient(url, api_key=api_key_from_env())
-    return (lambda prompt: client.chat([{"role": "user", "content": prompt}], max_tokens=max_tokens,
+    # prompt + reply must fit the teacher's context (runbook deploy: PILOT_VLLM_MAX_LEN=16384);
+    # chars/3 over-estimates tokens, so long link-heavy pages get a smaller reply budget, never a 400
+    return (lambda prompt: client.chat([{"role": "user", "content": prompt}],
+                                       max_tokens=max(1024, min(max_tokens, TEACHER_MAX_LEN - len(prompt) // 3 - 256)),
                                        temperature=0.0, top_p=1.0, enable_thinking=False).choices[0].text,
             client.served_model())
 
@@ -390,7 +402,7 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
 
     if args.cmd == "propose":
-        teacher, name = _teacher(args.teacher_url, 4096)
+        teacher, name = _teacher(args.teacher_url, 11000)
         excluded = excluded_domains()
         seeds = json.loads(Path(args.sites).read_text())["sites"]
         with ThreadPoolExecutor(8) as pool:
@@ -419,7 +431,7 @@ def main(argv=None) -> None:
         print(f"dropped start pages {sorted(bad)}; {len(manifest['tasks'])} tasks left; "
               f"problems: {validate_manifest(manifest)}")
     else:
-        teacher, _ = _teacher(args.teacher_url, 1024)
+        teacher, _ = _teacher(args.teacher_url, 6000)
         tasks = {t["id"]: t for t in load_manifest(args.manifest)["tasks"]}
         records = [json.loads(line) for f in args.records for line in Path(f).read_text().splitlines() if line]
         records, skipped = judgeable(records, tasks)
