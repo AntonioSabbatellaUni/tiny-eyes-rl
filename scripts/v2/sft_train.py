@@ -147,7 +147,7 @@ def kd_loss(logits, labels, kd: list, alpha: float, temp: float = 1.0):
     at = torch.tensor([p - 1 for p, _, _ in kd], device=logits.device)  # logits[p-1] predict labels[p]
     ids = torch.tensor([i + [0] * (k - len(i)) for _, i, _ in kd], device=logits.device)
     lps = torch.tensor([[max(x, -1e4) for x in lp] + [-1e4] * (k - len(lp)) for _, _, lp in kd],
-                       device=logits.device)  # -1e4 = padding (and vLLM's -inf/-9999)
+                       device=logits.device)  # -1e4 = padding; vLLM's -9999 (-inf) stays a real id with ~0 teacher mass
     student = logits[at].gather(-1, ids) / temp
     student = student.masked_fill(lps <= -1e4, -1e4).log_softmax(-1)
     teacher = (lps / temp).log_softmax(-1)
@@ -171,6 +171,10 @@ def main() -> None:
                     help="weight of the top-K KL to the row's teacher_topk (0 = plain CE, rows unchanged)")
     ap.add_argument("--kd-temp", type=float, default=1.0)
     args = ap.parse_args()
+    if not 0 <= args.kd_alpha <= 1:
+        ap.error("--kd-alpha must be in [0, 1]")
+    if args.kd_temp <= 0:
+        ap.error("--kd-temp must be > 0")
     if not args.audit_only and not args.out:
         ap.error("--out is required for training")
 

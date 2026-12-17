@@ -129,7 +129,8 @@ def normalize(rec: dict, source: str) -> dict | None:
                        or any(s.get("rejected") for s in steps[:2])):
             return None
         mask = list(range(n))
-    steps = rec.get("decisions") or rec.get("actions") or []
+    steps = rec.get("decisions") or rec.get("actions")
+    steps = steps if isinstance(steps, list) else []  # daytoday stores an action count
     teacher = [s.get("teacher_topk") if isinstance(s, dict) else None for s in steps] \
         if len(steps) == len(replies) else []
     return {"messages": messages, "tools": tools, "task": task, "reward": float(reward),

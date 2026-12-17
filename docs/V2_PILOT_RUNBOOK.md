@@ -500,13 +500,16 @@ scripts/v2/run_sft_box.sh r12-sft /workspace/sft.jsonl Antonyo/tiny-eyes-v2-v2to
 
 **Offline top-K distillation (opt-in).** `TINY_EYES_TEACHER_TOPK=K` makes the vLLM client also request
 `logprobs`/`top_logprobs=K` (token ids via `return_tokens_as_token_ids`); `webshop_rollouts.py` stores them per
-decision (`teacher_topk`, one segment per request: thought, then action) and `daytoday_bench.py` per record
-(`miniwob_screen.py` is not wired yet). `build_sft_data.py` carries them per assistant turn, and
+decision (`teacher_topk`, one segment per request: thought, then action). Live capture in `daytoday_bench.py` /
+`miniwob_screen.py` is not wired yet. `build_sft_data.py` carries them per assistant turn, and
 `--kd-alpha A` trains on `(1-A)*CE + A*T^2*KL(teacher top-K renormalized || student on the same K ids)`.
 A turn whose teacher ids do not occur in order in its re-tokenized labels falls back to CE; the audit prints
 the counts. Teacher can be Qwen/Qwen3.5-35B-A3B-FP8 or Qwen/Qwen3.6-35B-A3B-FP8: both share the 0.8B student's
 248,044-token base vocab and special-token ids (checked 2026-12-17), but their pre-tokenizer differs (accent marks),
-so some turns re-tokenize differently and fall back to CE.
+so some turns re-tokenize differently and fall back to CE. Before any GPU run, run
+`sft_train.py --audit-only --kd-alpha 0.5` on the real teacher data and read the aligned vs ce_fallback counts:
+thought segments may often fall back to CE because the client re-wraps the thought; go only if >= 90% of KD turns are
+aligned (a turn whose thought misaligns loses its action KD too).
 
 ```bash
 TINY_EYES_TEACHER_TOPK=20 python scripts/v2/webshop_rollouts.py --model-url "$TEACHER_URL" --thinking true \

@@ -209,3 +209,5 @@ def test_teacher_topk_is_carried_per_assistant_turn_only_when_recorded():
     topk = [[[7, [[7, -0.1]]]], [[8, [[8, -0.2]]]]]
     rec["decisions"][0]["teacher_topk"] = topk
     assert sft.normalize(rec, "x")["teacher_topk"] == [topk]
+    del rec["decisions"]
+    assert "teacher_topk" not in sft.normalize({**rec, "actions": 1}, "x")  # daytoday: an action count
