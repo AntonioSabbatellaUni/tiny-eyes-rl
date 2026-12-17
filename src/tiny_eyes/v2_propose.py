@@ -367,11 +367,17 @@ def summarize(rows: list[dict]) -> dict:
 
 # --- CLI ---------------------------------------------------------------------------------------
 
+TEACHER_MAX_LEN = 16384
+
+
 def _teacher(url: str, max_tokens: int) -> tuple[Teacher, str]:
     from tiny_eyes.v2_model_client import ModelClient, api_key_from_env
 
     client = ModelClient(url, api_key=api_key_from_env())
-    return (lambda prompt: client.chat([{"role": "user", "content": prompt}], max_tokens=max_tokens,
+    # prompt + reply must fit the teacher's context (runbook deploy: PILOT_VLLM_MAX_LEN=16384);
+    # chars/3 over-estimates tokens, so long link-heavy pages get a smaller reply budget, never a 400
+    return (lambda prompt: client.chat([{"role": "user", "content": prompt}],
+                                       max_tokens=max(1024, min(max_tokens, TEACHER_MAX_LEN - len(prompt) // 3 - 256)),
                                        temperature=0.0, top_p=1.0, enable_thinking=False).choices[0].text,
             client.served_model())
 

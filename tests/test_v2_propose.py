@@ -215,3 +215,4 @@ def test_parse_json_takes_the_final_answer_after_plain_text_thinking():
     from tiny_eyes.v2_propose import parse_json
     reply = 'Here is a thinking process:\n- draft {"kind": "answer"} looks ok\n[1, 2]\nFinal:\n```json\n[{"kind": "navigation"}]\n```'
     assert parse_json(reply) == [{"kind": "navigation"}]
+    assert parse_json('x {"a": [1, 2]} y') == {"a": [1, 2]}
