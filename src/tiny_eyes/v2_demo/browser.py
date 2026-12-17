@@ -47,6 +47,18 @@ def find_chromium() -> str | None:
     return candidates[-1] if candidates else None
 
 
+def _polite_route(route) -> None:
+    """Gate in-episode page loads (documents only) through the same robots/interval rule."""
+    from tiny_eyes.polite import POLITE
+
+    if route.request.resource_type == "document" and route.request.url.startswith("http"):
+        try:
+            POLITE.wait(route.request.url)
+        except PermissionError:
+            return route.abort("blockedbyclient")
+    route.continue_()
+
+
 class BrowserSession:
     """Owns one Playwright browser through BrowserGym. Use from a single thread."""
 
@@ -71,7 +83,11 @@ class BrowserSession:
                               viewport=viewport or {"width": 1280, "height": 807},
                               pw_chromium_kwargs=pw_kwargs,
                               action_mapping=self.actions.to_python_code)
+        from tiny_eyes.polite import POLITE
+
+        POLITE.wait(start_url)  # live sites: robots.txt + per-host interval (no-op on localhost)
         self._obs, _ = self.env.reset(seed=0)
+        self.env.context.route("**/*", _polite_route)
 
     def observe(self) -> Observation:
         from tiny_eyes.v2_obs import compress_observation, flatten_tree
