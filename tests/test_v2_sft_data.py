@@ -104,7 +104,9 @@ def test_repeated_focus_requires_unchanged_page_and_masks_both_clicks():
 
 
 def test_contrast_sft_skips_open_rows_when_first_page_is_not_the_bought_item(tmp_path):
-    url = lambda path: {"role": "tool", "content": f"Current URL: http://shop/{path}"}
+    def url(path):
+        return {"role": "tool", "content": f"Current URL: http://shop/{path}"}
+
     claim = "<think>\nThe goal is reached.\n</think>\n\n" + CALL.format(bid=5)
     msgs = [{"role": "system", "content": "sys"},
             {"role": "user", "content": "Goal: Buy one product that matches this instruction: red shoes\nCurrent URL: http://shop/search"},
@@ -116,8 +118,20 @@ def test_contrast_sft_skips_open_rows_when_first_page_is_not_the_bought_item(tmp
     row = {"messages": msgs, "tools": [TOOL], "task": "webshop/goal3", "reward": 1.0, "source": "s", "split": "train"}
     assert sft.stop_cut(row)[2] == "BBB" and sft.stop_cut(row, bought=False)[2] == "AAA"
     sft.contrast_sft([row], [], set(), tmp_path)
-    rows = [json.loads(l) for l in (tmp_path / "train.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (tmp_path / "train.jsonl").read_text().splitlines()]
     assert [r["cohort"] for r in rows] == ["buy_contrast", "buy_contrast"]  # no open rows on an unverified page
     for r in rows:
         last = r["messages"][-1]["content"]
         assert sft.DONE not in last and "reached" not in last  # contrast rows never stop or claim the goal
+
+    # bought item opened first: open rows appear; a held-out goal gives eval rows only
+    del msgs[3:7]
+    rows_ok = {**row, "messages": msgs}
+    sft.contrast_sft([rows_ok, {**rows_ok, "task": "webshop/goal4"}], [], {"webshop/goal4"}, tmp_path)
+    train = [json.loads(line) for line in (tmp_path / "train.jsonl").read_text().splitlines()]
+    evals = [json.loads(line) for line in (tmp_path / "stop_eval.jsonl").read_text().splitlines()]
+    assert sorted(r["cohort"] for r in train) == ["buy_contrast", "buy_contrast", "open_continue", "open_stop"]
+    assert all(r["task"] == "webshop/goal3" for r in train)
+    assert [e["kind"] for e in evals] == ["open_product", "open_search", "buy_product"]
+    for r in train:
+        assert r["mask_assistant"] == list(range(sum(m["role"] == "assistant" for m in r["messages"]) - 1))
