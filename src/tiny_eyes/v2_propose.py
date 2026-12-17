@@ -328,25 +328,33 @@ def last_observation(record: dict, limit: int = 6000) -> str:
 
 
 def judge_evidence(record: dict, needles: list[str], limit: int = 9000) -> str:
-    """Earlier pages that contain the answer (the judge used to see only the last, compressed page,
-    and rejected answers read one page before), then the last page; capped to `limit` chars."""
+    """Up to 2 earlier pages that contain the answer (a window around the match), then the last page.
+    The judge used to see only the start page; each part is capped so the last page never pushes the
+    answer pages out."""
     obs = _observations(record)
     if not obs:
         return ""
-    keys = [normalize(n) for n in needles if n and len(normalize(n)) >= 2]
-    hits = [o for o in obs[:-1] if keys and any(k in normalize(o) for k in keys)][-2:]
-    parts = [f"[page with the answer]\n{h[-limit // 3:]}" for h in hits] + [f"[last page]\n{obs[-1]}"]
-    return "\n\n".join(parts)[-limit:]
+    keys = [normalize(n) for n in needles if n and len(normalize(n)) >= 3]
+    parts = []
+    for o in obs[1:-1]:  # obs[0] is the task prompt + start page: it can quote the expected string
+        low = normalize(o)
+        pos = min((low.find(k) for k in keys if k in low), default=-1)
+        if pos >= 0:  # normalize() keeps lengths close enough to centre a 2000-char window
+            parts.append("[page with the answer]\n" + o[max(0, pos - 1000):pos + 1000])
+    parts = parts[-2:] + ["[last page]\n" + obs[-1][-(limit - 4000):]]
+    return "\n\n".join(parts)
 
 
 def loose_match(task: dict, answer: str | None) -> bool:
-    """Train-data only (the frozen bench keeps answer_matches): the expected string is contained in
-    the agent's answer or vice versa, e.g. a full address for a street name."""
+    """Train-data only (the frozen bench keeps answer_matches): the answer contains the expected string
+    as whole words and is at most 3x longer (a full address for a street); numbers must match exactly."""
     expected = task.get("check", {}).get("expected")
     if task.get("kind") != "answer" or not expected or not answer:
         return False
     a, e = normalize(answer), normalize(expected)
-    return len(min(a, e, key=len)) >= 3 and (e in a or a in e)
+    if len(e) < 5 or len(a) > 3 * len(e) or re.fullmatch(r"[\d.,\s%$-]+", e):
+        return False
+    return re.search(r"(?<!\w)" + re.escape(e) + r"(?!\w)", a) is not None
 
 
 def judge_prompt(task: dict, record: dict) -> str:

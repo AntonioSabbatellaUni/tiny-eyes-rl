@@ -227,8 +227,19 @@ def test_judge_sees_tool_observations_with_the_answer_and_loose_match():
                            {"role": "assistant", "content": "click"},
                            {"role": "tool", "content": "Visit us at 1 First Street, NE, Washington, DC 20543"},
                            {"role": "assistant", "content": "back"},
-                           {"role": "tool", "content": "Home page again"}]}
+                           {"role": "tool", "content": "x" * 20000 + " Home page again"}]}
     prompts = []
     row = judge_record(task, record, lambda p: prompts.append(p) or '{"evidence": "1 First Street", "completed": true}')
     assert "[page with the answer]" in prompts[0] and "Home page again" in prompts[0]
     assert row["checker"] is True and row["strict_checker"] is False and row["agree"] is True
+
+
+def test_loose_match_rejects_near_misses():
+    from tiny_eyes.v2_propose import loose_match
+    def t(e):
+        return {"kind": "answer", "check": {"type": "normalized", "expected": e}}
+    assert loose_match(t("1 First Street, NE"), "1 First Street, NE, Washington, DC")
+    assert not loose_match(t("100"), "1,100 people")
+    assert not loose_match(t("Paris"), "Not Paris, it is Lyon in the south of France")
+    assert not loose_match(t("New"), "New York")
+    assert not loose_match(t("Lyon"), "Lyonnais")
