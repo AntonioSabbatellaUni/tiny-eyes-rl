@@ -52,7 +52,8 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
     """Return a list of problems; an empty list means the manifest is usable.
 
     A manifest with top-level ``"split": "train"`` (live train tasks) skips the frozen
-    30 = 20 dev + 10 test counts and must hold train tasks only.
+    30 = 20 dev + 10 test counts and the >= 10 sites rule, must hold train tasks only, and may
+    start on self-hosted http://localhost:PORT sites.
     """
     errors: list[str] = []
     tasks = manifest.get("tasks", [])
@@ -70,7 +71,7 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
         errors.append(f"split must be 20 dev + 10 test, found {splits.count('dev')} dev, "
                       f"{splits.count('test')} test")
     sites = {t.get("site") for t in tasks}
-    if len(sites) < 10:
+    if not train and len(sites) < 10:
         errors.append(f"need at least 10 sites, found {len(sites)}")
     for task in tasks:
         tid = task.get("id", "?")
@@ -82,8 +83,8 @@ def validate_manifest(manifest: dict[str, Any]) -> list[str]:
             errors.append(f"{tid}: bad split {task['split']!r}")
         if task["kind"] not in KINDS:
             errors.append(f"{tid}: bad kind {task['kind']!r}")
-        if not task["start_url"].startswith("https://"):
-            errors.append(f"{tid}: start_url must be https")
+        if not task["start_url"].startswith(("https://", "http://localhost:") if train else "https://"):
+            errors.append(f"{tid}: start_url must be https (train: or http://localhost:PORT)")
         check = task["check"]
         if task["kind"] == "answer" and check.get("type") not in ("normalized", "regex"):
             errors.append(f"{tid}: answer check must be normalized or regex")

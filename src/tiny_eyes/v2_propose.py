@@ -104,7 +104,7 @@ class _PageText(HTMLParser):
             self.depth -= 1
         elif tag == "a" and self._href:
             url = urljoin(self.base, self._href).split("#")[0]
-            if url.startswith("https://"):
+            if url.startswith(("https://", "http://localhost:")):
                 self.links.append((" ".join("".join(self._text).split())[:60], url))
             self._href = None
 
@@ -150,11 +150,17 @@ def parse_json(reply: str) -> Any:
     return None
 
 
+def _host(url: str) -> str:
+    """Site key: hostname, or localhost:PORT for self-hosted sites (shopping and reddit differ by port)."""
+    p = urlparse(url)
+    return p.netloc.lower() if p.hostname == "localhost" else (p.hostname or "").lower()
+
+
 def _same_site(url: Any, host: str) -> bool:
-    if not isinstance(url, str) or not url.startswith("https://"):
+    """https on the same host; self-hosted seeds: plain http on the same localhost:PORT."""
+    if not isinstance(url, str) or not url.startswith(("https://", "http://localhost:")):
         return False
-    other = (urlparse(url).hostname or "").lower()
-    return other.removeprefix("www.") == host.removeprefix("www.")
+    return _host(url).removeprefix("www.") == host.removeprefix("www.")
 
 
 def _norm(url: str) -> str:
@@ -168,7 +174,7 @@ def build_task(seed: dict, prop: Any, *, fetch: Callable | None = fetch_page, re
     if not isinstance(prop, dict):
         return None, "not an object"
     kind, goal = prop.get("kind"), prop.get("goal")
-    host = urlparse(seed["start_url"]).hostname or ""
+    host = _host(seed["start_url"])
     if kind not in KINDS or not isinstance(goal, str) or not 10 <= len(goal) <= 300:
         return None, "bad kind or goal"
     if prop.get("requires_browsing") is not True:
@@ -180,7 +186,7 @@ def build_task(seed: dict, prop: Any, *, fetch: Callable | None = fetch_page, re
         if not _same_site(target, host):
             return None, "target_url not on the site"
         target = _norm(target)
-        if target in (seed["start_url"].rstrip("/"), f"https://{host}"):
+        if target in (seed["start_url"].rstrip("/"), _norm(urljoin(seed["start_url"], "/"))):
             return None, "target is the start page"
         if reachable is not None and target not in reachable:
             return None, "target not linked within 2 clicks of the start page"
@@ -226,7 +232,7 @@ def propose_site(seed: dict, teacher: Teacher, *, k: int = 5, excluded: set[str]
         final, text, links = fetch(seed["start_url"])
     except Exception as exc:
         return [], [f"{seed['site']}: start page failed ({type(exc).__name__})"]
-    host = urlparse(seed["start_url"]).hostname or ""
+    host = _host(seed["start_url"])
     if not _same_site(final, host):
         return [], [f"{seed['site']}: start page redirects off the site ({final})"]
     hop1 = {_norm(u) for _, u in links if _same_site(u, host)}
@@ -237,14 +243,25 @@ def propose_site(seed: dict, teacher: Teacher, *, k: int = 5, excluded: set[str]
             pages[url] = fetch(url)
         return pages[url]
     links = list(dict.fromkeys(f"{t} -> {u}" for t, u in links if t and _same_site(u, host)))[:150]
-    reply = teacher(PROPOSE_PROMPT.format(start_url=seed["start_url"], site=seed["site"], k=k,
-                                          text=text[:8000], links="\n".join(links)))
-    props = parse_json(reply)
-    if not isinstance(props, list):
+    k = seed.get("k", k)  # self-hosted seeds ask for more tasks than live ones
+    props: list = []
+    while len(props) < k:  # calls of <= 8 tasks keep each reply well inside max_tokens
+        n = min(8, k - len(props))
+        avoid = "".join(f"\n- {p.get('goal')}" for p in props if isinstance(p, dict))
+        reply = teacher(PROPOSE_PROMPT.format(start_url=seed["start_url"], site=seed["site"], k=n,
+                                              text=text[:8000], links="\n".join(links))
+                        + (f"\n\nDo not repeat these goals:{avoid}" if avoid else ""))
+        batch = parse_json(reply)
+        if not isinstance(batch, list) or not batch:
+            break
+        props += batch[:n]
+        if len(batch) < n:  # the teacher has no more ideas
+            break
+    if not props:
         return [], [f"{seed['site']}: reply is not a JSON list"]
     tasks, notes = [], []
     # answer proposals first: the pages they fetch can make navigation targets reachable
-    props = sorted(props[:k], key=lambda p: isinstance(p, dict) and p.get("kind") == "navigation")
+    props = sorted(props, key=lambda p: isinstance(p, dict) and p.get("kind") == "navigation")
     for prop in props:
         reachable = hop1 | {_norm(u) for url, page in pages.items() if _norm(url) in hop1 for _, u in page[2]}
         task, why = build_task(seed, prop, fetch=cached, reachable=reachable,

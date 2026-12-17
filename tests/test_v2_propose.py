@@ -158,3 +158,21 @@ def test_navigation_pattern_uses_the_landing_page_after_a_same_site_redirect():
     nav = dict(GOOD[0], target_url="https://www.example-tables.org/units/psi")
     tasks, _ = propose_site(SEED, teacher_replying(json.dumps([nav])), k=10, excluded=excluded_domains(), fetch=fetch)
     assert url_matches(tasks[0]["check"], "https://www.example-tables.org/units/psi/index.html")
+
+
+def test_same_site_localhost_compares_port():
+    from tiny_eyes.v2_propose import _host, _same_site
+    shop = _host("http://localhost:7770/")
+    assert shop == "localhost:7770"
+    assert _same_site("http://localhost:7770/electronics.html", shop)
+    assert not _same_site("http://localhost:9999/forums", shop)
+    assert not _same_site("http://example.org/", "example.org")  # live sites stay https-only
+
+
+def test_selfhosted_train_manifest_validates_frozen_http_fails():
+    task = {"id": "gen001", "split": "train", "site": "wa-shopping", "start_url": "http://localhost:7770/",
+            "kind": "navigation", "goal": "Open the electronics category.", "answer_type": "navigation",
+            "check": {"type": "url", "pattern": "^http://localhost:7770/electronics"}}
+    assert validate_manifest({"split": "train", "tasks": [task]}) == []
+    frozen = [{**task, "id": f"t{i}", "split": "dev" if i < 20 else "test", "site": f"s{i}"} for i in range(30)]
+    assert any("must be https" in e for e in validate_manifest({"tasks": frozen}))
