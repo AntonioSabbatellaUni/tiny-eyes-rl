@@ -627,6 +627,28 @@ modal app stop -y tiny-eyes-teacher
 **Gate:** >= 30 verified successes (checker and judge both yes) across >= 10 sites, judge/checker agreement >= 80%
 (`judge` prints `verified_successes`, `verified_sites`, `agreement`).
 
+**Self-hosted WebArena-Verified sites (train only).** `manifests/v2_selfhosted_propose_sites.json` seeds
+shopping (`http://localhost:7770/`, `wa-shopping`, `k: 30`) and reddit/Postmill (`wa-reddit`: `/all/hot` and `/forums`,
+`k: 15` each; teacher calls ask for <= 8 tasks). Sites are keyed by localhost host:port; train manifests accept
+`http://localhost:PORT` start URLs and have no >= 10 sites rule (frozen dev/test stay https-only). No robots/polite
+delay on localhost, so shard freely. **The official WebArena-Verified tasks are eval-only: never use them as train
+tasks.** Run everything ON THE ENV HOST, where localhost:7770/9999 are the WebArena containers; export `PY`,
+`PYTHONPATH=src`, `TINY_EYES_MODEL_TOKEN` and `TEACHER_URL` there first (the Modal teacher URL is public, bearer-protected):
+
+```bash
+O=runs/selfhosted-gen; mkdir -p $O
+$PY -m tiny_eyes.v2_propose propose --teacher-url "$TEACHER_URL" \
+  --sites manifests/v2_selfhosted_propose_sites.json --out $O/tasks.json 2> $O/dropped.log
+# no per-host delay: 8 shards of task ids (round-robin), one Chromium each
+$PY -c "import json;t=[x['id'] for x in json.load(open('$O/tasks.json'))['tasks']];print('\n'.join(','.join(t[i::8]) for i in range(8) if t[i::8]))" > $O/shards.txt
+n=0; while read -r ids; do n=$((n+1)); TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full \
+  $PY scripts/v2/daytoday_bench.py --manifest $O/tasks.json --split train --only "$ids" --run-name sh-s$n \
+  --model-url "$TEACHER_URL" --model-name teacher --thinking true --record-messages --out-dir $O > $O/s$n.log 2>&1 &
+done < $O/shards.txt; wait
+$PY -m tiny_eyes.v2_propose judge --teacher-url "$TEACHER_URL" --manifest $O/tasks.json --out $O/judged.jsonl \
+  $O/*_daytoday_sh-s*.jsonl
+```
+
 **Cost (estimate):** A100-80GB on Modal ~ $2.5/h. Load ~10 min (the first deploy also downloads the weights into the
 `tiny-eyes-hf-cache` volume, billed as GPU time), propose ~5 min, ~100 episodes x 15 decisions at concurrency ~18
 ~ 30-40 min, judge ~3 min, idle stop 2 min: ~1 h, ~$2.5-3.5. Bandwidth $0: Modal bills no
