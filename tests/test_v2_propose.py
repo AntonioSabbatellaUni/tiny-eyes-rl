@@ -62,6 +62,9 @@ def test_good_proposals_become_valid_train_tasks():
     ans, nav = tasks
     assert url_matches(nav["check"], "https://www.example-tables.org/units/psi?x=1")
     assert not url_matches(nav["check"], "https://evil.com/?https://www.example-tables.org/units/psi")
+    assert url_matches(nav["check"], "https://www.example-tables.org/units/psi/")
+    assert not url_matches(nav["check"], "https://www.example-tables.org/units/psileft")
+    assert not url_matches(nav["check"], "https://www.example-tables.org/units/psi/other")
     assert ans["check"] == {"type": "normalized", "expected": "7850 kg/m3"}
     reasons = " ".join(notes)
     for why in ("general knowledge", "not visible", "not on the site", "bad kind"):
@@ -145,3 +148,13 @@ def test_judge_skips_unknown_and_unrecorded():
     keep, skipped = judgeable([{"task_id": "gen001", "messages": [1]}, {"task_id": "nope", "messages": [1]},
                                {"task_id": "gen001", "messages": None}], tasks)
     assert len(keep) == 1 and skipped == {"missing_task": 1, "no_messages": 1}
+
+
+def test_navigation_pattern_uses_the_landing_page_after_a_same_site_redirect():
+    def fetch(url):
+        if url == "https://www.example-tables.org/units/psi":
+            return "https://www.example-tables.org/units/psi/index.html", "PSI", []
+        return fake_fetch(url)
+    nav = dict(GOOD[0], target_url="https://www.example-tables.org/units/psi")
+    tasks, _ = propose_site(SEED, teacher_replying(json.dumps([nav])), k=10, excluded=excluded_domains(), fetch=fetch)
+    assert url_matches(tasks[0]["check"], "https://www.example-tables.org/units/psi/index.html")

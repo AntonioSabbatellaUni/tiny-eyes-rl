@@ -115,14 +115,21 @@ class _PageText(HTMLParser):
                 self._text.append(data)
 
 
+class _PoliteRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        POLITE.wait(newurl)  # robots + interval before each hop is followed
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_PoliteRedirect)
+
+
 def fetch_page(url: str, timeout: float = 10) -> tuple[str, str, list[tuple[str, str]]]:
     """(final URL, readable text, [(link text, absolute URL)]) of one page, plain HTTP."""
     POLITE.wait(url)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _OPENER.open(req, timeout=timeout) as resp:
         final = resp.geturl()
-        if final != url:  # redirects bypass wait(): robots rule on the final URL too
-            POLITE.wait(final, check_only=True)
         html = resp.read(3_000_000).decode(resp.headers.get_content_charset() or "utf-8", "replace")
     parser = _PageText(final)
     parser.feed(html)
@@ -178,12 +185,15 @@ def build_task(seed: dict, prop: Any, *, fetch: Callable | None = fetch_page, re
         if reachable is not None and target not in reachable:
             return None, "target not linked within 2 clicks of the start page"
         try:
-            if fetch and not _same_site(fetch(target)[0], host):
-                return None, "target redirects off the site"
+            final = fetch(target)[0] if fetch else target
         except Exception as exc:
             return None, f"target does not load ({type(exc).__name__})"
-        task.update(answer_type="navigation", check={"type": "url", "pattern": "^" + re.escape(target)},
-                    source_url=target)
+        if not _same_site(final, host):
+            return None, "target redirects off the site"
+        final = _norm(final)  # where the agent lands; exact page, optional slash/query/fragment
+        task.update(answer_type="navigation",
+                    check={"type": "url", "pattern": "^" + re.escape(final) + r"/?(?:[?#]|$)"},
+                    source_url=final)
     else:
         answer, source = prop.get("answer"), prop.get("source_url")
         if not isinstance(answer, str) or not 1 <= len(answer.strip()) <= 60:
@@ -351,8 +361,13 @@ def main(argv=None) -> None:
         excluded = excluded_domains()
         seeds = json.loads(Path(args.sites).read_text())["sites"]
         with ThreadPoolExecutor(8) as pool:
-            results = list(pool.map(lambda s: propose_site(s, teacher, k=args.k, excluded=excluded,
-                                                           closed_book=not args.no_closed_book), seeds))
+            def one(s):  # one site's teacher/HTTP failure must not lose the others
+                try:
+                    return propose_site(s, teacher, k=args.k, excluded=excluded,
+                                        closed_book=not args.no_closed_book)
+                except Exception as exc:
+                    return [], [f"{s['site']}: failed ({type(exc).__name__}: {exc})"[:300]]
+            results = list(pool.map(one, seeds))
         for note in (n for _, notes in results for n in notes):
             print(note, file=sys.stderr)
         manifest = make_manifest([t for tasks, _ in results for t in tasks], name)
@@ -376,7 +391,14 @@ def main(argv=None) -> None:
         records = [json.loads(line) for f in args.records for line in Path(f).read_text().splitlines() if line]
         records, skipped = judgeable(records, tasks)
         with ThreadPoolExecutor(16) as pool:
-            rows = list(pool.map(lambda r: judge_record(tasks[r["task_id"]], r, teacher), records))
+            def one(r):  # a teacher error leaves this record unjudged instead of aborting the run
+                try:
+                    return judge_record(tasks[r["task_id"]], r, teacher)
+                except Exception as exc:
+                    return {"task_id": r["task_id"], "run": r.get("run"), "site": r["site"], "kind": r["kind"],
+                            "checker": r["success"], "judge": None, "evidence": f"error: {type(exc).__name__}",
+                            "agree": None}
+            rows = list(pool.map(one, records))
         Path(args.out).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
         print(json.dumps({**summarize(rows), **skipped}))
 
