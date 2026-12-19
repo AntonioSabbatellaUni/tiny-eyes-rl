@@ -166,7 +166,9 @@ def _live_episode(tid: str, last: str, *, split: str = "train", reward: float = 
                     {"role": "tool", "content": "Action executed.\n\nGoal: g\n[20] link"}]
     assert (returned == DONE) == (last == DONE)  # an answer reaches the loop as done()
     return {"task_id": tid, "task": f"live/{tid}", "split": split, "reward": reward, "error": None,
-            "messages": chat_record(capture.messages), "tools": capture.tools}
+            "messages": chat_record(capture.messages), "tools": capture.tools,
+            "decision_chats": [{"messages": chat_record(d["messages"]), "reply": d["reply"]}
+                               for d in capture.decisions]}
 
 
 def test_live_records_round_trip_and_only_train_manifest_ids(tmp_path):
@@ -180,19 +182,45 @@ def test_live_records_round_trip_and_only_train_manifest_ids(tmp_path):
             _live_episode("t01", DONE, split="test"), _live_episode("tr09", DONE)]  # not in the allowlist
     path.write_text("".join(json.dumps(r) + "\n" for r in recs))
     rows = sft.build([str(path)], live_manifest=live)
-    assert [r["task"] for r in rows] == ["live/tr01", "live/tr02"]
+    assert [r["task"] for r in rows] == ["live/tr01"] * 2 + ["live/tr02"] * 2  # one row per decision
     for row in rows:
-        assert row["mask_assistant"] == [] and row["split"] == "train" and row["reward"] == 1.0
-        assert [m["role"] for m in row["messages"]] == ["system", "user", "assistant", "tool", "assistant"]
+        assert row["split"] == "train" and row["reward"] == 1.0
         assert row["messages"][1]["content"][0] == {"type": "image", "png_b64": PNG}
-    assert rows[0]["messages"][-1]["content"] == DONE and rows[0]["tools"] == [TOOL]
-    assert rows[1]["messages"][-1]["content"] == ANSWER  # the model's own answer call, not done()
-    assert [t["function"]["name"] for t in rows[1]["tools"]] == ["click", "answer"]
+    assert [m["role"] for m in rows[0]["messages"]] == ["system", "user", "assistant"]
+    assert rows[0]["mask_assistant"] == []
+    assert [m["role"] for m in rows[1]["messages"]] == ["system", "user", "assistant", "tool", "assistant"]
+    assert rows[1]["mask_assistant"] == [0]  # only the final reply is supervised
+    assert rows[1]["messages"][-1]["content"] == DONE and rows[1]["tools"] == [TOOL]
+    assert rows[3]["messages"][-1]["content"] == ANSWER  # the model's own answer call, not done()
+    assert [t["function"]["name"] for t in rows[3]["tools"]] == ["click", "answer"]
     assert sft.build([str(path)], live_manifest=tmp_path / "absent.json") == []
     # live records carry no per-decision evidence (actions are strings): best-of skips them instead of crashing
     bench = [{**r, "actions": ["click('20')", "done()"], "decisions": 2} for r in recs]  # as daytoday_bench stores them
     path.write_text("".join(json.dumps(r) + "\n" for r in bench))
     assert sft.build([str(path)], live_manifest=live, best_of=True) == []
+
+
+def test_live_decision_rows_never_show_their_target_and_old_records_are_skipped(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"tasks": [{"id": "tr01", "split": "train"}]}))
+    replies = [CALL.format(bid=b) for b in (20, 21, 22)]
+    chats, history = [], [{"role": "user", "content": "Goal: g\n[20] link"}]
+    for i, reply in enumerate(replies):  # as the episode: earlier pages become "action taken" summaries
+        chats.append({"messages": [{"role": "system", "content": "sys"}, *history], "reply": reply})
+        history = [{"role": "user", "content": f"[earlier page omitted: u; action taken: {reply}]"},
+                   {"role": "user", "content": f"Goal: g\n[{21 + i}] link"}]
+    rec = {"task": "live/tr01", "split": "train", "reward": 1.0, "tools": [TOOL], "decision_chats": chats,
+           "messages": [*chats[-1]["messages"], {"role": "assistant", "content": replies[-1]}]}
+    path = tmp_path / "live.jsonl"
+    path.write_text(json.dumps(rec) + "\n")
+    rows = sft.build([str(path)], live_manifest=live)
+    assert [r["messages"][-1]["content"] for r in rows] == replies
+    for row in rows:
+        target = row["messages"][-1]["content"]
+        assert all(target not in json.dumps(m["content"]) for m in row["messages"][:-1])
+    old = {k: v for k, v in rec.items() if k != "decision_chats"}
+    path.write_text(json.dumps(old) + "\n")
+    assert sft.build([str(path)], live_manifest=live) == []
 
 
 def test_real_live_train_manifest_allowlist():
@@ -215,3 +243,30 @@ def test_teacher_topk_is_carried_per_assistant_turn_only_when_recorded():
     assert sft.normalize(rec, "x")["teacher_topk"] == [topk]
     del rec["decisions"]
     assert "teacher_topk" not in sft.normalize({**rec, "actions": 1}, "x")  # daytoday: an action count
+
+
+def test_live_decision_rows_keep_repeated_replies_and_cap_by_episode(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"tasks": [{"id": "tr01", "split": "train"}]}))
+    reply = CALL.format(bid=20)  # the same click on 12 different pages
+    chats = [{"messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": f"Goal: g\npage {i}"}],
+              "reply": reply} for i in range(12)]
+    rec = {"task": "live/tr01", "split": "train", "reward": 1.0, "tools": [TOOL], "decision_chats": chats}
+    path = tmp_path / "live.jsonl"
+    path.write_text(json.dumps(rec) + "\n" + json.dumps(rec) + "\n")
+    rows = sft.build([str(path)], per_family=1, live_manifest=live)
+    assert len(rows) == 12  # one whole episode (the duplicate episode adds nothing)
+
+
+def test_live_decision_rows_skip_forced_closes_and_resample_records(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"tasks": [{"id": "tr01", "split": "train"}]}))
+    chats = [{"messages": [{"role": "user", "content": f"Goal: g\npage {i}"}], "reply": CALL.format(bid=20 + i),
+              "forced_close": i == 1} for i in range(3)]
+    rec = {"task": "live/tr01", "split": "train", "reward": 1.0, "tools": [TOOL], "decision_chats": chats}
+    path = tmp_path / "live.jsonl"
+    path.write_text(json.dumps(rec) + "\n")
+    assert [r["messages"][-1]["content"] for r in sft.build([str(path)], live_manifest=live)] == [
+        CALL.format(bid=20), CALL.format(bid=22)]
+    path.write_text(json.dumps({**rec, "harness": "resample"}) + "\n")
+    assert sft.build([str(path)], live_manifest=live) == []

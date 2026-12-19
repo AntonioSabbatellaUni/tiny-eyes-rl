@@ -8,7 +8,10 @@ Inputs, any mix of (TINY_EYES_ACTION_FORMAT=tools only):
 - scripts/v2/miniwob_screen.py records: "messages" + "tools", "task", "seed", "result.reward"; image parts
   carry their pixels as {"type": "image", "png_b64": ...} (the screenshots the policy got);
 - scripts/v2/webshop_rollouts.py records: "messages" + "tools", "task_id", "reward".
-- scripts/v2/daytoday_bench.py --record-messages records: "messages" + "tools", "task" (live/<id>), "split", "reward".
+- scripts/v2/daytoday_bench.py --record-messages records: "decision_chats" + "tools", "task" (live/<id>), "split",
+  "reward": one row per decision (its exact prompt + reply, only that reply supervised). The final "messages"
+  history is never trained on (it summarizes earlier pages with the actions taken: target leakage), so
+  live records without decision_chats (older format) are skipped.
 
 Kept: MiniWoB reward >= 1 on a train-side family with a train seed (< 100000: val/test/dev seeds
 start at 100000/200000/300000), WebShop reward >= --min-webshop on a manifest train goal; never a
@@ -29,6 +32,7 @@ the decision's top-K segments) for sft_train.py --kd-alpha.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -113,7 +117,7 @@ def normalize(rec: dict, source: str) -> dict | None:
     replies = [m["content"] for m in messages if m["role"] == "assistant"]
     if not task or reward is None or not replies or not all(REPLY.fullmatch(r) for r in replies):
         return None  # every reply: one closed thought, then exactly one tool call (no forced-close spill)
-    mask = []
+    mask = list(rec.get("mask_assistant", []))  # live decision rows: earlier turns masked
     if rec.get("fault"):
         steps = rec.get("actions", [])
         n = {"stale-click": 1, "repeat-focus": 2}.get(rec["fault"])
@@ -160,42 +164,61 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
     out, seen, per = [], set(), Counter()
     winners = {}
     cohorts = set()
+    old_live = 0
     for path in paths:
         for line in Path(path).read_text().splitlines():
             if not line.strip():
                 continue
             rec = json.loads(line)
-            row = normalize(rec, str(path))
-            if row is None or not keep(row, train, shop_train, min_webshop, live):
-                continue
-            if best_of:
-                # Only fresh screen/rollout records carry per-decision evidence.
-                steps = rec.get("actions") or rec.get("decisions") or []
-                if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
-                    continue  # live day-to-day records keep actions as strings and decisions as a count
-                replies = [m["content"] for m in row["messages"] if m["role"] == "assistant"]
-                if len(steps) != len(replies) or not steps:
+            recs, decision_rows = [rec], False
+            if str(rec.get("task")).startswith("live/"):
+                old_live += "decision_chats" not in rec
+                # resample harness: some calls were rejected alternates, so only the legacy harness's calls
+                # are all decisions; a budget-forced close is not a reply to imitate
+                recs = [] if rec.get("harness", "legacy") != "legacy" else [
+                    {**rec, **_turn(d["messages"], d["reply"])} for d in rec.get("decision_chats", [])
+                    if not d.get("forced_close")]
+                decision_rows = True  # one episode -> many rows: the per-task cap counts episodes
+            episode_counted = False
+            for rec in recs:
+                row = normalize(rec, str(path))
+                if row is None or not keep(row, train, shop_train, min_webshop, live):
                     continue
-                if any(step.get("kind") == "invalid" or step.get("rejected") or step.get("error")
-                       for step in steps[len(row["mask_assistant"]):]):
+                if best_of:
+                    # Only fresh screen/rollout records carry per-decision evidence.
+                    steps = rec.get("actions") or rec.get("decisions") or []
+                    if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
+                        continue  # live day-to-day records keep actions as strings and decisions as a count
+                    replies = [m["content"] for m in row["messages"] if m["role"] == "assistant"]
+                    if len(steps) != len(replies) or not steps:
+                        continue
+                    if any(step.get("kind") == "invalid" or step.get("rejected") or step.get("error")
+                           for step in steps[len(row["mask_assistant"]):]):
+                        continue
+                    actions = tuple(tool_call_to_action(r.split("</think>", 1)[1]) for r in replies)
+                    if None in actions or any(a == b == c for a, b, c in zip(actions, actions[1:], actions[2:])):
+                        continue
+                    cohorts.add(bool(row["fault"]))
+                    if len(cohorts) > 1:
+                        raise ValueError("Select injected and clean cohorts separately")
+                    group = (row["task"], None if row["task"].startswith("webshop/") else row["seed"])
+                    rank = (len(actions), sum(map(len, replies)), str(row["sample_seed"]))
+                    if group not in winners or rank < winners[group][0]:
+                        winners[group] = (rank, row)
                     continue
-                actions = tuple(tool_call_to_action(r.split("</think>", 1)[1]) for r in replies)
-                if None in actions or any(a == b == c for a, b, c in zip(actions, actions[1:], actions[2:])):
+                # decision rows: the same reply on another page is another row, so the prompt is in the key
+                key = (row["task"], hashlib.sha1(json.dumps(row["messages"], sort_keys=True).encode()).hexdigest()
+                       if decision_rows else json.dumps([m["content"] for m in row["messages"] if m["role"] == "assistant"]))
+                if key in seen or (per[row["task"]] >= per_family and not episode_counted):
                     continue
-                cohorts.add(bool(row["fault"]))
-                if len(cohorts) > 1:
-                    raise ValueError("Select injected and clean cohorts separately")
-                group = (row["task"], None if row["task"].startswith("webshop/") else row["seed"])
-                rank = (len(actions), sum(map(len, replies)), str(row["sample_seed"]))
-                if group not in winners or rank < winners[group][0]:
-                    winners[group] = (rank, row)
-                continue
-            key = (row["task"], json.dumps([m["content"] for m in row["messages"] if m["role"] == "assistant"]))
-            if key in seen or per[row["task"]] >= per_family:
-                continue
-            seen.add(key)
-            per[row["task"]] += 1
-            out.append(row)
+                seen.add(key)
+                if not episode_counted:
+                    per[row["task"]] += 1
+                    episode_counted = decision_rows
+                out.append(row)
+    if old_live:
+        print(f"skipped {old_live} live records without decision_chats (old --record-messages format)",
+              file=sys.stderr)
     for group in sorted(winners):
         _, row = winners[group]
         if per[row["task"]] < per_family:

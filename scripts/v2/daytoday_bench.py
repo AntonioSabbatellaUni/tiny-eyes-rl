@@ -191,7 +191,9 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
             "actions": seen["actions"], "replies": capture.replies, "error": error}
     if args.record_messages:  # full chat (trees, screenshots, thoughts) for scripts/v2/build_sft_data.py
         record.update(task=f"live/{task['id']}", reward=float(verdict["success"]),
-                      messages=chat_record(capture.messages), tools=capture.tools)
+                      messages=chat_record(capture.messages), tools=capture.tools,  # messages: v2_propose judge
+                      decision_chats=[{"messages": chat_record(d["messages"]), "reply": d["reply"],
+                                       "forced_close": d["forced_close"]} for d in capture.decisions])
     return record
 
 
@@ -316,7 +318,7 @@ def main(argv=None) -> None:
     ap.add_argument("--preflight-sites", action="store_true")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--record-messages", action="store_true",
-                    help="store each episode's full chat + tools schema (SFT input; large: trees and screenshots)")
+                    help="store the final chat (judge) + each decision's exact prompt and reply (SFT input; large)")
     args = ap.parse_args(argv)
     args.enable_thinking = args.thinking == "true"
     if args.max_new_tokens is None:
