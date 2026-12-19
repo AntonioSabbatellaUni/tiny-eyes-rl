@@ -16,10 +16,12 @@ import argparse
 import glob
 import json
 import re
+import sys
 from pathlib import Path
 
-from tiny_eyes.v2_daytoday import normalize
-from tiny_eyes.v2_propose import _observations, excluded_domains, site_allowed
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+from tiny_eyes.v2_daytoday import normalize  # noqa: E402
+from tiny_eyes.v2_propose import _observations, excluded_domains, site_allowed  # noqa: E402
 
 ODD = re.compile(r"[\ue000-\uf8ff\x00-\x08\x0b-\x1f]|\\u[0-9a-fA-F]{4}")  # icon glyphs (raw or escaped), controls
 
