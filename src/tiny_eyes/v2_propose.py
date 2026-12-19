@@ -342,7 +342,7 @@ def judge_evidence(record: dict, needles: list[str], limit: int = 9000) -> str:
 
     def window(o: str) -> str | None:
         pos = find(o)
-        return o[max(0, pos - 1000):pos + 1000] if pos >= 0 else None
+        return o[max(0, pos - 900):pos + 900] if pos >= 0 else None
 
     # obs[0] is the task prompt + start page: it can quote the expected string, so it is only used
     # when it is also the last page (single-step episodes)
@@ -351,7 +351,7 @@ def judge_evidence(record: dict, needles: list[str], limit: int = 9000) -> str:
     pos = find(last)
     if 0 <= pos < len(last) - tail:  # the answer is above the tail: show it, and a shorter tail
         tail = limit - 6000
-        parts.append("[last page, around the answer]\n" + last[max(0, pos - 1000):pos + 1000])
+        parts.append("[last page, around the answer]\n" + last[max(0, pos - 900):pos + 900])
     parts.append("[last page, end]\n" + last[-tail:])
     return "\n\n".join(parts)
 

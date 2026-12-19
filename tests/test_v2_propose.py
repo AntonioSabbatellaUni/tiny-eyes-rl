@@ -261,3 +261,10 @@ def test_judge_evidence_finds_the_answer_after_heavy_indentation():
     assert "Rating:   75%" in ev and ev.count("[last page") == 2
     short = "Rating: 75% of 100 end"
     assert judge_evidence({"messages": [{"role": "user", "content": short}]}, ["75% of 100"]).count("[last page") == 1
+
+
+def test_judge_evidence_stays_under_the_limit():
+    from tiny_eyes.v2_propose import judge_evidence
+    page = "x " * 3000 + " 75% of 100 " + "y " * 6000
+    msgs = [{"role": "user", "content": "start"}] + [{"role": "tool", "content": page} for _ in range(4)]
+    assert len(judge_evidence({"messages": msgs}, ["75% of 100"])) <= 9000
