@@ -245,3 +245,10 @@ def test_loose_match_rejects_near_misses():
     assert not loose_match(t("Lyon"), "Lyonnais")
     assert not loose_match(t("available"), "not available")
     assert not loose_match(t("cat food"), "concatenate food")
+
+
+def test_judge_evidence_centres_on_an_answer_early_in_a_long_last_page():
+    from tiny_eyes.v2_propose import judge_evidence
+    page = "Header. Rating: 75% of 100. " + "filler text " * 2000 + " Footer links"
+    ev = judge_evidence({"messages": [{"role": "user", "content": page}]}, ["75% of 100"])
+    assert "[last page, around the answer]" in ev and "75% of 100" in ev and "Footer links" in ev
