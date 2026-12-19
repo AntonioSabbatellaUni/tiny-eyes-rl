@@ -335,18 +335,24 @@ def judge_evidence(record: dict, needles: list[str], limit: int = 9000) -> str:
     if not obs:
         return ""
     keys = [normalize(n) for n in needles if n and len(normalize(n)) >= 3]
-    def window(o: str) -> str | None:  # normalize() keeps lengths close enough to centre the window
-        low = normalize(o)
-        pos = min((low.find(k) for k in keys if k in low), default=-1)
+    def find(o: str) -> int:  # raw offset of the first answer match; whitespace runs may differ
+        hits = [m.start() for k in keys
+                if (m := re.search(r"\s+".join(map(re.escape, k.split())), o, re.IGNORECASE))]
+        return min(hits, default=-1)
+
+    def window(o: str) -> str | None:
+        pos = find(o)
         return o[max(0, pos - 1000):pos + 1000] if pos >= 0 else None
 
     # obs[0] is the task prompt + start page: it can quote the expected string, so it is only used
     # when it is also the last page (single-step episodes)
     parts = ["[page with the answer]\n" + w for w in map(window, obs[1:-1]) if w][-2:]
-    last, hit = obs[-1], window(obs[-1])
-    if hit and hit not in last[-(limit - 6000):]:  # the answer sits outside the tail: show both
-        parts.append("[last page, around the answer]\n" + hit)
-    parts.append("[last page, end]\n" + last[-(limit - 6000):])
+    last, tail = obs[-1], limit - 4000
+    pos = find(last)
+    if 0 <= pos < len(last) - tail:  # the answer is above the tail: show it, and a shorter tail
+        tail = limit - 6000
+        parts.append("[last page, around the answer]\n" + last[max(0, pos - 1000):pos + 1000])
+    parts.append("[last page, end]\n" + last[-tail:])
     return "\n\n".join(parts)
 
 

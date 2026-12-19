@@ -252,3 +252,12 @@ def test_judge_evidence_centres_on_an_answer_early_in_a_long_last_page():
     page = "Header. Rating: 75% of 100. " + "filler text " * 2000 + " Footer links"
     ev = judge_evidence({"messages": [{"role": "user", "content": page}]}, ["75% of 100"])
     assert "[last page, around the answer]" in ev and "75% of 100" in ev and "Footer links" in ev
+
+
+def test_judge_evidence_finds_the_answer_after_heavy_indentation():
+    from tiny_eyes.v2_propose import judge_evidence
+    page = "Header\n" + "\n      \n" * 3000 + "Rating:   75%\n   of 100\n" + "x " * 4000 + "end"
+    ev = judge_evidence({"messages": [{"role": "user", "content": page}]}, ["75% of 100"])
+    assert "Rating:   75%" in ev and ev.count("[last page") == 2
+    short = "Rating: 75% of 100 end"
+    assert judge_evidence({"messages": [{"role": "user", "content": short}]}, ["75% of 100"]).count("[last page") == 1
