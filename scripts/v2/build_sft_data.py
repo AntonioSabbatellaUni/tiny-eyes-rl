@@ -32,6 +32,7 @@ the decision's top-K segments) for sft_train.py --kd-alpha.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import re
@@ -169,10 +170,12 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
             if not line.strip():
                 continue
             rec = json.loads(line)
-            recs = [rec]
+            recs, decision_rows = [rec], False
             if str(rec.get("task")).startswith("live/"):
                 old_live += "decision_chats" not in rec
                 recs = [{**rec, **_turn(d["messages"], d["reply"])} for d in rec.get("decision_chats", [])]
+                decision_rows = True  # one episode -> many rows: the per-task cap counts episodes
+            episode_counted = False
             for rec in recs:
                 row = normalize(rec, str(path))
                 if row is None or not keep(row, train, shop_train, min_webshop, live):
@@ -199,11 +202,15 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
                     if group not in winners or rank < winners[group][0]:
                         winners[group] = (rank, row)
                     continue
-                key = (row["task"], json.dumps([m["content"] for m in row["messages"] if m["role"] == "assistant"]))
-                if key in seen or per[row["task"]] >= per_family:
+                # decision rows: the same reply on another page is another row, so the prompt is in the key
+                key = (row["task"], hashlib.sha1(json.dumps(row["messages"], sort_keys=True).encode()).hexdigest()
+                       if decision_rows else json.dumps([m["content"] for m in row["messages"] if m["role"] == "assistant"]))
+                if key in seen or (per[row["task"]] >= per_family and not episode_counted):
                     continue
                 seen.add(key)
-                per[row["task"]] += 1
+                if not episode_counted:
+                    per[row["task"]] += 1
+                    episode_counted = decision_rows
                 out.append(row)
     if old_live:
         print(f"skipped {old_live} live records without decision_chats (old --record-messages format)",

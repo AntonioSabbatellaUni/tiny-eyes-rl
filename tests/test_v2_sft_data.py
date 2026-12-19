@@ -243,3 +243,16 @@ def test_teacher_topk_is_carried_per_assistant_turn_only_when_recorded():
     assert sft.normalize(rec, "x")["teacher_topk"] == [topk]
     del rec["decisions"]
     assert "teacher_topk" not in sft.normalize({**rec, "actions": 1}, "x")  # daytoday: an action count
+
+
+def test_live_decision_rows_keep_repeated_replies_and_cap_by_episode(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"tasks": [{"id": "tr01", "split": "train"}]}))
+    reply = CALL.format(bid=20)  # the same click on 12 different pages
+    chats = [{"messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": f"Goal: g\npage {i}"}],
+              "reply": reply} for i in range(12)]
+    rec = {"task": "live/tr01", "split": "train", "reward": 1.0, "tools": [TOOL], "decision_chats": chats}
+    path = tmp_path / "live.jsonl"
+    path.write_text(json.dumps(rec) + "\n" + json.dumps(rec) + "\n")
+    rows = sft.build([str(path)], per_family=1, live_manifest=live)
+    assert len(rows) == 12  # one whole episode (the duplicate episode adds nothing)
