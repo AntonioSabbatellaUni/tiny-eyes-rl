@@ -65,7 +65,7 @@ def select(sets: list[tuple[str, str, str, list[str]]]) -> tuple[list[dict], lis
                     continue
                 goals.add(key)
                 new_id = f"{prefix}-{task['id']}"
-                tasks.append({**task, "id": new_id})
+                tasks.append({**task, "id": new_id, "split": "train"})
                 records.append({**rec, "task_id": new_id, "task": f"live/{new_id}", "reward": 1.0, "split": "train"})
     return records, tasks, reasons
 
@@ -80,6 +80,9 @@ def main(argv=None) -> None:
     for spec in args.set:
         prefix, manifest, judged, globs = spec.split(":", 3)
         sets.append((prefix, manifest, judged, globs.split(",")))
+    prefixes = [p for p, *_ in sets]
+    if len(set(prefixes)) != len(prefixes) or not all(re.fullmatch(r"[A-Za-z0-9]+", p) for p in prefixes):
+        ap.error("--set prefixes must be unique and alphanumeric (they make the task ids unique)")
     records, tasks, reasons = select(sets)
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
