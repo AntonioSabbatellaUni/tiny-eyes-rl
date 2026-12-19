@@ -192,8 +192,8 @@ def run_one(task: dict, *, generator, args, chromium: str | None) -> dict:
     if args.record_messages:  # full chat (trees, screenshots, thoughts) for scripts/v2/build_sft_data.py
         record.update(task=f"live/{task['id']}", reward=float(verdict["success"]),
                       messages=chat_record(capture.messages), tools=capture.tools,  # messages: v2_propose judge
-                      decision_chats=[{"messages": chat_record(d["messages"]), "reply": d["reply"]}
-                                      for d in capture.decisions])
+                      decision_chats=[{"messages": chat_record(d["messages"]), "reply": d["reply"],
+                                       "forced_close": d["forced_close"]} for d in capture.decisions])
     return record
 
 

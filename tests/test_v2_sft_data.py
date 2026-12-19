@@ -256,3 +256,17 @@ def test_live_decision_rows_keep_repeated_replies_and_cap_by_episode(tmp_path):
     path.write_text(json.dumps(rec) + "\n" + json.dumps(rec) + "\n")
     rows = sft.build([str(path)], per_family=1, live_manifest=live)
     assert len(rows) == 12  # one whole episode (the duplicate episode adds nothing)
+
+
+def test_live_decision_rows_skip_forced_closes_and_resample_records(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text(json.dumps({"tasks": [{"id": "tr01", "split": "train"}]}))
+    chats = [{"messages": [{"role": "user", "content": f"Goal: g\npage {i}"}], "reply": CALL.format(bid=20 + i),
+              "forced_close": i == 1} for i in range(3)]
+    rec = {"task": "live/tr01", "split": "train", "reward": 1.0, "tools": [TOOL], "decision_chats": chats}
+    path = tmp_path / "live.jsonl"
+    path.write_text(json.dumps(rec) + "\n")
+    assert [r["messages"][-1]["content"] for r in sft.build([str(path)], live_manifest=live)] == [
+        CALL.format(bid=20), CALL.format(bid=22)]
+    path.write_text(json.dumps({**rec, "harness": "resample"}) + "\n")
+    assert sft.build([str(path)], live_manifest=live) == []

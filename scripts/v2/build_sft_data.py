@@ -173,7 +173,11 @@ def build(paths: list[str], per_family: int = 10, min_webshop: float = 1.0, *,
             recs, decision_rows = [rec], False
             if str(rec.get("task")).startswith("live/"):
                 old_live += "decision_chats" not in rec
-                recs = [{**rec, **_turn(d["messages"], d["reply"])} for d in rec.get("decision_chats", [])]
+                # resample harness: some calls were rejected alternates, so only the legacy harness's calls
+                # are all decisions; a budget-forced close is not a reply to imitate
+                recs = [] if rec.get("harness", "legacy") != "legacy" else [
+                    {**rec, **_turn(d["messages"], d["reply"])} for d in rec.get("decision_chats", [])
+                    if not d.get("forced_close")]
                 decision_rows = True  # one episode -> many rows: the per-task cap counts episodes
             episode_counted = False
             for rec in recs:

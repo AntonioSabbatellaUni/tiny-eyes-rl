@@ -216,7 +216,7 @@ class AnswerCapture:
         for token in CHAT_STOP_TOKENS:  # as the episode's history
             full = full.split(token, 1)[0]
         self.messages = [*messages, {"role": "assistant", "content": full.strip()}]
-        self.decisions.append({"messages": list(messages), "reply": full.strip()})
+        self.decisions.append({"messages": list(messages), "reply": full.strip(), "forced_close": forced_close})
         if self.native:
             match = _NATIVE_ANSWER.fullmatch(reply) if self.answer_task else None
             if match and match[1].strip():
