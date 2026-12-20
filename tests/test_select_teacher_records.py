@@ -40,3 +40,25 @@ def test_select_keeps_clean_grounded_and_renames(tmp_path):
 
 def test_escaped_icon_glyph_is_refused():
     assert sel.ODD.search("\\ue801 NOAA on YouTube") and not sel.ODD.search("NOAA on YouTube")
+
+
+def test_grounding_and_judge_use_actual_decision_pages():
+    from tiny_eyes.v2_obs import history_summary
+    from tiny_eyes.v2_policy import user_message
+    from tiny_eyes.v2_propose import judge_evidence
+
+    summary = {"role": "user", "content": history_summary("https://example.org", "", "answer 7850")}
+    last = {"role": "tool", "content": user_message("Is the density 7850?", "Home")}
+    record = rec(messages=[summary, last])
+    assert not sel.grounded(record)
+    assert "7850" not in judge_evidence(record, ["7850"])
+
+    assert not sel.grounded(rec(answer="one", messages=[last]))
+    lookup = {"role": "tool", "content": "Steel 7850"}
+    assert "Steel 7850" in judge_evidence(rec(messages=[summary, lookup, last]), ["7850"])
+
+    page = {"role": "user", "content": [{"type": "text", "text": user_message("Find density", "Steel 7850")}]}
+    record["decision_chats"] = [{"messages": [page]}, {"messages": [summary, last]}]
+    assert sel.grounded(record)
+    evidence = judge_evidence(record, ["7850"])
+    assert evidence.count("7850") == 1 and "Steel 7850" in evidence and "Home" in evidence
