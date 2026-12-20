@@ -311,14 +311,32 @@ def make_manifest(tasks: list[dict], teacher_name: str) -> dict:
 # --- judge -------------------------------------------------------------------------------------
 
 def _observations(record: dict) -> list[str]:
+    """Read each decision's current observation before later prompts compress it."""
+    chats = record.get("decision_chats")
+    if chats:
+        messages = (next((m for m in reversed(d["messages"]) if m.get("role") in ("user", "tool")), None)
+                    for d in chats)
+    else:
+        messages = record.get("messages") or []  # legacy recordings
     out = []
-    for msg in record.get("messages") or []:
-        if msg.get("role") in ("user", "tool"):
-            content = msg["content"]
-            if not isinstance(content, str):
-                content = "\n".join(p.get("text", "") for p in content if p.get("type") == "text")
-            out.append(content)
-    return out
+    initial_prompt = False
+    for msg in messages:
+        if not msg or msg.get("role") not in ("user", "tool"):
+            continue
+        content = msg["content"]
+        if not isinstance(content, str):
+            content = "\n".join(p.get("text", "") for p in content if p.get("type") == "text")
+        if content.startswith(("[earlier page omitted:", "[previous observation omitted]")):
+            continue  # history summaries can quote the model's own answer
+        # The goal can quote the answer, even in a tool message on a later page.
+        _, marker, tree = content.partition("\nAccessibility tree:\n")
+        if marker:
+            content = tree.partition("\nPrevious action error: ")[0].removesuffix(
+                "\nReply with exactly one permitted call.")
+        elif not out and msg["role"] == "user":
+            initial_prompt = True  # legacy prompt with no reliable boundary between goal and page
+        out.append(content)
+    return out[1:] if initial_prompt and len(out) > 1 else out
 
 
 def last_observation(record: dict, limit: int = 6000) -> str:
@@ -344,9 +362,7 @@ def judge_evidence(record: dict, needles: list[str], limit: int = 9000) -> str:
         pos = find(o)
         return o[max(0, pos - 900):pos + 900] if pos >= 0 else None
 
-    # obs[0] is the task prompt + start page: it can quote the expected string, so it is only used
-    # when it is also the last page (single-step episodes)
-    parts = ["[page with the answer]\n" + w for w in map(window, obs[1:-1]) if w][-2:]
+    parts = ["[page with the answer]\n" + w for w in map(window, obs[:-1]) if w][-2:]
     last, tail = obs[-1], limit - 4000
     pos = find(last)
     if 0 <= pos < len(last) - tail:  # the answer is above the tail: show it, and a shorter tail
