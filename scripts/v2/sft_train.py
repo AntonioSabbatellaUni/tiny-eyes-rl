@@ -227,6 +227,9 @@ def main() -> None:
     total = args.epochs * len(examples) // args.grad_accum or 1
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, total // 10)))
     model.train()
+    training_steps = Path(args.out) / "training_steps.jsonl"  # not `out`: the loop reuses that name
+    training_steps.parent.mkdir(parents=True, exist_ok=True)
+    training_steps.write_text("")
     step, running = 0, 0.0
     for epoch in range(args.epochs):
         random.Random(args.seed + epoch).shuffle(examples)
@@ -244,13 +247,17 @@ def main() -> None:
             (out.loss / group).backward()  # the last, partial accumulation group is averaged over its own size
             running += out.loss.item()
             if k % args.grad_accum == 0 or k == len(examples):
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                step_lr = opt.param_groups[0]["lr"]
                 opt.step()
                 sched.step()
                 opt.zero_grad()
                 step += 1
-                print(json.dumps({"epoch": epoch, "step": step, "loss": round(running / group, 4)}),
-                      flush=True)
+                line = json.dumps({"epoch": epoch, "step": step, "loss": round(running / group, 4),
+                                   "lr": step_lr, "grad_norm": round(float(grad_norm), 4)})
+                print(line, flush=True)
+                with training_steps.open("a") as f:
+                    f.write(line + "\n")
                 running = 0.0
     out = Path(args.out)
     model.merge_and_unload().save_pretrained(out, safe_serialization=True)
