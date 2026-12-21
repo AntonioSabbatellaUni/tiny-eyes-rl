@@ -635,6 +635,16 @@ delay on localhost, so shard freely. **The official WebArena-Verified tasks are 
 tasks.** Run everything ON THE ENV HOST, where localhost:7770/9999 are the WebArena containers; export `PY`,
 `PYTHONPATH=src`, `TINY_EYES_MODEL_TOKEN` and `TEACHER_URL` there first (the Modal teacher URL is public, bearer-protected):
 
+For recollection, `scripts/v2/teacher_recollect.sh` runs a one-live/one-WA preflight, then the main sharded collection,
+one retry pass, judge, select and build. Its input is the `teacher_tasks.json` written by
+`select_teacher_records.py` (tasks the teacher already solved); pass it as `TEACHER_TASKS_MANIFEST`, or copy it to
+`$TEACHER_OUT_DIR/tasks.json` (default dir `runs/recollect-20261220`). Run both commands on the env host:
+
+```bash
+scripts/v2/teacher_recollect.sh
+STAGE=main scripts/v2/teacher_recollect.sh
+```
+
 ```bash
 O=runs/selfhosted-gen; mkdir -p $O
 $PY -m tiny_eyes.v2_propose propose --teacher-url "$TEACHER_URL" \
