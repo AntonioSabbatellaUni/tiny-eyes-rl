@@ -242,7 +242,7 @@ def main() -> None:
     total = args.epochs * len(examples) // args.grad_accum or 1
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, total // 10)))
     model.train()
-    if not args.kd_alpha:  # run the longest episode first, so an out-of-memory error shows before any training
+    if not args.kd_alpha:  # run the longest episode first, so most out-of-memory errors show before training
         ce_loss(model, *encode(processor, longest)).backward()
         opt.zero_grad()
         print(f"longest episode: {longest_len} tokens, peak GPU memory "
