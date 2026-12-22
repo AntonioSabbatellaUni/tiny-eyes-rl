@@ -20,7 +20,7 @@ Papers we use or may use when planning experiments. The notes come from the abst
   Use: variants of training tasks for weak skills, instead of repeating the same task.
 - **WebAgent-R1: End-to-End Multi-Turn RL for Web Agents** (2025, EMNLP 2025) — https://arxiv.org/abs/2505.16421
   Binary success reward and asynchronous rollouts; Qwen-2.5-3B goes from 6.1% to 33.9% on WebArena-Lite; a behavior-cloning warm-up matters.
-  Use: closest small-model recipe; our DAgger rounds can be the warm-up before RL.
+  Use: closest small-model recipe; proposed DAgger rounds could be the warm-up before RL.
 - **Agent Q** (2024) — https://arxiv.org/abs/2408.07199
   Guided MCTS, self-critique and off-policy DPO on successful and failed branches; beats behavior cloning on WebShop.
   Use: DPO pairs from saved failures (bad action vs good action from the same page).
@@ -29,7 +29,7 @@ Papers we use or may use when planning experiments. The notes come from the abst
   Use: same pattern as our teacher-proposed tasks plus judge.
 - **OpenWebVoyager** (2024) — https://arxiv.org/abs/2410.19609
   Imitation learning, then rounds of exploration, judging and training on well-judged trajectories.
-  Use: the round structure of our batched DAgger loop.
+  Use: the round structure of the proposed batched DAgger loop.
 
 ## Teacher hints and guided exploration
 - **LUFFY: Learning to Reason under Off-Policy Guidance** (2025) — https://arxiv.org/abs/2504.14945
@@ -40,7 +40,7 @@ Papers we use or may use when planning experiments. The notes come from the abst
   Use: hint length as a curriculum (full hint, then first step only).
 - **DAgger: A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning** (Ross, Gordon, Bagnell, 2011) — https://arxiv.org/abs/1011.0686
   The expert labels the states the learner itself reaches, which fixes the compounding errors of plain behavior cloning.
-  Use: our method — the teacher chooses one action at A's first mistake.
+  Use: proposed method — the teacher chooses one action at A's first mistake.
 - **STaR: Bootstrapping Reasoning With Reasoning** (2022) — https://arxiv.org/abs/2203.14465
   "Rationalization": given the correct answer as a hint, the model writes its own reasoning toward it; training then drops the hint.
   Use: A writes its own reasoning for the teacher's corrective action.
