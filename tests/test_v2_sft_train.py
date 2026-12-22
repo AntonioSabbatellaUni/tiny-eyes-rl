@@ -152,3 +152,19 @@ def test_encode_reports_the_turn_of_each_label():
     turns = []
     _, labels = sft.encode(_Proc(), {**_image_row(), "mask_assistant": [0]}, turns)
     assert len(turns) == len(labels) and {t for t, lab in zip(turns, labels) if lab != -100} == {1}
+
+
+def test_ce_loss_matches_the_loss_on_full_logits():
+    torch = pytest.importorskip("torch")
+    full = torch.randn(1, 6, 11)
+
+    class Model:
+        device = torch.device("cpu")
+
+        def __call__(self, input_ids, logits_to_keep):
+            return type("Out", (), {"logits": full[:, logits_to_keep]})
+
+    labels = [-100, -100, 4, 7, -100, 2]
+    want = torch.nn.functional.cross_entropy(full[0, :-1], torch.tensor(labels[1:]), ignore_index=-100)
+    got = sft.ce_loss(Model(), {"input_ids": torch.zeros(1, 6, dtype=torch.long)}, labels)
+    assert torch.allclose(got, want)
