@@ -155,3 +155,7 @@ One line per event: what we tried, and whether it worked.
 - ⚠️ 2026-12-16: d2c frozen benchmark (report only, no selection; Mac 2019 env + Modal A10G ~$0.4): MiniWoB 63/130 vs A 65/130 (7 gained, 9 lost, none of the losses involve done(); done() in 21 failed episodes vs 8 for A); WebShop generalization 96 paired goals 0.650 vs A 0.716 (diff -0.066, bootstrap 95% CI -0.12..-0.015), 47 vs 53 perfect, 13 vs 8 max-decision episodes (wandering); 2 episodes hung and were killed. d2c does not replace A.
 - ⚠️ 2026-12-17: teacher pilot (Qwen3.6-35B-A3B-FP8, Modal A100 ~30 min ~$1.3): 126 judged episodes on 15 live + 2 self-hosted WebArena sites; 62 verified with the old judge (63 after the #106 re-judge); judge/checker agreement 70% < 80% gate. Found: Qwen3.6 reasons in plain text with thinking off (4k reply cap cut the JSON, #105) and the judge read the start page (#106).
 - ✅ 2026-12-17: teacher collection (A100 ~38 min ~$1.6, env host only): 204 more episodes (201 judged); total 327 judged episodes, 235 checker-pass, 170 verified (checker + judge) on 19 sites (87 live / 83 WebArena); agreement 68% overall (live 76%, WebArena 61%; recorded episodes keep only the last page in full). Details: results/v2/2026-12-17_teacher_collect.md.
+
+## 2026-12-21–22
+- [r13a evaluation](../results/v2/2026-12-21_r13a.md) fell short on live tasks and WebShop. Keep A. Removing brackets alone fixed none of eight rejected calls.
+- Replayed MiniWoB enter-text on Modal CPU. See [research references](REFERENCES.md) for the proposed single-action correction experiment.
