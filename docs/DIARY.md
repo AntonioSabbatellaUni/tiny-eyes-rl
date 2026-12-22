@@ -158,3 +158,8 @@ One line per event: what we tried, and whether it worked.
 - ⚠️ 2026-12-21: r13a (teacher SFT on A) evaluated against A: live 11 vs 13 on 36 valid pairs of 57, WebShop 0.664 vs 0.710 on 29 goals; promotion criteria not met, keep A. Details: results/v2/2026-12-21_r13a.md.
 - ✅ 2026-12-22: A's failures broken down (59 live episodes, 85 rejected calls): removing brackets alone fixes none of the 8 bracketed calls, so the parser stays unchanged. Same results file.
 - ✅ 2026-12-22: MiniWoB enter-text replayed on Modal CPU: two replays matched on URL and tree, reward 1 (one family, seed 42). Next: single-action correction trial, see docs/REFERENCES.md.
+- ⚠️ 2026-12-22: one-move correction tests (A fails, the 35B picks one move, A continues; Modal): 10/238 without vs 19/239 with the move on train families, 0/48 vs 1/48 on test families (report only). Run with `latest` history by mistake, so not conclusive.
+- ⚠️ 2026-12-22: full-episode collection with Qwen3.6-35B (Modal, 35 min, ~$2.5 against ~$1.2 estimated; browsers were the bottleneck): 121 wins of 273, 72 clean rows on 9 families after rebuilding with full history.
+- ❌ 2026-12-22: r14a trained on prompts that contained the answers (`latest` history mode). Invalid, do not use.
+- ❌ 2026-12-22: first full r14b run out of GPU memory at step 8; logits are now computed only where the loss needs them (#116).
+- ⚠️ 2026-12-22: r14b (SFT on A, 26 steps): trained families 52/135 vs A 35/135, test families 63/130 vs 63/130. Learns what it sees, no transfer; keep A. Details: results/v2/2026-12-22_r14b.md.
