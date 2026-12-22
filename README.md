@@ -85,6 +85,7 @@ graph LR
   r12sft -- "SFT @step32" --> r12a["r12a-sft (A)<br/>35B skill-family traces<br/>68/130, WebShop 0.729<br/>CONTROL"]:::ref
   r12sft -- "GRPO @step32" --> r12rl["r12-rl (B)<br/>20 GRPO steps<br/>65/130, WebShop 0.735"]
   r12a -- "SFT @step34" --> r13["r13-recovery-sft (C)<br/>recovery traces, 12 updates<br/>mixed: kept A"]
+  r12a -- "SFT @step34" --> r13a["r13a-teacher<br/>35B traces from live and self-hosted sites, 59 steps<br/>gate not met: kept A"]
   r12a -. "harness only, no training" .-> h["live harness modes<br/>recovery / history / progress<br/>no gain"]:::dead
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
@@ -107,6 +108,10 @@ graph LR
 
   C is not a clear gain, so r12a-sft stays the control. The trained 0.8B is far ahead of the stock 2B on WebShop.
   [results/v2/2026-12-13_r13_recovery.md](results/v2/2026-12-13_r13_recovery.md).
+- **r13a-teacher** on dev panels (no MiniWoB run, no frozen eval): 11 live successes against 13 for A on 36 valid
+  pairs out of 57, and WebShop 0.664 against 0.710 on 29 goals. It missed the promotion gate, so r12a-sft stays
+  the control. The pairs are too few to prove a regression.
+  [results/v2/2026-12-21_r13a.md](results/v2/2026-12-21_r13a.md).
 
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
 
