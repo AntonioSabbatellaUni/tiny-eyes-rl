@@ -155,6 +155,18 @@ def kd_loss(logits, labels, kd: list, alpha: float, temp: float = 1.0):
     return (ce.sum() + alpha * (kl - ce[at]).sum()) / (labels != -100).sum()
 
 
+def ce_loss(model, inputs, labels: list[int]):
+    """The HF loss (mean CE over supervised tokens), with logits computed only where a label needs them:
+    full logits are length x vocabulary and do not fit on the GPU for long episodes."""
+    import torch
+
+    pos = [t for t, label in enumerate(labels) if label != -100 and t > 0]
+    keep = torch.tensor([t - 1 for t in pos], device=model.device)  # logits[t-1] predict labels[t]
+    logits = model(**{n: v.to(model.device) for n, v in inputs.items()}, logits_to_keep=keep).logits[0]
+    target = torch.tensor([labels[t] for t in pos], device=model.device)
+    return torch.nn.functional.cross_entropy(logits.float(), target)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--init", required=True, help="HF checkpoint dir (e.g. r10 = hf_v2tools-p2_step30)")
@@ -186,6 +198,7 @@ def main() -> None:
 
     examples, skipped, loss_tokens = [], Counter(), 0  # rows only: pixels are re-encoded per step (host RAM)
     kd_turns = Counter()
+    longest, longest_len = None, 0
     for line in Path(args.data).read_text().splitlines():
         row = json.loads(line)
         try:
@@ -198,6 +211,8 @@ def main() -> None:
             skipped[f"longer than --max-len {args.max_len}"] += 1
             continue
         examples.append(row)
+        if len(labels) > longest_len:
+            longest, longest_len = row, len(labels)
         loss_tokens += sum(x != -100 for x in labels)
         if args.kd_alpha:
             _, aligned, misaligned = kd_targets(labels, turns, row.get("teacher_topk"))
@@ -227,6 +242,11 @@ def main() -> None:
     total = args.epochs * len(examples) // args.grad_accum or 1
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: min(1.0, (s + 1) / max(1, total // 10)))
     model.train()
+    if not args.kd_alpha:  # run the longest episode first, so most out-of-memory errors show before training
+        ce_loss(model, *encode(processor, longest)).backward()
+        opt.zero_grad()
+        print(f"longest episode: {longest_len} tokens, peak GPU memory "
+              f"{torch.cuda.max_memory_allocated() / 2**30:.1f} GiB", flush=True)
     training_steps = Path(args.out) / "training_steps.jsonl"  # not `out`: the loop reuses that name
     training_steps.parent.mkdir(parents=True, exist_ok=True)
     training_steps.write_text("")
@@ -239,13 +259,13 @@ def main() -> None:
             group = min(args.grad_accum, len(examples) - (k - 1) // args.grad_accum * args.grad_accum)
             if args.kd_alpha:
                 out = model(**{n: v.cuda() for n, v in inputs.items()})
-                out.loss = kd_loss(out.logits[0], torch.tensor(labels).cuda(),
-                                   kd_targets(labels, turns, row.get("teacher_topk"))[0],
-                                   args.kd_alpha, args.kd_temp)
+                loss = kd_loss(out.logits[0], torch.tensor(labels).cuda(),
+                               kd_targets(labels, turns, row.get("teacher_topk"))[0],
+                               args.kd_alpha, args.kd_temp)
             else:
-                out = model(**{n: v.cuda() for n, v in inputs.items()}, labels=torch.tensor([labels]).cuda())
-            (out.loss / group).backward()  # the last, partial accumulation group is averaged over its own size
-            running += out.loss.item()
+                loss = ce_loss(model, inputs, labels)
+            (loss / group).backward()  # the last, partial accumulation group is averaged over its own size
+            running += loss.item()
             if k % args.grad_accum == 0 or k == len(examples):
                 grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 step_lr = opt.param_groups[0]["lr"]
