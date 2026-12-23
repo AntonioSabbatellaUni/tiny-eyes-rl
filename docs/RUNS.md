@@ -40,6 +40,7 @@ graph LR
   r12a -- "@step34" --> r13["r13-recovery-sft (SFT)<br/>recovery traces<br/>dev only, mixed"]
   r12a -- "@step34" --> r13a["r13a-teacher (SFT)<br/>35B traces, live + self-hosted<br/>gate not met"]
   r12a -- "@step34" --> r14b["r14b-teacher (SFT)<br/>full 35B MiniWoB episodes<br/>63/130, same as A"]
+  r14b -- "@final" --> r15b["r15b-variety (SFT)<br/>five more task types<br/>dev 27/90, A 30/90"]
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
   classDef latest fill:#dbe9ff,stroke:#2a78d6
@@ -66,6 +67,7 @@ Arrows start at the parent checkpoint; dashed arrows are parents the DIARY does 
 | r13-recovery-sft | 2026-12-13 | r13c_sft | r12a-sft@step34 | LoRA SFT, 96 examples: 18 rejected-click + 14 repeated-focus recoveries from A, 32 q35b teacher, 32 perfect WebShop; injected turns zero loss | Modal L40S, 12 SFT updates, ~$1.0-1.2 with dev evals | dev only: stale 32/36 (A 30), repeat 34/36 (A 35), WebShop perfect 16/30 (A 15); keep A | Modal volume `hf_r13c_sft` (not on HF) |
 | r13a-teacher | 2026-12-21 | r13a-teacher_sft | r12a-sft@step34 | LoRA SFT, 471 rows: 183 Qwen3.6-35B rows (126 tasks, 14 sites) + replay | Modal, 59 SFT steps, ~$0.45 (estimate, ~$0 bandwidth) | dev only: live 11 vs A 13 on 36 of 57 pairs, WebShop 0.664 vs A 0.710 on 29 goals; no MiniWoB; keep A | Modal volume `hf_r13a-teacher_sft` (not on HF) |
 | r14b-teacher | 2026-12-22 | r14b-teacher_sft | r12a-sft@step34 | LoRA SFT, 202 rows: 72 full Qwen3.6-35B MiniWoB episodes (9 train families) + 60 WebShop + 70 skill replay | Modal L40S, 26 SFT steps, ~4 min | test families 63/130 vs A 63/130 (same setup); trained families, new seeds 52/135 vs A 35/135; WebShop not run; keep A | Modal volume `hf_r14b-teacher_sft` (not on HF) |
+| r15b-variety | 2026-12-23 | r15b-variety_sft | r14b-teacher_sft | LoRA SFT, 202 rows: 36 new Qwen3.6-35B wins (5 types not in r14b, 4 already in r12sft) + 36 from r14b + 60 WebShop + 70 skill replay | Modal L40S, 26 SFT steps, ~$1.3 with collection and dev exams (estimate, ~$0 bandwidth) | dev exam, 6 types not in the r14b/r15b data (form-sequence-3 was in r12sft): r15b 27/90, r14b 23/90, A 30/90; keep A | Modal volume `hf_r15b-variety_sft` (not on HF) |
 
 **Frozen panel change from r12.** `use-autocomplete` and `click-menu` moved from MiniWoB test to the train
 candidates (SFT/RL targets); `click-tab-2` and `click-checkboxes-large` (variants of test families, never trained)
