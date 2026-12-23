@@ -112,7 +112,8 @@ graph LR
   C is not a clear gain, so r12a-sft stays the control. The trained 0.8B is far ahead of the stock 2B on WebShop.
   [results/v2/2026-12-13_r13_recovery.md](results/v2/2026-12-13_r13_recovery.md).
 - **More SFT on 35B traces (r13a to r15)**: four runs, none better than A on tasks left out of training, so
-  r12a-sft stays the control. The exams differ, so compare only within a row:
+  r12a-sft stays the control. Where a new run scores lower, the gap is too small to prove it is worse. Numbers are
+  successes unless noted; the exams differ, so compare only within a row:
 
 | run | A | new run | exam | details |
 |---|---|---|---|---|
