@@ -17,11 +17,16 @@ if modal.is_local():
 
 
 @app.function(image=image, gpu="L40S", timeout=1500, volumes={"/workspace": runs, "/hf-cache": cache})
-def train(run: str, data: bytes):
+def train(run: str, data: bytes, parent: str = ""):
+    """Start from A, or from `parent`, a sealed hf_<run>_sft export on the runs volume."""
     from huggingface_hub import snapshot_download
 
-    init = snapshot_download("Antonyo/tiny-eyes-v2-r12a-sft", revision="step34",
-                             cache_dir="/hf-cache", local_files_only=True)
+    if parent:
+        init = f"/workspace/hf_{parent}_sft"
+        subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=init, check=True)
+    else:
+        init = snapshot_download("Antonyo/tiny-eyes-v2-r12a-sft", revision="step34",
+                                 cache_dir="/hf-cache", local_files_only=True)
     out = Path(f"/workspace/hf_{run}_sft")
     if out.exists():
         raise FileExistsError(out)
@@ -37,7 +42,7 @@ def train(run: str, data: bytes):
 
 
 @app.local_entrypoint()
-def main(run: str, data: str):
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", run):
-        raise ValueError("Use a simple run name")
-    print(train.remote(run, Path(data).read_bytes()))
+def main(run: str, data: str, parent: str = ""):
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", run) or not re.fullmatch(r"[A-Za-z0-9_-]*", parent):
+        raise ValueError("Use simple run names")
+    print(train.remote(run, Path(data).read_bytes(), parent))
