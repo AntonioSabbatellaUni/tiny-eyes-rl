@@ -167,3 +167,4 @@ One line per event: what we tried, and whether it worked.
 - ✅ 2026-12-23: new development exam (6 MiniWoB types not in the r14b/r15b data, 90 episodes; form-sequence-3 turned out to be in the r12sft data): A 30/90, r14b 23/90 (3 won, 10 lost, p = 0.09). Used for decisions instead of the 13 frozen test types.
 - ✅ 2026-12-23: 35B collection on 5 types not in r14b (4 were already in r12sft) (Modal, under 7 min, 80 episodes, no errors): 44 wins, 38 clean; 16 of the clean ones are click-button.
 - ⚠️ 2026-12-23: r15b (SFT on r14b, 26 steps, 5 added types): 27/90 on the development exam, above r14b (5 won, 1 lost) and below A (4 won, 7 lost); all within noise, keep A. Details: results/v2/2026-12-23_r15b.md.
+- ⚠️ 2026-12-23: r15 (same data as r15b, but SFT on A): 24/90 on the development exam against 30 for A (2 won, 8 lost, p = 0.11) and 27 for r15b. Starting from A did not score higher (r15 vs r15b 0 won, 3 lost, p = 0.25); keep A. Same results file.
