@@ -111,16 +111,16 @@ graph LR
 
   C is not a clear gain, so r12a-sft stays the control. The trained 0.8B is far ahead of the stock 2B on WebShop.
   [results/v2/2026-12-13_r13_recovery.md](results/v2/2026-12-13_r13_recovery.md).
-- **r13a-teacher** on dev panels (no MiniWoB run, no frozen eval): 11 live successes against 13 for A on 36 valid
-  pairs out of 57, and WebShop 0.664 against 0.710 on 29 goals. It missed the promotion gate, so r12a-sft stays
-  the control. The pairs are too few to prove a regression.
-  [results/v2/2026-12-21_r13a.md](results/v2/2026-12-21_r13a.md).
-- **r14b-teacher**: on nine trained MiniWoB families with new seeds, 52/135 against 35/135 for A. On the 13 frozen
-  test families, 63/130 for both. It learned the trained tasks in part but did not generalize, so r12a-sft stays the
-  control. [results/v2/2026-12-22_r14b.md](results/v2/2026-12-22_r14b.md).
-- **r15b-variety**: r14b trained further with five added task types, four of them already seen by r12sft. On a
-  development exam of six types left out of both runs: A 30/90, r14b 23/90, r15b 27/90. The same data on top of A (r15) gives 24/90. The differences are within noise, so r12a-sft stays the control.
-  [results/v2/2026-12-23_r15b.md](results/v2/2026-12-23_r15b.md).
+- **More SFT on 35B traces (r13a to r15)**: four runs, none better than A on tasks left out of training, so
+  r12a-sft stays the control. The exams differ, so compare only within a row:
+
+| run | A | new run | exam | details |
+|---|---|---|---|---|
+| r13a-teacher | 13 | 11 | 36 live task pairs | [r13a](results/v2/2026-12-21_r13a.md) |
+| r14b-teacher | 35 | **52** | 135 episodes, trained task types, new seeds | [r14b](results/v2/2026-12-22_r14b.md) |
+| r14b-teacher | 63 | 63 | 130 episodes, 13 frozen test types | same file |
+| r15b-variety (from r14b) | 30 | 27 | 90 episodes, 6 types left out | [r15](results/v2/2026-12-23_r15b.md) |
+| r15-variety (from A) | 30 | 24 | same 90 episodes | same file |
 
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
 
