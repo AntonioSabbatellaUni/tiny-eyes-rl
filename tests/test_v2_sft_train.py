@@ -41,7 +41,7 @@ def test_run_sft_box_dry_run_pulls_r10_trains_and_seals_the_export():
     assert "SHA256SUMS" in lines[3] and len(lines) == 4  # published only after the export is sealed
 
 
-HF = Path("/Users/antoniosb/projects/tiny-eyes-rl/runs/v2-smoke/hf")
+HF = Path.home() / "projects/tiny-eyes-rl/runs/v2-smoke/hf"
 
 
 def _image_row():
