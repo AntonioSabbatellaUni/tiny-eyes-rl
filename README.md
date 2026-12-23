@@ -88,6 +88,7 @@ graph LR
   r12a -- "SFT @step34" --> r13a["r13a-teacher<br/>35B traces from live and self-hosted sites, 59 steps<br/>gate not met: kept A"]
   r12a -- "SFT @step34" --> r14b["r14b-teacher<br/>full 35B MiniWoB episodes, 26 steps<br/>trained tasks up, new tasks equal: kept A"]
   r14b -- "SFT" --> r15b["r15b-variety<br/>five added task types, 26 steps<br/>dev exam 27/90, A 30/90: kept A"]
+  r12a -- "SFT @step34" --> r15["r15-variety<br/>same data as r15b, 26 steps<br/>dev exam 24/90: kept A"]
   r12a -. "harness only, no training" .-> h["live harness modes<br/>recovery / history / progress<br/>no gain"]:::dead
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
@@ -118,7 +119,7 @@ graph LR
   test families, 63/130 for both. It learned the trained tasks in part but did not generalize, so r12a-sft stays the
   control. [results/v2/2026-12-22_r14b.md](results/v2/2026-12-22_r14b.md).
 - **r15b-variety**: r14b trained further with five added task types, four of them already seen by r12sft. On a
-  development exam of six types left out of both runs: A 30/90, r14b 23/90, r15b 27/90. The differences are within noise, so r12a-sft stays the control.
+  development exam of six types left out of both runs: A 30/90, r14b 23/90, r15b 27/90. The same data on top of A (r15) gives 24/90. The differences are within noise, so r12a-sft stays the control.
   [results/v2/2026-12-23_r15b.md](results/v2/2026-12-23_r15b.md).
 
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
