@@ -163,3 +163,7 @@ One line per event: what we tried, and whether it worked.
 - ❌ 2026-12-22: r14a trained on prompts that contained the answers (`latest` history mode). Invalid, do not use.
 - ❌ 2026-12-22: first full r14b run out of GPU memory at step 8; logits are now computed only where the loss needs them (#116).
 - ⚠️ 2026-12-22: r14b (SFT on A, 26 steps): trained families 52/135 vs A 35/135, test families 63/130 vs 63/130. Learns what it sees, no transfer; keep A. Details: results/v2/2026-12-22_r14b.md.
+## 2026-12-23
+- ✅ 2026-12-23: new development exam (6 MiniWoB types kept out of SFT, 90 episodes): A 30/90, r14b 23/90 (3 won, 10 lost, p = 0.09). Used for decisions instead of the 13 frozen test types.
+- ✅ 2026-12-23: 35B collection on 5 new types (Modal, under 7 min, 80 episodes, no errors): 44 wins, 38 clean; 16 of the clean ones are click-button.
+- ⚠️ 2026-12-23: r15b (SFT on r14b, 26 steps, new types): 27/90 on the development exam, above r14b (5 won, 1 lost) and below A (4 won, 7 lost); all within noise, keep A. Details: results/v2/2026-12-23_r15b.md.

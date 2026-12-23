@@ -87,6 +87,7 @@ graph LR
   r12a -- "SFT @step34" --> r13["r13-recovery-sft (C)<br/>recovery traces, 12 updates<br/>mixed: kept A"]
   r12a -- "SFT @step34" --> r13a["r13a-teacher<br/>35B traces from live and self-hosted sites, 59 steps<br/>gate not met: kept A"]
   r12a -- "SFT @step34" --> r14b["r14b-teacher<br/>full 35B MiniWoB episodes, 26 steps<br/>trained tasks up, new tasks equal: kept A"]
+  r14b -- "SFT" --> r15b["r15b-variety<br/>five more task types, 26 steps<br/>dev exam 27/90, A 30/90: kept A"]
   r12a -. "harness only, no training" .-> h["live harness modes<br/>recovery / history / progress<br/>no gain"]:::dead
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
@@ -116,6 +117,9 @@ graph LR
 - **r14b-teacher**: on nine trained MiniWoB families with new seeds, 52/135 against 35/135 for A. On the 13 frozen
   test families, 63/130 for both. It learned the trained tasks in part but did not generalize, so r12a-sft stays the
   control. [results/v2/2026-12-22_r14b.md](results/v2/2026-12-22_r14b.md).
+- **r15b-variety**: r14b trained further with five new task types. On a development exam of six types kept out of
+  fine-tuning: A 30/90, r14b 23/90, r15b 27/90. The differences are within noise, so r12a-sft stays the control.
+  [results/v2/2026-12-23_r15b.md](results/v2/2026-12-23_r15b.md).
 
 Training reward includes the train-only WebShop perfect-purchase bonus (up to +0.5), so it can exceed 1.
 
