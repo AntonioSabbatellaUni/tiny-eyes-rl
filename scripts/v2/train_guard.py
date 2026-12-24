@@ -31,7 +31,7 @@ def infra_failures(text):
         if INFRA in line:
             count += 1
             worst = max(worst, count)
-        elif parse_steps(line):
+        elif "step:" in line:  # also the validation-only line before training
             count = 0
     return worst
 

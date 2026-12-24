@@ -355,4 +355,5 @@ def test_guard_counts_browser_failures_per_step():
     assert guard.INFRA in (SCRIPTS / "vast_pilot.sh").read_text()
     step, fail = "step:{} - actor/entropy:0.3 - actor/grad_norm:2.0\n", guard.INFRA + "\n"
     assert guard.infra_failures(fail * 6 + step.format(1) + fail * 6 + step.format(2)) == 6
+    assert guard.infra_failures(fail * 4 + "step:0 - val-core/x:0.4\n" + fail * 3 + step.format(1)) == 4
     assert guard.infra_failures(step.format(1) + fail * 7) == 7  # the unfinished step counts
