@@ -58,7 +58,7 @@ def test_pilot_settings_match_the_owner_spec():
     longest = int(env["PILOT_MAX_PROMPT_LEN"]) + int(env["PILOT_MAX_RESPONSE_LEN"])
     assert longest <= int(env["PILOT_PPO_MAX_TOKEN_LEN_PER_GPU"])
     assert longest <= int(env["PILOT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU"])
-    assert env["PILOT_INIT_MODEL"] == "Antonyo/tiny-eyes-v2-v2pilot4-fast10@step10"
+    assert env["PILOT_INIT_MODEL"] == "Antonyo/tiny-eyes-v2-r12a-sft@step34"
     assert int(env["PILOT_MAX_PROMPT_LEN"]) >= 1210  # measured longest first prompt of the broader curriculum
     assert len(env["PILOT_INIT_MODEL_SHA256"]) == 64
     assert 10 <= int(env["PILOT_UPDATES"]) <= 20
@@ -152,7 +152,7 @@ def test_launcher_dry_run_prints_every_step_and_touches_nothing(tmp_path):
     assert "PUT https://console.vast.ai/api/v0/instances/424242/" in out
     assert "HARD_STOP_HOURS=8" in out
     assert "enable_thinking=true" in out
-    assert "thought_budget=512" in out and "init=Antonyo/tiny-eyes-v2-v2pilot4-fast10@step10" in out
+    assert "thought_budget=512" in out and "init=Antonyo/tiny-eyes-v2-r12a-sft@step34" in out
     assert "sha256sum /workspace/models/v2pilot-init/model.safetensors" in out
     assert "TINY_EYES_V2_ENV_URL" in out and "never printed" in out
     assert "v1 template build" in out and "0.23.1rc" in out
@@ -331,7 +331,7 @@ def test_divergence_guard_needs_two_consecutive_bad_steps():
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)
     ok = "step:12 - actor/entropy:np.float64(0.9) - actor/grad_norm:4.0\n"
-    low_entropy = "step:13 - actor/entropy:np.float64(0.55) - actor/grad_norm:5.0\n"
+    low_entropy = "step:13 - actor/entropy:np.float64(0.4) - actor/grad_norm:5.0\n"
     high_grad = "step:15 - actor/entropy:0.8 - actor/grad_norm:15.2\n"
     val = "step:14 - val-core/miniwob/reward/mean@1:0.4\n"  # no actor metrics: ignored
     assert not guard.diverged(guard.parse_steps(ok + low_entropy))
@@ -339,3 +339,21 @@ def test_divergence_guard_needs_two_consecutive_bad_steps():
     assert guard.diverged(guard.parse_steps(high_grad + high_grad.replace("15:", "16:")))  # grad only
     nan = "step:16 - actor/entropy:0.8 - actor/grad_norm:np.float64(nan)\n"
     assert guard.diverged(guard.parse_steps(high_grad + nan))
+    # r12-rl started at 0.32 and trained well at 0.25: only a drop below half of the first step stops a run
+    low_start = "step:1 - actor/entropy:0.32 - actor/grad_norm:2.0\n"
+    dips = "".join(f"step:{i} - actor/entropy:{{}} - actor/grad_norm:2.0\n" for i in (2, 3))
+    assert not guard.diverged(guard.parse_steps(low_start + dips.format(0.25, 0.25)))
+    assert guard.diverged(guard.parse_steps(low_start + dips.format(0.15, 0.15)))
+
+
+def test_guard_counts_browser_failures_per_step():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("train_guard", SCRIPTS / "train_guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+    assert guard.INFRA in (ROOT / "src/tiny_eyes/train/v2_agent_loop.py").read_text()
+    assert guard.INFRA in (SCRIPTS / "vast_pilot.sh").read_text()
+    step, fail = "step:{} - actor/entropy:0.3 - actor/grad_norm:2.0\n", guard.INFRA + "\n"
+    assert guard.infra_failures(fail * 6 + step.format(1) + fail * 6 + step.format(2)) == 6
+    assert guard.infra_failures(fail * 4 + "step:0 - val-core/x:0.4\n" + fail * 3 + step.format(1)) == 4
+    assert guard.infra_failures(step.format(1) + fail * 7) == 7  # the unfinished step counts
