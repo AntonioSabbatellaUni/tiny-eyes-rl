@@ -32,7 +32,7 @@
   },
   "webshop": {
    "train": 48,
-   "dropped_no_variance": 4,
+   "dropped_no_variance": 0,
    "dropped_easy": 0,
    "eval_only": 0,
    "blocked": 0,
