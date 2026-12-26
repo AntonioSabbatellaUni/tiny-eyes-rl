@@ -89,7 +89,7 @@ graph LR
   r12a -- "SFT @step34" --> r14b["r14b-teacher<br/>full 35B MiniWoB episodes, 26 steps<br/>trained tasks up, new tasks equal: kept A"]
   r14b -- "SFT" --> r15b["r15b-variety<br/>five added task types, 26 steps<br/>dev exam 27/90, A 30/90: kept A"]
   r12a -- "SFT @step34" --> r15["r15-variety<br/>same data as r15b, 26 steps<br/>dev exam 24/90: kept A"]
-  r12a -- "GRPO @step34" --> r16["r16<br/>RL, 20 updates<br/>dev exam: WebShop 0.792 vs 0.716, MiniWoB 57 vs 55<br/>candidate, frozen exam not run"]
+  r12a -- "GRPO @step34" --> r16["r16<br/>RL, 20 updates<br/>dev exam: WebShop 0.792 vs 0.716, MiniWoB 57/90 vs 55/90<br/>candidate, frozen exam not run"]
   r12a -. "harness only, no training" .-> h["live harness modes<br/>recovery / history / progress<br/>no gain"]:::dead
   classDef dead fill:#eee,stroke:#999,color:#777
   classDef ref fill:#dff3e4,stroke:#2e8b57
