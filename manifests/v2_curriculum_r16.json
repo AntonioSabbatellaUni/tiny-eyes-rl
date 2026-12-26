@@ -23,7 +23,7 @@
  ],
  "summary": {
   "miniwob": {
-   "train": 15,
+   "train": 13,
    "dropped_no_variance": 0,
    "dropped_easy": 0,
    "eval_only": 0,
@@ -50,21 +50,6 @@
  "tasks": [
   {
    "env": "miniwob",
-   "task": "browsergym/miniwob.click-collapsible",
-   "family": "click-collapsible",
-   "rollouts": 16,
-   "success_rate": 0.875,
-   "groups": {
-    "all_success": 0,
-    "all_fail": 0,
-    "mixed": 2
-   },
-   "weight": 0.019471,
-   "status": "train",
-   "reason": "2 mixed group(s)"
-  },
-  {
-   "env": "miniwob",
    "task": "browsergym/miniwob.click-collapsible-2",
    "family": "click-collapsible-2",
    "rollouts": 16,
@@ -74,7 +59,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.027121,
+   "weight": 0.030327,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -89,7 +74,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.027121,
+   "weight": 0.030327,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -104,7 +89,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.019471,
+   "weight": 0.021773,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -119,7 +104,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.041724,
+   "weight": 0.046656,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -134,7 +119,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.041724,
+   "weight": 0.046656,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -149,7 +134,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.043811,
+   "weight": 0.04899,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -164,7 +149,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.038247,
+   "weight": 0.042768,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -179,7 +164,7 @@
     "all_fail": 0,
     "mixed": 1
    },
-   "weight": 0.027121,
+   "weight": 0.030327,
    "status": "train",
    "reason": "1 mixed group(s)"
   },
@@ -194,7 +179,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.019471,
+   "weight": 0.021773,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -209,22 +194,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.033379,
-   "status": "train",
-   "reason": "2 mixed group(s)"
-  },
-  {
-   "env": "miniwob",
-   "task": "browsergym/miniwob.social-media-all",
-   "family": "social-media-all",
-   "rollouts": 16,
-   "success_rate": 0.25,
-   "groups": {
-    "all_success": 0,
-    "all_fail": 0,
-    "mixed": 2
-   },
-   "weight": 0.033379,
+   "weight": 0.037325,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -239,7 +209,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.044506,
+   "weight": 0.049767,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -254,7 +224,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.041724,
+   "weight": 0.046656,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
@@ -269,7 +239,7 @@
     "all_fail": 0,
     "mixed": 2
    },
-   "weight": 0.041724,
+   "weight": 0.046656,
    "status": "train",
    "reason": "2 mixed group(s)"
   },
