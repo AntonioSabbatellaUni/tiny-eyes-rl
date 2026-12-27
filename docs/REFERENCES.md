@@ -62,10 +62,10 @@ Papers we use or may use when planning experiments. The notes come from the abst
   Steering vectors added to activations change general behavior (honesty, tone, refusals).
   Use: a research idea for biasing reasoning toward a chosen action.
 
-## RL for small multi-turn agents (added 2026-12-27; abstracts and result tables read)
+## RL for small multi-turn agents (added 2026-12-27; abstracts read, result tables where available)
 - **A Learning-Rate-Gated Failure of GRPO in a Small Language and Vision-Language Model Web Agent** (2026) — https://arxiv.org/abs/2607.12640
-  4B-8B web agents on MiniWoB: GRPO after SFT adds nothing on mastered tasks, and +22 points on tasks the model solves only sometimes; higher learning rates make it worse.
-  Use: train only on tasks with mixed results; keep 1e-6.
+  4B-8B web agents on MiniWoB: GRPO after SFT adds no credible gain on mastered tasks or on tasks with 20-80% success; +22 points on 10 tasks where sampling beats greedy; higher learning rates make it worse.
+  Use: look for tasks where sampled tries succeed and the greedy one fails; keep 1e-6.
 - **Learning to Reason at the Frontier of Learnability** (2025) — https://arxiv.org/abs/2502.12272
   Many training questions are solved by all tries or by none and give no signal; sampling those solved sometimes trains better. Math, not agents.
   Use: choose RL tasks by mixed results, and screen again when the starting model changes.
