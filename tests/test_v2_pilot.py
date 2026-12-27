@@ -199,7 +199,7 @@ def test_python_entrypoints_compile():
 
 
 def _offer(**overrides):
-    base = {"id": 1, "gpu_name": "RTX 3090", "gpu_ram": 24576, "gpu_frac": 1.0, "num_gpus": 1,
+    base = {"id": 1, "gpu_name": "RTX A6000", "gpu_ram": 49152, "gpu_frac": 1.0, "num_gpus": 1,
             "rentable": True, "rented": False, "verification": "verified", "reliability2": 0.995,
             "cpu_ram": 131072, "cpu_cores_effective": 32.0, "disk_space": 500.0, "dph_total": 0.45,
             "inet_up": 500.0, "inet_down": 500.0, "driver_version": "595", "cuda_max_good": 13.2,
@@ -218,15 +218,17 @@ def test_offer_filter_keeps_only_full_reliable_big_offers():
     bad = [
         _offer(id=2, gpu_frac=0.5), _offer(id=3, num_gpus=2), _offer(id=4, rented=True),
         _offer(id=5, rentable=False), _offer(id=6, verification="unverified"),
-        _offer(id=7, reliability2=0.98), _offer(id=8, cpu_ram=60 * 1024),
+        _offer(id=7, reliability2=0.98), _offer(id=8, cpu_ram=59 * 1024),
         _offer(id=9, cpu_cores_effective=12.0), _offer(id=10, disk_space=50.0),
+        _offer(id=12, gpu_name="CMP 170HX", gpu_ram=40 * 1024),
     ]
     cheaper = _offer(id=11, dph_total=0.30)
     kept = mod.select([good, *bad, cheaper])
     assert [o["id"] for o in kept] == [11, 1]  # cheapest first, nothing else
     query = mod.build_query("RTX 4090")
     assert query["gpu_name"] == {"eq": "RTX 4090"} and query["gpu_frac"] == {"eq": 1.0}
-    assert query["reliability2"] == {"gte": 0.98} and query["cpu_ram"] == {"gte": 64 * 1024}
+    assert query["reliability2"] == {"gte": 0.98} and query["cpu_ram"] == {"gte": 60 * 1024}
+    assert "CMP 170HX" in mod.GPUS and query["gpu_ram"] == {"gte": 44 * 1024}
 
 
 def test_pilot_budget_model_is_monotonic_and_labelled():
@@ -239,6 +241,8 @@ def test_pilot_budget_model_is_monotonic_and_labelled():
     # slower upload makes the post-training tail longer
     assert mod.pilot_hours(4.0, inet_up_mbps=50) > mod.pilot_hours(4.0, inet_up_mbps=5000)
     row = mod.summarize(_offer(id=77, dph_total=0.5, inet_up=400))
+    assert mod.gb_price(row) == "?/?"  # a missing price is not a free one
+    assert mod.gb_price(mod.summarize(_offer(inet_down_cost=0.0, inet_up_cost=0.02))) == "0.000/0.020"
     assert row["usd_base"] == pytest.approx(row["hours_base"] * 0.5, abs=0.01)
     assert row["usd_low"] < row["usd_base"] < row["usd_high"]
 
