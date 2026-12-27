@@ -61,3 +61,29 @@ Papers we use or may use when planning experiments. The notes come from the abst
 - **Steering Llama 2 via Contrastive Activation Addition (CAA)** (2023, ACL 2024) — https://arxiv.org/abs/2312.06681
   Steering vectors added to activations change general behavior (honesty, tone, refusals).
   Use: a research idea for biasing reasoning toward a chosen action.
+
+## RL for small multi-turn agents (added 2026-12-27; abstracts and result tables read)
+- **A Learning-Rate-Gated Failure of GRPO in a Small Language and Vision-Language Model Web Agent** (2026) — https://arxiv.org/abs/2607.12640
+  4B-8B web agents on MiniWoB: GRPO after SFT adds nothing on mastered tasks, and +22 points on tasks the model solves only sometimes; higher learning rates make it worse.
+  Use: train only on tasks with mixed results; keep 1e-6.
+- **Learning to Reason at the Frontier of Learnability** (2025) — https://arxiv.org/abs/2502.12272
+  Many training questions are solved by all tries or by none and give no signal; sampling those solved sometimes trains better. Math, not agents.
+  Use: choose RL tasks by mixed results, and screen again when the starting model changes.
+- **GiGPO: Group-in-Group Policy Optimization** (2025) — https://arxiv.org/abs/2505.10978
+  Compares single steps taken from the same page state; Qwen2.5-1.5B on WebShop: GRPO 56.8% success, GiGPO 67.4%, 150 updates at 1e-6.
+  Use: size of a full run; step-level credit as a later idea.
+- **SPEAR: Self-imitation with Progressive Exploration** (2025) — https://arxiv.org/abs/2509.22601
+  Replays the agent's own good episodes during RL; 1.5B on WebShop: 56.8% to 74.2% with replay alone, 77.5% in full.
+  Use: keep and replay perfect episodes.
+- **ATOD: Annealed Turn-Aware On-Policy Distillation** (2026) — https://arxiv.org/abs/2606.27814
+  Distillation first, then more and more RL; best average of the methods compared for 0.6B, 1.7B and 4B students, with a teacher trained on the same tasks.
+  Use: order of phases if `gkd_train.py` works; needs a teacher that beats the student.
+- **TCOD: Temporal Curriculum On-Policy Distillation** (2026) — https://arxiv.org/abs/2604.24005
+  Plain on-policy distillation becomes unstable over many turns with small students; starting from short episodes helps.
+  Use: start distillation on short tasks.
+- **VH-GPO: Verified Handoff** (2026) — https://arxiv.org/abs/2610.14000
+  When all tries fail, a teacher rescues the episode and hands control back early; kept only if the task succeeds.
+  Use: a way to learn from groups where all 8 tries fail.
+- **RLDM: Reinforcement Learning with Decision Models** (2026) — https://arxiv.org/abs/2611.27068
+  A yes/no question per step gives step-level reward; over 10 points above GRPO on WebShop at 1.5B.
+  Use: for example, "are all requested options selected?" before buying.
