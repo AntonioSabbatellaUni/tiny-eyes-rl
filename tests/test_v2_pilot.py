@@ -228,7 +228,7 @@ def test_offer_filter_keeps_only_full_reliable_big_offers():
     query = mod.build_query("RTX 4090")
     assert query["gpu_name"] == {"eq": "RTX 4090"} and query["gpu_frac"] == {"eq": 1.0}
     assert query["reliability2"] == {"gte": 0.98} and query["cpu_ram"] == {"gte": 60 * 1024}
-    assert "CMP 170HX" in mod.GPUS
+    assert "CMP 170HX" in mod.GPUS and query["gpu_ram"] == {"gte": 44 * 1024}
 
 
 def test_pilot_budget_model_is_monotonic_and_labelled():
@@ -241,6 +241,8 @@ def test_pilot_budget_model_is_monotonic_and_labelled():
     # slower upload makes the post-training tail longer
     assert mod.pilot_hours(4.0, inet_up_mbps=50) > mod.pilot_hours(4.0, inet_up_mbps=5000)
     row = mod.summarize(_offer(id=77, dph_total=0.5, inet_up=400))
+    assert mod.gb_price(row) == "?/?"  # a missing price is not a free one
+    assert mod.gb_price(mod.summarize(_offer(inet_down_cost=0.0, inet_up_cost=0.02))) == "0.000/0.020"
     assert row["usd_base"] == pytest.approx(row["hours_base"] * 0.5, abs=0.01)
     assert row["usd_low"] < row["usd_base"] < row["usd_high"]
 

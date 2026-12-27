@@ -23,7 +23,7 @@ KEY_FILE = Path.home() / ".config/vastai/vast_api_key"
 GPUS = ("CMP 170HX", "RTX 4090", "RTX A6000", "RTX 6000Ada", "A40", "L40S")
 MIN_RELIABILITY = 0.98
 MIN_RAM_GB = 60          # 64 GB hosts list ~63; r16 (64 episodes at once) peaked at 50 GB
-MIN_GPU_RAM_GB = 44      # r16 peaked at 42 GB; drops the 24 GB RTX 4090 and the 40 GB CMP 170HX
+MIN_GPU_RAM_GB = 44      # the r16 test update peaked at 42 GB (the run at 39); drops the 24 GB RTX 4090 and the 40 GB CMP 170HX
 MIN_CORES = 16
 MIN_DISK_GB = 100
 
@@ -107,6 +107,11 @@ def summarize(offer: dict) -> dict:
     return row
 
 
+def gb_price(row: dict) -> str:
+    """Download/upload price per GB; a missing price must not look free. The $ estimates leave bandwidth out."""
+    return "/".join("?" if row[k] is None else f"{row[k]:.3f}" for k in ("usd_per_gb_down", "usd_per_gb_up"))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--top", type=int, default=5)
@@ -132,11 +137,11 @@ def main() -> int:
         "selected": len(rows), "rows": rows}, indent=1))
 
     print(f"queried {stamp}: returned per GPU {per_gpu}; {len(rows)} pass the filters")
-    header = ("offer    gpu          $/h    $/GB   rel    cores  ramGB  diskGB  up_Mbps  h(base)  $(base)  "
+    header = ("offer    gpu          $/h    $/GB down/up  rel    cores  ramGB  diskGB  up_Mbps  h(base)  $(base)  "
               "$(low)  $(high)  geo")
-    print(header)
+    print(header)  # $ columns: GPU time only, bandwidth is extra
     for r in rows[: args.top]:
-        print(f"{r['offer_id']:<9}{r['gpu']:<13}{r['usd_per_h']:<7}{r['usd_per_gb_down'] or 0:<7.3f}{r['reliability']:<7}"
+        print(f"{r['offer_id']:<9}{r['gpu']:<13}{r['usd_per_h']:<7}{gb_price(r):<14}{r['reliability']:<7}"
               f"{r['cpu_cores_eff']:<7}{r['ram_gb']:<7}{r['disk_gb']:<8}{r['inet_up_mbps']:<9}"
               f"{r['hours_base']:<9}{r['usd_base']:<9}{r['usd_low']:<8}{r['usd_high']:<9}{r['geo']}")
     print(f"wrote {out}")
