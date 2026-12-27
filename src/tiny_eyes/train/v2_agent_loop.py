@@ -32,7 +32,7 @@ import zlib
 from dataclasses import dataclass, field
 from uuid import uuid4
 
-from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput, register
+from verl.experimental.agent_loop.agent_loop import AgentLoopBase, AgentLoopOutput
 
 from tiny_eyes.train.episode import EnvError
 from tiny_eyes.train.v2_env import EnvInfraError, _TransportError, open_env
@@ -116,7 +116,9 @@ def _observation(msgs: list[dict]) -> dict:
     return last
 
 
-@register("tiny_eyes_v2")
+# No veRL @register here: it runs at import, after veRL has read configs/agent_loop_v2_*.yaml, and replaced that
+# entry with an empty one. All v2 RL runs up to r16 then used the defaults below: 128 thinking tokens and no first
+# screenshot. The YAML entry (name tiny_eyes_v2) is the only registration.
 class TinyEyesV2AgentLoop(AgentLoopBase):
     # Appended user/tool turns go through ct_merge_context_msg, including image-bearing messages.
     merges_context_messages = True
@@ -547,6 +549,7 @@ class TinyEyesV2AgentLoop(AgentLoopBase):
                 "gen_s": round(timing["gen"], 2), "turn_times": turn_times,
                 "action_format": "tools" if TOOLS_MODE else "text", "prompt_version": PROMPT_VERSION,
                 "tool_names": [t["function"]["name"] for t in st.tools], "action_tokens": self.action_tokens,
+                "max_new_tokens": self.max_new_tokens, "screenshot_policy": policy,
                 "text": self.tokenizer.decode(st.prompt_ids, skip_special_tokens=False)})
             return AgentLoopOutput(
                 prompt_ids=prompt_out,
