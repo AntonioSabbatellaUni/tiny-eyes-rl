@@ -3,7 +3,7 @@
     python3 scripts/v2/vast_offers.py [--top 5] [--out runs/vast_offers_<utc>.json]
 
 Filters (SPEC_V2 §9 and the owner's shortlist): verified, rentable, not rented, one full GPU
-(gpu_frac == 1), reliability2 > 0.98, >= 64 GB host RAM, >= 16 effective CPU cores,
+(gpu_frac == 1) with >= 44 GB, reliability2 > 0.98, >= 60 GB host RAM, >= 16 effective CPU cores,
 >= 100 GB disk. The API key is read into a 0600 curl header file that is removed afterwards and
 is never printed.
 """
@@ -20,9 +20,10 @@ from pathlib import Path
 
 API = "https://console.vast.ai/api/v0/bundles/"
 KEY_FILE = Path.home() / ".config/vastai/vast_api_key"
-GPUS = ("RTX 3090", "RTX 4090", "RTX A6000", "L40S")
+GPUS = ("CMP 170HX", "RTX 4090", "RTX A6000", "RTX 6000Ada", "A40", "L40S")
 MIN_RELIABILITY = 0.98
-MIN_RAM_GB = 64
+MIN_RAM_GB = 60          # 64 GB hosts list ~63; r16 (64 episodes at once) peaked at 50 GB
+MIN_GPU_RAM_GB = 44      # r16 peaked at 42 GB; drops the 24 GB RTX 4090 and the 40 GB CMP 170HX
 MIN_CORES = 16
 MIN_DISK_GB = 100
 
@@ -38,7 +39,7 @@ def build_query(gpu: str) -> dict:
     return {
         "verified": {"eq": True}, "rentable": {"eq": True}, "rented": {"eq": False},
         "external": {"eq": False}, "num_gpus": {"eq": 1}, "gpu_frac": {"eq": 1.0},
-        "gpu_name": {"eq": gpu}, "reliability2": {"gte": MIN_RELIABILITY},
+        "gpu_name": {"eq": gpu}, "gpu_ram": {"gte": MIN_GPU_RAM_GB * 1024}, "reliability2": {"gte": MIN_RELIABILITY},
         "cpu_ram": {"gte": MIN_RAM_GB * 1024}, "cpu_cores_effective": {"gte": MIN_CORES},
         "disk_space": {"gte": MIN_DISK_GB}, "type": "on-demand",
         "order": [["dph_total", "asc"]], "limit": 200,
@@ -75,7 +76,7 @@ def select(offers: list[dict]) -> list[dict]:
             continue
         if o.get("cpu_ram", 0) < MIN_RAM_GB * 1024 or o.get("cpu_cores_effective", 0) < MIN_CORES:
             continue
-        if o.get("disk_space", 0) < MIN_DISK_GB:
+        if o.get("disk_space", 0) < MIN_DISK_GB or o.get("gpu_ram", 0) < MIN_GPU_RAM_GB * 1024:
             continue
         keep.append(o)
     return sorted(keep, key=lambda o: o["dph_total"])
@@ -94,6 +95,7 @@ def summarize(offer: dict) -> dict:
         "offer_id": offer["id"], "gpu": offer["gpu_name"], "gpu_ram_gb": round(offer["gpu_ram"] / 1024, 1),
         "usd_per_h": round(offer["dph_total"], 3), "reliability": round(offer["reliability2"], 4),
         "cpu_cores_eff": offer["cpu_cores_effective"], "ram_gb": round(offer["cpu_ram"] / 1024, 1),
+        "usd_per_gb_down": offer.get("inet_down_cost"), "usd_per_gb_up": offer.get("inet_up_cost"),
         "disk_gb": round(offer["disk_space"], 0), "inet_down_mbps": round(offer.get("inet_down") or 0, 1),
         "inet_up_mbps": round(up, 1), "driver": offer.get("driver_version"),
         "cuda_max": offer.get("cuda_max_good"), "geo": offer.get("geolocation"),
@@ -125,15 +127,16 @@ def main() -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({"queried_utc": stamp, "filters": {
         "reliability2": f">{MIN_RELIABILITY}", "ram_gb_min": MIN_RAM_GB, "cores_eff_min": MIN_CORES,
+        "gpu_ram_gb_min": MIN_GPU_RAM_GB,
         "disk_gb_min": MIN_DISK_GB, "gpu_frac": 1, "gpus": list(GPUS)}, "returned_per_gpu": per_gpu,
         "selected": len(rows), "rows": rows}, indent=1))
 
     print(f"queried {stamp}: returned per GPU {per_gpu}; {len(rows)} pass the filters")
-    header = ("offer   gpu        $/h   rel    cores  ramGB  diskGB  up_Mbps  h(base)  $(base)  "
+    header = ("offer    gpu          $/h    $/GB   rel    cores  ramGB  diskGB  up_Mbps  h(base)  $(base)  "
               "$(low)  $(high)  geo")
     print(header)
     for r in rows[: args.top]:
-        print(f"{r['offer_id']:<8}{r['gpu']:<11}{r['usd_per_h']:<6}{r['reliability']:<7}"
+        print(f"{r['offer_id']:<9}{r['gpu']:<13}{r['usd_per_h']:<7}{r['usd_per_gb_down'] or 0:<7.3f}{r['reliability']:<7}"
               f"{r['cpu_cores_eff']:<7}{r['ram_gb']:<7}{r['disk_gb']:<8}{r['inet_up_mbps']:<9}"
               f"{r['hours_base']:<9}{r['usd_base']:<9}{r['usd_low']:<8}{r['usd_high']:<9}{r['geo']}")
     print(f"wrote {out}")
