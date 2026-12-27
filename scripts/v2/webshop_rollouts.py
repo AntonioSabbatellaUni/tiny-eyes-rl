@@ -165,6 +165,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
                     page, url, _ = http(req["method"], target, data)
                     result = "Action executed."
                 except urllib.error.HTTPError as exc:  # a link the server does not serve: rejected
+                    if exc.code >= 500:
+                        raise  # the server failed: repeat the episode as after an outage
                     item["kind"], result = "invalid", f"action_error: HTTP {exc.code}"
         episode["decisions"].append(item)
         error = result if item["kind"] == "invalid" else None
