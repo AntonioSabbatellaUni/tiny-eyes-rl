@@ -112,7 +112,8 @@ class _WebShopTree(HTMLParser):
 
 
 def open_retry(request, timeout: float, tries: int = 3):
-    """urlopen, but a WebShop server error (HTTP 5xx) is tried again: it is not the model's mistake. The last one raises."""
+    """urlopen, but a WebShop server error (HTTP 5xx) is tried again: it is not the model's mistake. The last one raises.
+    Safe to repeat: a purchase only computes the reward again from the same product and options."""
     for left in range(tries - 1, -1, -1):
         try:
             return urllib.request.urlopen(request, timeout=timeout)

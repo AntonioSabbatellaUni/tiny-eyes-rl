@@ -30,7 +30,7 @@ fi
 # Upstream debug print of every session on each purchase: with parallel episodes it fails while another session
 # starts ("dictionary changed size during iteration") and the purchase answers HTTP 500.
 sed -i 's/^\( *\)print(user_sessions)$/\1pass/' "$ROOT/web_agent_site/app.py"
-! grep -q 'print(user_sessions)' "$ROOT/web_agent_site/app.py"
+if grep -q 'print(user_sessions)' "$ROOT/web_agent_site/app.py"; then echo "WebShop debug print still there" >&2; exit 1; fi
 mkdir -p "$ROOT/data"
 cd "$ROOT/data"
 BASE=https://huggingface.co/datasets/YWZBrandon/webshop-data/resolve/ce990fff5aee388db2706f07820c578ab68e0453
