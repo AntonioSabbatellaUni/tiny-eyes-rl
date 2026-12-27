@@ -15,7 +15,10 @@ from __future__ import annotations
 import ast
 import json
 import re
+import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import html
 from html.parser import HTMLParser
 
@@ -106,6 +109,17 @@ class _WebShopTree(HTMLParser):
         self.close()
         self._flush()
         return "\n".join(self.lines), self.elements
+
+
+def open_retry(request, timeout: float, tries: int = 3):
+    """urlopen, but a WebShop server error (HTTP 5xx) is tried again: it is not the model's mistake. The last one raises."""
+    for left in range(tries - 1, -1, -1):
+        try:
+            return urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as err:
+            if err.code < 500 or not left:
+                raise
+            time.sleep(0.3)
 
 
 def _url_options(url: str) -> dict:
