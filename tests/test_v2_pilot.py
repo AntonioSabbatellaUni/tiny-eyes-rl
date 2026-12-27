@@ -361,3 +361,11 @@ def test_guard_counts_browser_failures_per_step():
     assert guard.infra_failures(fail * 6 + step.format(1) + fail * 6 + step.format(2)) == 6
     assert guard.infra_failures(fail * 4 + "step:0 - val-core/x:0.4\n" + fail * 3 + step.format(1)) == 4
     assert guard.infra_failures(step.format(1) + fail * 7) == 7  # the unfinished step counts
+
+
+def test_every_setting_the_agent_yaml_reads_is_exported():
+    import re
+    exported = " ".join(re.findall(r"^export (.*)", (SCRIPTS / "run_grpo_pilot.sh").read_text(), re.M))
+    for name in ("mm", "axtree"):
+        used = re.findall(r"oc\.env:(\w+)", (ROOT / f"configs/agent_loop_v2_{name}.yaml").read_text())
+        assert used and all(re.search(rf"\b{key}\b", exported) for key in used), used

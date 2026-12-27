@@ -132,7 +132,8 @@ def loop_mod(monkeypatch):
     base = types.ModuleType("verl.experimental.agent_loop.agent_loop")
     base.AgentLoopBase = _AgentLoopBase
     base.AgentLoopOutput = lambda **kwargs: SimpleNamespace(**kwargs)
-    base.register = lambda name: (lambda cls: cls)
+    base._agent_loop_registry = {"tiny_eyes_v2": {"_target_": "from the YAML", "max_new_tokens": 512}}
+    base.register = lambda name: lambda cls: base._agent_loop_registry.update({name: {"_target_": name}}) or cls
     for name in ("verl", "verl.experimental", "verl.experimental.agent_loop"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     monkeypatch.setitem(sys.modules, "verl.experimental.agent_loop.agent_loop", base)
@@ -142,6 +143,12 @@ def loop_mod(monkeypatch):
     monkeypatch.setitem(sys.modules, name, module)
     spec.loader.exec_module(module)
     return module
+
+
+def test_importing_the_loop_keeps_the_yaml_settings(loop_mod):
+    """veRL reads the YAML, then imports this module: r16 trained with 128 thinking tokens because of it."""
+    registry = sys.modules["verl.experimental.agent_loop.agent_loop"]._agent_loop_registry
+    assert registry["tiny_eyes_v2"]["max_new_tokens"] == 512
 
 
 class ScriptedServer:
@@ -802,7 +809,8 @@ def tools_mod(monkeypatch):
     base = types.ModuleType("verl.experimental.agent_loop.agent_loop")
     base.AgentLoopBase = _AgentLoopBase
     base.AgentLoopOutput = lambda **kwargs: SimpleNamespace(**kwargs)
-    base.register = lambda name: (lambda cls: cls)
+    base._agent_loop_registry = {"tiny_eyes_v2": {"_target_": "from the YAML", "max_new_tokens": 512}}
+    base.register = lambda name: lambda cls: base._agent_loop_registry.update({name: {"_target_": name}}) or cls
     for name in ("verl", "verl.experimental", "verl.experimental.agent_loop"):
         monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
     monkeypatch.setitem(sys.modules, "verl.experimental.agent_loop.agent_loop", base)
@@ -858,6 +866,7 @@ def test_tools_mode_episode(tools_mod, monkeypatch, env_type, tmp_path):
     rec = json.loads((tmp_path / f"traj_{os.getpid()}.jsonl").read_text())
     assert rec["action_format"] == "tools" and rec["prompt_version"].endswith("-tools-xy")
     assert rec["action_tokens"] >= 128 and "click" in rec["tool_names"]
+    assert rec["max_new_tokens"] and rec["screenshot_policy"]
     assert ("fill" in rec["tool_names"]) and (("hover" in rec["tool_names"]) == (env_type == "miniwob"))
 
 
