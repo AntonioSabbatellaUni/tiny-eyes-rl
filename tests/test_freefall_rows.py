@@ -19,10 +19,16 @@ def test_only_steps_that_worked_are_kept():
         call(1, "inspect 1 2 3 4"),  # only looks
         call(2, "I will click now\nclick 5 5"),  # not only commands
         call(3, "click 5 5"),
-        call(4, "press #9", confirmed="click 5 5"),  # fails, see the next feedback
-        call(5, 'type "Billing"\ninspect 1 2 3 4', "press #9 failed: gone", "click 5 5"),
-        call(6, "click 7 7", confirmed='click 5 5; type "Billing"', finish="length"),
-        call(20, "inspect 1 2 3 4", confirmed='click 5 5; type "Billing"'),  # shows the solved task
+        call(4, "press #9", confirmed="click 5 5 (ok)"),  # fails, see the next feedback
+        call(5, 'type "Billing"\ninspect 1 2 3 4', "press #9 failed: gone", "click 5 5 (ok)"),
+        call(6, "click 7 7", confirmed='click 5 5 (ok); type "Billing" (ok)', finish="length"),
+        call(7, "click 5 5", confirmed="x"),
+        call(
+            8, "wait 1", confirmed="click 5 50 (ok); click 5 5 (error: stale)"
+        ),  # another command, not the one before
+        call(
+            20, "inspect 1 2 3 4", confirmed='click 5 5 (ok); type "Billing" (ok)'
+        ),  # shows the solved task
         call(21, "click 1 1"),
     ]
     good, why = episode(calls, solved=10)

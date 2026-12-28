@@ -28,6 +28,13 @@ def field(text, name):
     return m.group(1) if m else ""
 
 
+def commands(history):
+    return re.split(
+        r"; (?=(?:click|double|move|drag|scroll|press|focus|type|wait|inspect|done|open|say|note)\b)",
+        history,
+    )
+
+
 def clean(text):
     """Remove traces of dropped looks: zoom notes in the feedback, inspect and wait in the list of done commands."""
     out = []
@@ -37,14 +44,7 @@ def clean(text):
             line = "Feedback: " + " | ".join(f) if f else None
         elif line.startswith("Confirmed commands"):
             h, v = line.split(": ", 1)
-            v = [
-                x
-                for x in re.split(
-                    r"; (?=(?:click|double|move|drag|scroll|press|focus|type|wait|inspect|done|open|say|note)\b)",
-                    v,
-                )
-                if not LOOK.match(x)
-            ]
+            v = [x for x in commands(v) if not LOOK.match(x)]
             line = f"{h}: " + ("; ".join(v) or "none")
         if line is not None:
             out.append(line)
@@ -82,7 +82,9 @@ def episode(calls, solved=None):
             continue
         after = parts(calls[i + 1]["request"])[1]
         fb = field(after, "Feedback")
-        done = field(after, "Confirmed commands")
+        ran = [
+            x for x in commands(field(after, "Confirmed commands")) if x.endswith(" (ok)")
+        ]  # each entry: command, maybe the element name, (ok) or (error: ...)
         if re.search(r"failed:|rejected|did not run|no valid command|skipped", fb):
             why["command failed"] += 1
             continue
@@ -92,7 +94,7 @@ def episode(calls, solved=None):
         lines = [line for line in lines if not line.startswith("done")]
         while lines and LOOK.match(lines[-1]):
             lines.pop()
-        if any(re.sub(r"\s+", " ", line.split(' "')[0]) not in done for line in lines):
+        if not all(any(x.startswith(line + " ") for x in ran) for line in lines):
             why["not all commands confirmed"] += 1
             continue
         if lines == last:
