@@ -728,8 +728,8 @@ PY
   else
     pull_round() {
       local verdict
-      verdict=$(rssh "grep -a -oE 'step:[0-9]+ .*' /workspace/logs/train_$RUN.log 2>/dev/null" \
-        | PILOT_GUARD_MIN_ENTROPY=$PILOT_GUARD_MIN_ENTROPY PILOT_GUARD_MAX_GRAD=$PILOT_GUARD_MAX_GRAD python3 "$REPO/scripts/v2/train_guard.py") || true
+      verdict=$(rssh "grep -a -oE 'step:[0-9]+ .*|env infra failure, restarting' /workspace/logs/train_$RUN.log 2>/dev/null" \
+        | python3 "$REPO/scripts/v2/train_guard.py") || true
       if [ -n "$verdict" ]; then  # divergence guard: kill the job's session; saved checkpoints stay
         say "!!!!!! DIVERGENCE GUARD: $verdict -> stopping training (exit 98) !!!!!!"
         GUARD_FIRED=1  # no more mini-evals for this run

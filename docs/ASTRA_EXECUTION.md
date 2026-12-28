@@ -132,12 +132,12 @@ the pilot. Do not use a default full-stage launch.
 export TINY_EYES_ACTION_FORMAT=tools TINY_EYES_V2_OBS_HISTORY=full PILOT_ENV_HOST=box
 export PILOT_VARIANT=mm PILOT_UPDATES=10 PILOT_SAVE_EVERY=5 PILOT_EVAL_EVERY=5
 export PILOT_INVALID_PENALTY=0 PILOT_EMPTY_PENALTY=0 PILOT_PERFECT_BONUS=0
-export PILOT_GUARD_MIN_ENTROPY=0.16 PILOT_GUARD_MAX_GRAD=10 PILOT_KL_COEF=0.01
+export PILOT_GUARD_ENTROPY_RATIO=0.5 PILOT_GUARD_MAX_GRAD=10 PILOT_KL_COEF=0.01
 export PILOT_HF_NATIVE=0 PILOT_COPY_NATIVE=0
 ```
 
-Set `PILOT_INIT_MODEL` and `PILOT_INIT_MODEL_SHA256` together. Replace the illustrative entropy
-floor with half the healthy starting entropy. Verify the effective configuration, group variance,
+Set `PILOT_INIT_MODEL` and `PILOT_INIT_MODEL_SHA256` together. The entropy
+floor is half of the first step. Verify the effective configuration, group variance,
 memory and token masks during smoke. Check validation at step 5. Stop on regressions.
 Use `astra.py frozen` for the locked control and winner, then score both files separately.
 

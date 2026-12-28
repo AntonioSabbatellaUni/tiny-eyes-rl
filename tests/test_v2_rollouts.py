@@ -102,3 +102,29 @@ def test_render_radios_show_group_and_selected_state():
     assert els["2"]["name"] == "x-large"
     assert els["2"]["target"] == "/item_page/s1/B1/k/1/{'size': 'x-large'}"
     assert "(selected)" not in render_webshop(ITEM_PAGE)[0].split("color")[0]
+
+
+def test_shop_server_errors_are_retried_but_missing_pages_are_not(monkeypatch):
+    import urllib.error
+    import pytest
+    from tiny_eyes import v2_rollouts as R
+    calls = []
+
+    def fake(codes):
+        def urlopen(request, timeout):
+            calls.append(request)
+            code = codes[min(len(calls), len(codes)) - 1]
+            if code != 200:
+                raise urllib.error.HTTPError("u", code, "x", {}, None)
+            return "page"
+        calls.clear()
+        monkeypatch.setattr(R.urllib.request, "urlopen", urlopen)
+
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    fake([500, 200])
+    assert R.open_retry("r", 1) == "page" and len(calls) == 2
+    for code, tries in ((500, 3), (404, 1)):
+        fake([code])
+        with pytest.raises(urllib.error.HTTPError):
+            R.open_retry("r", 1)
+        assert len(calls) == tries

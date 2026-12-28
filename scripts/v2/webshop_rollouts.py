@@ -38,7 +38,7 @@ from tiny_eyes.v2_policy import (BID_ERROR, PROMPT_VERSION, SCREENSHOT_OFF_ERROR
                                  tool_reject_reason, user_message)
 from tiny_eyes.v2_prompt_variants import tool_contract  # noqa: E402
 from tiny_eyes.v2_demo.generate import split_thinking  # noqa: E402
-from tiny_eyes.v2_rollouts import render_webshop, webshop_request  # noqa: E402
+from tiny_eyes.v2_rollouts import open_retry, render_webshop, webshop_request  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[2] / "manifests" / "v2_webshop_tasks.json"
 MAX_CONSECUTIVE_ERRORS = 8  # as miniwob_screen.py
@@ -66,7 +66,7 @@ def http(method, url, data=None, timeout=120):
     body = urllib.parse.urlencode(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=body, method=method)
     t0 = time.perf_counter()
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with open_retry(req, timeout) as r:
         page = r.read().decode("utf-8", "replace")
         final = r.geturl()
     return page, final, time.perf_counter() - t0
@@ -165,6 +165,8 @@ def run_episode(base, index, sample, sample_seed, sampler, max_decisions, split=
                     page, url, _ = http(req["method"], target, data)
                     result = "Action executed."
                 except urllib.error.HTTPError as exc:  # a link the server does not serve: rejected
+                    if exc.code >= 500:
+                        raise  # the server failed: repeat the episode as after an outage
                     item["kind"], result = "invalid", f"action_error: HTTP {exc.code}"
         episode["decisions"].append(item)
         error = result if item["kind"] == "invalid" else None

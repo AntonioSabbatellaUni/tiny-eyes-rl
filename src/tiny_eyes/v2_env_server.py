@@ -314,6 +314,8 @@ class BrowserWorker:
                 "bids": list(elements), "title": "WebShop"}
 
     def _webshop_http(self, method: str, url: str, data: dict | None = None):
+        from tiny_eyes.v2_rollouts import open_retry
+
         # Comma-separated replicas: each worker sticks to one (WebShop keeps sessions in-process,
         # and one Flask process is GIL-bound to ~1 core).
         urls = [u.strip().rstrip("/") for u in
@@ -324,7 +326,7 @@ class BrowserWorker:
             raise ValueError("WebShop response pointed outside the configured server")
         body = urllib.parse.urlencode(data).encode() if data is not None else None
         request = urllib.request.Request(target, data=body, method=method)
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with open_retry(request, 60) as response:
             return response.read().decode("utf-8", "replace"), response.geturl()
 
     def reset_webshop_slot(self, k: int, index: int, seed: int) -> dict:

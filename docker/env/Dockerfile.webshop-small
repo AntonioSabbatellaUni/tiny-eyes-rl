@@ -26,7 +26,8 @@ RUN python -m pip install --upgrade "pip<24.1" "setuptools<68" wheel \
 # Pinned upstream source (no .git kept).
 RUN git clone https://github.com/princeton-nlp/WebShop.git /opt/webshop \
     && git -C /opt/webshop checkout --detach 64fa2a5c15c7daa698b9ac93f5bb5437b634c9bd \
-    && rm -rf /opt/webshop/.git
+    && rm -rf /opt/webshop/.git \
+    && sed -i 's/^\( *\)print(user_sessions)$/\1pass/' /opt/webshop/web_agent_site/app.py  # crashes parallel purchases
 
 # WebShop Small data: the 1000-product set, its attributes, and human goals (same files as upstream
 # setup.sh -d small). Upstream Google Drive links return 404 now, so these come from a public HF mirror

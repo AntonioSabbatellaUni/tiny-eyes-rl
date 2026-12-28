@@ -6,7 +6,13 @@ ROOT=/opt/webshop
 VENV=/venv/webshop
 MARKER=/workspace/.webshop_ok   # idempotent: done once per box
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-[ -f "$MARKER" ] && { echo "WebShop venv already provisioned ($MARKER)"; exit 0; }
+fix_app() {
+  # Upstream debug print of every session on each purchase: with parallel episodes it fails while another session
+  # starts ("dictionary changed size during iteration") and the purchase answers HTTP 500.
+  sed -i 's/^\( *\)print(user_sessions)$/\1pass/' "$ROOT/web_agent_site/app.py"
+  if grep -q 'print(user_sessions)' "$ROOT/web_agent_site/app.py"; then echo "WebShop debug print still there" >&2; exit 1; fi
+}
+[ -f "$MARKER" ] && { fix_app; echo "WebShop venv already provisioned ($MARKER)"; exit 0; }
 command -v uv >/dev/null || { echo 'uv is required (scripts/vast/setup.sh installs it).' >&2; exit 1; }
 # The JDK (not only a JRE) as in the Dockerfile: pyjnius may need its headers.
 if ! dpkg -s openjdk-17-jdk-headless >/dev/null 2>&1; then
@@ -27,6 +33,7 @@ if [ ! -f "$ROOT/web_agent_site/app.py" ]; then
   git -C "$ROOT" checkout --detach 64fa2a5c15c7daa698b9ac93f5bb5437b634c9bd
   rm -rf "$ROOT/.git"
 fi
+fix_app
 mkdir -p "$ROOT/data"
 cd "$ROOT/data"
 BASE=https://huggingface.co/datasets/YWZBrandon/webshop-data/resolve/ce990fff5aee388db2706f07820c578ab68e0453
