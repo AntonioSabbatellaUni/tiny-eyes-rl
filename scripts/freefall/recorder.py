@@ -130,7 +130,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             rec["error"] = (rec["error"] or "") + f" {type(e).__name__}: {e}"[:300]
         finally:
-            if rec["status"] == 200 and not rec["usage"]:
+            if rec["status"] in (None, 200) and not rec["usage"]:
                 rec["cost"], rec["cost_is_a_guess"] = (
                     0.0006,
                     True,

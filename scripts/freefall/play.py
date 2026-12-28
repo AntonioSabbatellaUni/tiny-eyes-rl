@@ -47,9 +47,10 @@ def watch(k, ep, d, proc):
             now = json.load(
                 urllib.request.urlopen(f"http://localhost:{port}/go?sid={sid}", timeout=5)
             )["current_state"]
-        except (OSError, ValueError):
+            reward = check(k, before, now)[0]
+        except Exception:  # not started yet, or a half-saved state: look again
             continue
-        if check(k, before, now)[0] != 1:
+        if reward != 1:
             solved = None
             continue
         solved = solved or time.time()
