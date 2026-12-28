@@ -16,7 +16,7 @@ RUN cd /ff/clients && . /root/.cargo/env && cargo build --release --locked -p fr
 FROM ubuntu:24.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     ca-certificates curl python3 python3-venv xvfb openbox xdotool at-spi2-core dbus dbus-x11 x11-utils \
-    libpipewire-0.3-0t64 libxkbcommon0 fonts-dejavu-core fonts-noto-color-emoji procps \
+    libpipewire-0.3-0t64 libxkbcommon0 libatomic1 fonts-dejavu-core fonts-noto-color-emoji procps \
     && useradd -m u && mkdir /shared && chown u:u /shared
 COPY --from=src --chown=u:u /ff /home/u/ff
 COPY --from=client --chown=u:u /ff/clients/target/release/freefall-linux /home/u/ff/clients/target/release/

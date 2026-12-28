@@ -14,6 +14,7 @@ KEY = open(os.environ["KEY_FILE"]).read().strip()
 SOCK, OUT = "/shared/model.sock", "/shared/calls"
 BUDGET = float(os.environ.get("BUDGET", "0.9"))
 MODEL = os.environ.get("MODEL", "deepseek/deepseek-v4.1-flash-1214")
+RESERVE = 0.005  # dollars, more than any call so far
 EFFORT = os.environ.get("EFFORT", "low")
 os.makedirs(OUT, exist_ok=True)
 lock = threading.Lock()
@@ -47,7 +48,10 @@ class H(BaseHTTPRequestHandler):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if not ep.replace("-", "").replace("_", "").isalnum():
             return self.reply(400, {"error": {"message": "bad episode"}})
-        if spent[0] >= BUDGET:
+        with lock:  # parallel calls must not all pass the check: each one holds RESERVE until its real cost is known
+            over = spent[0] + RESERVE > BUDGET
+            spent[0] += 0 if over else RESERVE
+        if over:
             with lock, open(f"{OUT}/{ep}.jsonl", "a") as f:
                 f.write(
                     json.dumps(
@@ -133,7 +137,7 @@ class H(BaseHTTPRequestHandler):
                 )  # cut stream: count more than a normal call
             rec["seconds"] = round(time.time() - t0, 2)
             with lock:
-                spent[0] += rec["cost"]
+                spent[0] += rec["cost"] - RESERVE
                 with open(f"{OUT}/{ep}.jsonl", "a") as f:
                     f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
