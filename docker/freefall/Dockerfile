@@ -10,7 +10,7 @@ RUN mkdir /ff && curl -fsSL --retry 3 https://codeload.github.com/walidboulanoua
 FROM src AS client
 RUN apt-get install -y -qq --no-install-recommends build-essential pkg-config clang libclang-dev \
     libpipewire-0.3-dev libspa-0.2-dev libx11-dev libxcb1-dev libxkbcommon-dev libdbus-1-dev libssl-dev
-RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -q
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.101.0 -q
 RUN cd /ff/clients && . /root/.cargo/env && cargo build --release --locked -p freefall-linux
 
 FROM ubuntu:24.04
