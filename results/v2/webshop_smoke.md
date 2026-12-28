@@ -6,7 +6,7 @@ Final run: `runs/v2-webshop/smoke-run3.log` · raw rows: `results/v2/webshop_smo
 ## Start the WebShop server
 
 ```bash
-cd /Users/antoniosb/projects/tiny-eyes-rl
+cd tiny-eyes-rl  # repo root
 # 1. build (context = docker/env; final image from build-7.log)
 DOCKER_BUILDKIT=1 docker build -f docker/env/Dockerfile.webshop-small -t tiny-eyes-webshop-small docker/env
 # 2. start the server container (loopback port 3300)

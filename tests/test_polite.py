@@ -41,7 +41,7 @@ def test_ip_hosts_are_exempt_like_localhost():
     from tiny_eyes.polite import Polite
     calls = []
     p = Polite(fetch=lambda h: calls.append(h) or "User-agent: *\nDisallow: /", clock=lambda: 0.0, sleep=lambda s: None)
-    p.wait("http://100.82.143.17:7780/admin")
+    p.wait("http://100.64.0.1:7780/admin")
     p.wait("http://192.168.1.5/x")
     assert calls == []
 
