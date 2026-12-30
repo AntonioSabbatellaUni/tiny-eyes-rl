@@ -54,6 +54,10 @@ def clean(text):
 
 DONE = 'done "The task is done."'
 DONE_THOUGHT = "The screen shows that the requested change is saved. The task is finished."
+FINISHED = re.compile(
+    r"already (?:done|complete|set|shows)|task (?:is|seems|appears)(?: already)? (?:complete|done)",
+    re.I,
+)
 MAX_THOUGHT = 1600  # characters, about 400 tokens: longer ones are the teacher going in circles
 
 
@@ -69,8 +73,10 @@ def thought(call, lines, after=""):
     text = " ".join(
         x
         for x in re.split(r"(?<=[.!?:])\s+|\n+", text)
-        if x.strip() and not re.search(r"inspect|zoom|crop|image \d", x, re.I)
+        if x.strip() and not re.search(r"inspect|zoom|crop|image \d|main screenshot", x, re.I)
     )
+    if lines != [DONE] and FINISHED.search(text):
+        return None  # says the task is finished, but goes on
     if text:
         return text if len(text) <= MAX_THOUGHT else None
     if lines == [DONE]:
@@ -122,6 +128,7 @@ def episode(calls, solved=None):
         lines = [line for line in lines if not line.startswith("done")]
         while lines and LOOK.match(lines[-1]):
             lines.pop()
+        lines = [line for line in lines if not line.startswith("inspect")]
         if not all(any(x.startswith(line + " ") for x in ran) for line in lines):
             why["not all commands confirmed"] += 1
             continue

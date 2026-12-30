@@ -56,4 +56,6 @@ def test_thought_is_the_teachers_own_unless_it_is_wrong_or_missing():
         thought(call(1, "press #9"), act, after)
         == 'The next step for this task is the button "Save".'
     )
-    assert thought(call(1, "press #9"), act) is None
+    assert thought(call(1, "press #9"), ["press #8"], after) is None
+    assert thought(call(1, "press #9", reasoning="The task is already done."), act) is None
+    assert thought(call(1, 'done "x"', reasoning="It is saved."), [DONE]) == "It is saved."
