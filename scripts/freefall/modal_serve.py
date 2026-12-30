@@ -3,6 +3,9 @@
     MODEL=base modal deploy scripts/freefall/modal_serve.py        (or MODEL=hf_<run>_sft, a folder on the runs volume)
     modal app stop te-freefall-model                               (when done)
 
+A cold start takes 3-4 minutes, longer than an episode waits: before play.py, repeat GET /v1/models
+with the token until it answers 200.
+
 Costs money: one A10G while requests come in, off after 2 idle minutes, never more than one.
 Needs a token file, also used as KEY_FILE by up.sh:
     (umask 077; openssl rand -hex 32 > ~/.config/tiny-eyes/freefall_model_token)

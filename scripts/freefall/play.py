@@ -98,8 +98,8 @@ def work(w):
         log = open(d + "client.log").read() if os.path.exists(d + "client.log") else ""
         if not calls:
             r, why = None, "no model call"
-        elif "Model call failed" in log and not any(
-            c["error"] or c["status"] != 200 for c in calls
+        elif "Model call failed" in log and all(
+            c["status"] == 200 and c["finish"] and not c["error"] for c in calls
         ):
             why = "the model gave no command: " + why  # it thought until the limit: its own failure
         elif "Task exceeded its time limit" in log or "Model call failed" in log:
