@@ -4,7 +4,9 @@
     modal app stop te-freefall-model                               (when done)
 
 Costs money: one A10G while requests come in, off after 2 idle minutes, never more than one.
-The token is in ~/.config/tiny-eyes/freefall_model_token. Thinking comes back apart from the commands."""
+Needs a token file, also used as KEY_FILE by up.sh:
+    (umask 077; openssl rand -hex 32 > ~/.config/tiny-eyes/freefall_model_token)
+The stock model is read from the tiny-eyes-hf-cache volume, so every run uses the same copy. Thinking comes back apart from the commands."""
 
 import os
 import pathlib
