@@ -1,4 +1,4 @@
-"""Records every model call and forwards it to OpenRouter. Listens on a unix socket shared with the offline Freefall container.
+"""Records every model call and forwards it to OpenRouter, or to our own vLLM server when UPSTREAM is set (modal_serve.py). Listens on a unix socket shared with the offline Freefall container.
 URL: /<episode>/v1/chat/completions. The key stays here (file), is never logged. Stops at BUDGET dollars."""
 
 import http.client
@@ -16,6 +16,8 @@ BUDGET = float(os.environ.get("BUDGET", "0.9"))
 MODEL = os.environ.get("MODEL", "deepseek/deepseek-v4.1-flash-1214")
 RESERVE = 0.005  # dollars, more than any call so far
 EFFORT = os.environ.get("EFFORT", "low")
+UPSTREAM = os.environ.get("UPSTREAM", "")  # host name of an OpenAI-compatible vLLM server
+HOST, PATH = (UPSTREAM, "/v1") if UPSTREAM else ("openrouter.ai", "/api/v1")
 os.makedirs(OUT, exist_ok=True)
 lock = threading.Lock()
 spent = [
@@ -67,17 +69,22 @@ class H(BaseHTTPRequestHandler):
                     + "\n"
                 )
             return self.reply(402, {"error": {"message": f"budget {BUDGET} reached"}})
-        up = {
-            **req,
-            "model": MODEL,
-            "reasoning": {"effort": EFFORT},
-            "max_tokens": (req.get("max_tokens") or 800) + 3000,
-            "stream": True,
-            "usage": {"include": True},
-            "provider": {"quantizations": ["fp8"], "sort": "price", "require_parameters": True},
-        }
+        up = {**req, "model": MODEL, "stream": True}
         for k in ("max_completion_tokens", "reasoning_effort", "stream_options"):
             up.pop(k, None)
+        if UPSTREAM:  # thinking on, as in sft_train.py; the limit covers reasoning and commands
+            up |= {
+                "max_tokens": 1600,
+                "chat_template_kwargs": {"enable_thinking": True},
+                "stream_options": {"include_usage": True},
+            }
+        else:
+            up |= {
+                "reasoning": {"effort": EFFORT},
+                "max_tokens": (req.get("max_tokens") or 800) + 3000,
+                "usage": {"include": True},
+                "provider": {"quantizations": ["fp8"], "sort": "price", "require_parameters": True},
+            }
         rec = dict(
             episode=ep,
             t=time.time(),
@@ -94,12 +101,10 @@ class H(BaseHTTPRequestHandler):
         )
         t0 = time.time()
         try:
-            c = http.client.HTTPSConnection(
-                "openrouter.ai", timeout=90, context=ssl.create_default_context()
-            )
+            c = http.client.HTTPSConnection(HOST, timeout=90, context=ssl.create_default_context())
             c.request(
                 "POST",
-                "/api/v1/chat/completions",
+                PATH + "/chat/completions",
                 json.dumps(up),
                 {"Authorization": "Bearer " + KEY, "Content-Type": "application/json"},
             )
@@ -122,7 +127,7 @@ class H(BaseHTTPRequestHandler):
                     for ch in d.get("choices") or []:
                         x = ch.get("delta") or {}
                         rec["text"] += x.get("content") or ""
-                        rec["reasoning"] += x.get("reasoning") or ""
+                        rec["reasoning"] += x.get("reasoning") or x.get("reasoning_content") or ""
                         rec["finish"] = ch.get("finish_reason") or rec["finish"]
                     if d.get("usage"):
                         rec["usage"] = d["usage"]
