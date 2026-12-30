@@ -1,5 +1,6 @@
 """build_rows.py OUT.jsonl CALLS_DIR RESULTS.jsonl...: teacher episodes -> SFT rows for scripts/v2/sft_train.py, one row per good step.
-Only split "train", reward 1. The student learns command lines, never the teacher's reasoning. Prints why steps are dropped."""
+Only split "train", reward 1. The student learns to think, then act:
+the teacher's own reasoning (cleaned, see thought()) in <think> tags, then the command lines. Prints why steps are dropped."""
 
 import collections
 import json
@@ -52,6 +53,33 @@ def clean(text):
 
 
 DONE = 'done "The task is done."'
+DONE_THOUGHT = "The screen shows that the requested change is saved. The task is finished."
+MAX_THOUGHT = 1600  # characters, about 400 tokens: longer ones are the teacher going in circles
+
+
+def thought(call, lines, after=""):
+    """The reasoning to learn for this step, or None when there is no usable one.
+
+    The student never sees the zoomed pictures, so sentences about them go. The teacher often skips
+    reasoning on easy steps: then one sentence names the element, taken from the confirmed commands."""
+    said_done = call["text"].strip().split("\n")[-1].startswith("done")
+    if lines == [DONE] and not said_done:
+        return DONE_THOUGHT  # the teacher went on after the task was solved: its reasoning is wrong here
+    text = re.sub(r"</?think>", "", call.get("reasoning") or "").strip()
+    text = " ".join(
+        x
+        for x in re.split(r"(?<=[.!?:])\s+|\n+", text)
+        if x.strip() and not re.search(r"inspect|zoom|crop|image \d", x, re.I)
+    )
+    if text:
+        return text if len(text) <= MAX_THOUGHT else None
+    if lines == [DONE]:
+        return DONE_THOUGHT
+    for x in reversed(commands(field(after, "Confirmed commands"))):
+        m = re.match(re.escape(lines[0]) + r' on (\w+ ".+") \(ok\)$', x)
+        if m:
+            return f"The next step for this task is the {m.group(1)}."
+    return None
 
 
 def episode(calls, solved=None):
@@ -129,6 +157,11 @@ if __name__ == "__main__":
         why.update(w)
         eps += 1
         for c, lines in good:
+            nxt = calls.index(c) + 1
+            think = thought(c, lines, parts(calls[nxt]["request"])[1] if nxt < len(calls) else "")
+            if think is None:
+                why["no usable reasoning"] += 1
+                continue
             im, tx = parts(c["request"])
             u = im[0]["image_url"]["url"].split(",", 1)[1]
             rows.append(
@@ -142,7 +175,10 @@ if __name__ == "__main__":
                                 dict(type="text", text=clean(tx)),
                             ],
                         ),
-                        dict(role="assistant", content="\n".join(lines)),
+                        dict(
+                            role="assistant",
+                            content=f"<think>\n{think}\n</think>\n\n" + "\n".join(lines),
+                        ),
                     ],
                     tools=[],
                     task=r["id"],
@@ -156,5 +192,5 @@ if __name__ == "__main__":
     used = {x["app"] for x in rows}
     assert used <= set(TRAIN)
     print(
-        f"{eps} episodes, {len(rows)} rows, {len({x['task'] for x in rows})} tasks, done rows {sum(x['messages'][-1]['content'].startswith('done') for x in rows)}, {out.stat().st_size >> 20} MB\nper app {dict(apps)}\ndropped {dict(why.most_common())}"
+        f"{eps} episodes, {len(rows)} rows, {len({x['task'] for x in rows})} tasks, done rows {sum(x['messages'][-1]['content'].endswith(DONE) for x in rows)}, {out.stat().st_size >> 20} MB\nper app {dict(apps)}\ndropped {dict(why.most_common())}"
     )

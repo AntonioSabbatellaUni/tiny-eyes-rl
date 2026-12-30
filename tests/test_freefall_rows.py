@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "freefall"))
-from build_rows import DONE, clean, episode  # noqa: E402
+from build_rows import DONE, DONE_THOUGHT, clean, episode, thought  # noqa: E402
 
 
 def call(t, text, feedback="", confirmed="", **over):
@@ -43,3 +43,17 @@ def test_only_steps_that_worked_are_kept():
 def test_clean_removes_looks_from_the_history():
     text = 'Feedback: Use image 2 for screen\nConfirmed commands: click 5 5; inspect 1 2 3 4; type "a; b"'
     assert clean(text) == 'Confirmed commands: click 5 5; type "a; b"'
+
+
+def test_thought_is_the_teachers_own_unless_it_is_wrong_or_missing():
+    act, own = ["press #9"], "The list is open. Let me zoom in to check. I press Save."
+    assert thought(call(1, "press #9", reasoning=own), act) == "The list is open. I press Save."
+    assert thought(call(1, "press #9", reasoning="x " * 2000), act) is None
+    # Still working on a finished task: the reasoning contradicts the answer we teach.
+    assert thought(call(1, "press #9", reasoning=own), [DONE]) == DONE_THOUGHT
+    after = 'Confirmed commands: press #9 on button "Save" (ok)'
+    assert (
+        thought(call(1, "press #9"), act, after)
+        == 'The next step for this task is the button "Save".'
+    )
+    assert thought(call(1, "press #9"), act) is None
