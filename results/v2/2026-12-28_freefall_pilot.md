@@ -20,7 +20,14 @@ commands only, not the teacher's reasoning. No dev or exam task is in them. Tota
 - 88% of the output tokens are reasoning; 46% of the steps contain a zoom.
 - Solved episodes have a median of 5 steps, unsolved ones 14. Part of this gap is ours: training episodes are stopped once solved.
 
-**Not known yet.** Whether these rows help the small model: no model has been trained on them. Next: score the untrained model on 18 dev and 18 exam
-tasks, train on the 321 rows, score again. Collect more only if at least 4 more dev tasks are solved.
+**Untrained model (2026-12-30).** Stock Qwen3.5-0.8B, thinking on, 1,600 tokens per step, one try: **0 of 18 dev and 0 of 18 exam tasks**.
+None of its 152 calls was cut or failed for technical reasons. In 30 calls it thought until the limit and gave no command, in 73 at least one
+command had a wrong format, and in 49 all commands were valid but the task was not solved.
+
+**Rows with reasoning (2026-12-30).** The model should think before it acts, so the rows were rebuilt with the teacher's saved reasoning: 271 rows on
+the same 72 tasks. 199 hold the teacher's own text, 72 a short fixed sentence. Steps with confused or very long reasoning were dropped.
+
+**Not known yet.** Whether these rows help: no model has been trained on them. Next: train the stock model on the 271 rows and repeat the same 36 tasks.
+Collect more only if at least 4 of the 18 dev tasks are solved.
 
 **Weak points.** Calendar creates duplicate events (a full day hides new ones), Airtable has a wide table, one BambooHR task ends too early.
