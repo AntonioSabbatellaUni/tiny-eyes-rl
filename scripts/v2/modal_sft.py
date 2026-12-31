@@ -18,10 +18,12 @@ if modal.is_local():
 
 @app.function(image=image, gpu="L40S", timeout=1500, volumes={"/workspace": runs, "/hf-cache": cache})
 def train(run: str, data: bytes, parent: str = ""):
-    """Start from A, or from `parent`, a sealed hf_<run>_sft export on the runs volume."""
+    """Start from A, from the stock model (parent="base"), or from `parent`, a sealed hf_<run>_sft export."""
     from huggingface_hub import snapshot_download
 
-    if parent:
+    if parent == "base":
+        init = snapshot_download("Qwen/Qwen3.5-0.8B", cache_dir="/hf-cache", local_files_only=True)
+    elif parent:
         init = f"/workspace/hf_{parent}_sft"
         subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=init, check=True)
     else:
