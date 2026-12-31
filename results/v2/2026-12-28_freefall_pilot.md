@@ -34,7 +34,7 @@ Same 36 tasks and settings as before training, one try each:
 |---|---|---|
 | Dev tasks solved (known apps, new tasks) | 0/18 | 3/18 |
 | Exam tasks solved (apps never seen) | 0/18 | 1/18 |
-| Median output tokens per call | 178 | 34 |
+| Median output tokens per call | 178 | 35 |
 | Episodes ended with "done" while the task was not solved | 2 | 31 |
 
 Three BambooHR episodes lost their network (DNS) and were played again; all three scored 0. The goal set in advance was 4 dev tasks, so it was **not reached**.
