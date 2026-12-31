@@ -27,7 +27,21 @@ command had a wrong format, and in 49 all commands were valid but the task was n
 **Rows with reasoning (2026-12-30).** The model should think before it acts, so the rows were rebuilt with the teacher's saved reasoning: 271 rows on
 the same 72 tasks. 199 hold the teacher's own text, 72 a short fixed sentence. Steps with confused or very long reasoning were dropped.
 
-**Not known yet.** Whether these rows help: no model has been trained on them. Next: train the stock model on the 271 rows and repeat the same 36 tasks.
-Collect more only if at least 4 of the 18 dev tasks are solved.
+**First SFT, ff1 (2026-12-31).** LoRA rank 16 from the stock model, 271 rows, 3 epochs, 102 updates, lr 5e-5; mean loss 1.13, 0.59, 0.44 per epoch.
+Same 36 tasks and settings as before training, one try each:
+
+| | Before | After |
+|---|---|---|
+| Dev tasks solved (known apps, new tasks) | 0/18 | 3/18 |
+| Exam tasks solved (apps never seen) | 0/18 | 1/18 |
+| Median output tokens per call | 178 | 34 |
+| Episodes ended with "done" while the task was not solved | 2 | 31 |
+
+Three BambooHR episodes lost their network (DNS) and were played again; all three scored 0. The goal set in advance was 4 dev tasks, so it was **not reached**.
+The model learned the command format and short reasoning, but it stops too early: often it opens the right menu or form and then says the task is done.
+The likely cause is in the rows: 73 of 271 are "done" rows, and 53 of them hold the same fixed sentence. With 3 or 4 commands already
+done, the rows show 32 "done" answers against 13 next actions.
+
+**Next.** Fix the "done" rows first (fewer, with reasoning about what the screen shows), train again, same exam. No larger collection until then.
 
 **Weak points.** Calendar creates duplicate events (a full day hides new ones), Airtable has a wide table, one BambooHR task ends too early.
