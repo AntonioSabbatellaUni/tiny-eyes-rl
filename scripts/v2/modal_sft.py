@@ -17,7 +17,7 @@ if modal.is_local():
 
 
 @app.function(image=image, gpu="L40S", timeout=1500, volumes={"/workspace": runs, "/hf-cache": cache})
-def train(run: str, data: bytes, parent: str = ""):
+def train(run: str, data: bytes, parent: str = "", epochs: int = 1):
     """Start from A, from the stock model (parent="base"), or from `parent`, a sealed hf_<run>_sft export."""
     from huggingface_hub import snapshot_download
 
@@ -37,14 +37,14 @@ def train(run: str, data: bytes, parent: str = ""):
     subprocess.run(["python", "/repo/scripts/v2/sft_train.py", "--audit-only", "--init", init,
                     "--data", str(path), "--max-len", "12288"], check=True)
     subprocess.run(["env", "REPO=/repo", "PY=python", "bash", "/repo/scripts/v2/run_sft_box.sh",
-                    run, str(path), init, "--max-len", "12288"], check=True)
+                    run, str(path), init, "--max-len", "12288", "--epochs", str(epochs)], check=True)
     subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=out, check=True)
     runs.commit()
     return out.name
 
 
 @app.local_entrypoint()
-def main(run: str, data: str, parent: str = ""):
+def main(run: str, data: str, parent: str = "", epochs: int = 1):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", run) or not re.fullmatch(r"[A-Za-z0-9_-]*", parent):
         raise ValueError("Use simple run names")
-    print(train.remote(run, Path(data).read_bytes(), parent))
+    print(train.remote(run, Path(data).read_bytes(), parent, epochs))
